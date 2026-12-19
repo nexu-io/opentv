@@ -31,6 +31,23 @@ function modelInfo(row: LinkModel): AgentModelInfo {
   };
 }
 
+export function resolvePiTransport(providerId: string | undefined, baseUrl: string, modelId: string) {
+  // Only the official preset can use Pi's native signature handling.
+  const googleBase = 'https://generativelanguage.googleapis.com/v1beta';
+  if (providerId === 'gemini' && baseUrl === googleBase + '/openai') {
+    const model = encodeURIComponent(modelId.replace(/^models\//, ''));
+    return {
+      api: 'google-generative-ai', baseUrl: googleBase, authHeader: false,
+      endpoint: googleBase + '/models/' + model + ':streamGenerateContent?alt=sse',
+    };
+  }
+  return {
+    api: 'openai-completions', baseUrl, authHeader: true,
+    endpoint: appendTextPath(new URL(baseUrl), 'chat/completions').href,
+    compat: { supportsStore: false, supportsDeveloperRole: false },
+  };
+}
+
 // One source per turn. Bind the URL and credential to the same profile snapshot.
 export function createVelaModelSource(profile = getAgentLinkProfile()): AgentModelSource {
   const link = createLink(() => profile);
