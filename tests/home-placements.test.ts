@@ -38,6 +38,49 @@ test('a cached schedule triggers the start and expiry of both placements without
   assert.deepEqual(selectPlacements(cached, live.nextChangeAt), { banner: undefined, modal: undefined });
 });
 
+const launchAt = Date.parse('2026-12-18T23:00:00+08:00');
+const launchEnd = Date.parse('2026-12-25T21:00:00+08:00');
+function seedanceSnapshot(startsAt: string) {
+  const item = {
+    ...offer, startsAt, endsAt: new Date(launchEnd).toISOString(),
+    countdown: { enabled: true, label: 'Ends in', cycleSeconds: 43200 },
+  };
+  return {
+    topNotices: { items: [{ ...item, id: 'seedance-26-launch-notice-tv' }] },
+    modals: { items: [{ ...item, id: 'seedance-26-launch-modal-tv' }] },
+  };
+}
+
+test('an open Home with the cached 21:10 schedule wakes at 23:00 Beijing time without a refresh', () => {
+  const cached = seedanceSnapshot('2026-12-18T21:10:00+08:00');
+  const waiting = selectPlacements(cached, Date.parse('2026-12-18T21:10:00+08:00'));
+  assert.deepEqual(waiting, { banner: undefined, modal: undefined, nextChangeAt: launchAt });
+  assert.deepEqual(selectPlacements(cached, launchAt - 1), waiting);
+  const live = selectPlacements(cached, waiting.nextChangeAt);
+  assert.ok(live.banner && live.modal);
+  for (const item of [live.banner, live.modal]) {
+    assert.equal(item.start, launchAt);
+    assert.equal(remainingMs(item, launchAt), 43_200_000);
+    assert.equal(item.end, launchEnd);
+  }
+  assert.deepEqual(selectPlacements(cached, launchEnd), { banner: undefined, modal: undefined });
+});
+
+test('the launch floor respects later schedules and leaves other OpenTV placements alone', () => {
+  const delayed = seedanceSnapshot('2026-12-18T23:30:00+08:00');
+  const later = launchAt + 30 * 60_000;
+  assert.deepEqual(selectPlacements(delayed, launchAt), { banner: undefined, modal: undefined, nextChangeAt: later });
+  assert.equal(selectPlacements(delayed, later).modal?.start, later);
+  assert.equal(selectPlacements(delayed, later).banner?.start, later);
+  const scheduled = seedanceSnapshot('2026-12-18T21:10:00+08:00');
+  const fallback = { ...scheduled.topNotices.items[0], id: 'other-notice' };
+  scheduled.topNotices.items.push(fallback);
+  const prior = selectPlacements(scheduled, launchAt - 1);
+  assert.equal(prior.banner?.id, fallback.id);
+  assert.equal(prior.nextChangeAt, launchAt);
+  assert.equal(selectPlacements(scheduled, launchAt).banner?.id, 'seedance-26-launch-notice-tv');
+});
+
 test('only eligible higher-priority starts preempt active placements, with independent clocks', () => {
   const later = (ms: number) => ({ ...offer, id: 'later', startsAt: new Date(start + ms).toISOString() });
   const cached = {

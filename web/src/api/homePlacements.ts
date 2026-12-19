@@ -4,6 +4,7 @@ import type { Locale } from '../i18n/locale.ts';
 import type { PricingCampaign } from '../tracking/pricing.ts';
 
 const resourceId = 'f76fe5c9-8406-4024-95ed-2f512d4d11e7';
+const seedanceLaunchAt = Date.parse('2026-12-18T23:00:00+08:00');
 type Countdown = { label: string; cycleMs: number; centiseconds: boolean };
 type OfferCard = {
   title: string;
@@ -74,7 +75,10 @@ function readItem(value: unknown, modal: boolean, now: number): Placement | unde
   const item = object(value);
   if (item.enabled !== true || !Array.isArray(item.apps) || !item.apps.includes('opentv')) return;
   const id = text(item.id);
-  const start = Date.parse(text(item.startsAt));
+  const configuredStart = Date.parse(text(item.startsAt));
+  // An offline Home may still hold the original 21:10 Prism schedule.
+  const start = id === 'seedance-26-launch-notice-tv' || id === 'seedance-26-launch-modal-tv'
+    ? Math.max(configuredStart, seedanceLaunchAt) : configuredStart;
   const end = Date.parse(text(item.endsAt));
   if (!/^[a-z0-9_-]{1,80}$/.test(id) || !(start < end && now < end)) return;
   const label = text(modal ? item.dialogLabel : item.ariaLabel);
