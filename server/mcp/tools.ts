@@ -902,7 +902,7 @@ export async function importProjectAssetAndAttach(
 
     input.signal?.throwIfAborted();
     asset = await projectStore.importAssetFile(projectId, validated.realPath, {
-      deferCover: attachToNodeId || createNode ? publish => { publishCover = publish; } : undefined,
+      signal: input.signal, deferCover: attachToNodeId || createNode ? publish => { publishCover = publish; } : undefined,
       filename: targetFilename,
       category: input.category,
       role: input.role,

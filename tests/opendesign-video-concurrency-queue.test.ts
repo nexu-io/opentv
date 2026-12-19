@@ -1101,3 +1101,38 @@ test('OPEND-7565: an adaptation run stops its queue before the unconfirmed shot 
   }));
   assert.deepEqual(state.videoAttempts.map((a) => a.prompt), ['ad-1'], 'no queued shot is submitted after the stop');
 });
+
+test('external MCP retains the receipt after image poll 401', async t => {
+  const { studio, state } = await createQuotaFixture(t, {});
+  state.imagePollUnauthorized = true;
+  const { project, canvas } = await studio.store.createProject({ name: 'Image polling' });
+  await studio.store.addNode(project.id, canvas.id, {
+    id: 'img', type: 'image', data: { model: 'opendesign:nano-banana-3', providerId: 'opendesign-account', prompt: 'blue' },
+  });
+  const run = (idempotencyKey: string) => studio.executor.runNode(project.id, canvas.id, 'img', {
+    guarded: true, externalMcp: true, idempotencyKey,
+  });
+  await assert.rejects(run('first'), (e: unknown) => e instanceof OpenDesignMediaError && e.status === 401);
+  await assert.rejects(run('fresh'), /result is unknown/);
+  assert.equal(state.imageTasks, 1);
+});
+
+test('external MCP retains saved video protection after a later failed order', async t => {
+  const { studio, state, createVideoNode } = await createQuotaFixture(t, { videoQuota: 4 });
+  const { project, canvas } = await studio.store.createProject({ name: 'Video batch' });
+  const node = createVideoNode('clip', 'Clip', 'blue');
+  node.data.batchCount = 2;
+  await studio.store.updateCanvas(project.id, canvas.id, { nodes: [node] });
+  state.pollHandler = () => state.videoAttempts.length > 1 ? { status: 'failed' } : undefined;
+  const run = (idempotencyKey: string) => studio.executor.runNode(project.id, canvas.id, node.id, {
+    guarded: true, externalMcp: true, idempotencyKey,
+  });
+  await assert.rejects(run('first'));
+  const orders = (await studio.store.getProject(project.id)).videoOrders!;
+  assert.deepEqual(orders.map(o => o.status), ['saved', 'failed']);
+  const receipt = new ExecutionReceipt(project.rootDir, canvas.id, node.id);
+  assert.equal(await receipt.pendingJob(), orders[0].jobId);
+  await studio.executor.recoverVideoOrder(project.id, orders[1].id);
+  await assert.rejects(run('fresh'), /result is unknown/);
+  assert.equal(state.videoAttempts.length, 2);
+});
