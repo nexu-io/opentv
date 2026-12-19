@@ -447,7 +447,9 @@ OpenTV 内置 **210+ 套一键复刻视频模板**（覆盖短剧、国风漫剧
 | --- | --- | --- |
 | **[OpenDesign](https://github.com/nexu-io/open-design)** &amp; **[OpenGame](https://github.com/nexu-io/opengame)** | Apache-2.0 | 同源模型网关、Electron Sidecar、BYOA 与 MCP 底座 |
 | **[React Flow (`@xyflow/react`)](https://github.com/xyflow/xyflow)** · **[MCP SDK](https://github.com/modelcontextprotocol/typescript-sdk)** · **[FFmpeg](https://ffmpeg.org/)** | MIT / LGPL | 无限画布引擎、22 Agent 协议接入与本地视频合成 |
+| **[Dexter-1](https://github.com/Steelman-Labs/dexter)** · **[MLX-VLM](https://github.com/Neywa-Labs/mlx-vlm)** · **[Qwen2.5-VL](https://github.com/QwenLM/Qwen2.5-VL)** · **[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)** · **[SenseVoice](https://github.com/QwenAudio/SenseVoice)** · **[whisper.cpp](https://github.com/ggml-org/whisper.cpp)** · **[LiveKit turn-detector](https://github.com/livekit/agents)** | Apache-2.0 / MIT / LiveKit Model License | OpenSkydive 本地点击定位、视觉与流式语音 |
 | **[Toonflow-app](https://github.com/HBAI-Ltd/Toonflow-app)** · **[WaooWaoo](https://github.com/waooAI/waoowaoo)** · **[BeefTV](https://github.com/glanderness/BeefTV)** · **[Nomi](https://github.com/aqm857886159/Nomi)** · **[open-ai-canvas](https://github.com/ddcat-ai/open-ai-canvas)** · **[infinite-canvas](https://github.com/basketikun/infinite-canvas)** · **[video-canvas](https://github.com/zaylora/video-canvas)** | 社区参考 | 短剧/漫剧管线、无限画布与故事板工作流启发（详见 [`docs/REFERENCES.md`](docs/REFERENCES.md)） |
+| **[Freefall](https://github.com/walidboulanouar/freefall)** | 社区参考 | OpenSkydive 语音与屏幕操控设计参考（详见 [`docs/REFERENCES.md`](docs/REFERENCES.md)） |
 | **社区模板创作者** | 原作者版权 | 模板库收录作品的原作者、工作室与来源频道完整致谢及更正/移除说明（详见 [`docs/TEMPLATE_CREDITS.md`](docs/TEMPLATE_CREDITS.md)） |
 
 ## 贡献者

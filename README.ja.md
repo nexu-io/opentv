@@ -395,7 +395,9 @@ Stdio（`~/.opentv/run-mcp.mjs`）および Streamable HTTP（`http://127.0.0.1:
 | --- | --- | --- |
 | **[OpenDesign](https://github.com/nexu-io/open-design)** &amp; **[OpenGame](https://github.com/nexu-io/opengame)** | Apache-2.0 | 共通モデルゲートウェイ、Electron Sidecar、BYOA・MCP 基盤 |
 | **[React Flow (`@xyflow/react`)](https://github.com/xyflow/xyflow)** · **[MCP SDK](https://github.com/modelcontextprotocol/typescript-sdk)** · **[FFmpeg](https://ffmpeg.org/)** | MIT / LGPL | 無限キャンバスエンジン、22 Agent 連携、ローカル動画マスタリング |
+| **[Dexter-1](https://github.com/Steelman-Labs/dexter)** · **[MLX-VLM](https://github.com/Neywa-Labs/mlx-vlm)** · **[Qwen2.5-VL](https://github.com/QwenLM/Qwen2.5-VL)** · **[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)** · **[SenseVoice](https://github.com/QwenAudio/SenseVoice)** · **[whisper.cpp](https://github.com/ggml-org/whisper.cpp)** · **[LiveKit turn-detector](https://github.com/livekit/agents)** | Apache-2.0 / MIT / LiveKit Model License | OpenSkydive のローカルポインター、視覚、ストリーミング音声 |
 | **[Toonflow-app](https://github.com/HBAI-Ltd/Toonflow-app)** · **[WaooWaoo](https://github.com/waooAI/waoowaoo)** · **[BeefTV](https://github.com/glanderness/BeefTV)** · **[Nomi](https://github.com/aqm857886159/Nomi)** · **[open-ai-canvas](https://github.com/ddcat-ai/open-ai-canvas)** · **[infinite-canvas](https://github.com/basketikun/infinite-canvas)** · **[video-canvas](https://github.com/zaylora/video-canvas)** | コミュニティ参考 | ショートドラマ／漫劇パイプライン、無限キャンバス UX の着想（[`docs/REFERENCES.md`](docs/REFERENCES.md)） |
+| **[Freefall](https://github.com/walidboulanouar/freefall)** | コミュニティ参考 | OpenSkydive の音声・画面操作設計の参考（[`docs/REFERENCES.md`](docs/REFERENCES.md)） |
 | **コミュニティテンプレート制作者** | 原著作者に帰属 | テンプレートカタログ収録作品の原著作者・スタジオ・チャンネル一覧および修正／削除依頼（[`docs/TEMPLATE_CREDITS.md`](docs/TEMPLATE_CREDITS.md)） |
 
 ## コントリビューター
