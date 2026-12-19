@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "namespace": "opentv-skills",
-  "catalogVersion": "3a1c2e4d181e43fd",
-  "generatedAt": "2026-12-17T13:23:55.182Z",
+  "catalogVersion": "f257a20e9dc9b82e",
+  "generatedAt": "2026-12-18T12:55:53.638Z",
   "hostedBaseUrl": "https://releases.open-design.ai/open-tv/skills",
   "categories": [
     {
@@ -1573,6 +1573,96 @@
           "sha256": "390691a72294edd1f0f0e9f5a3909abd3d142635f3e2108fb10403aaff6ae753",
           "mediaType": "image/webp",
           "objectKey": "objects/390691a72294edd1f0f0e9f5a3909abd3d142635f3e2108fb10403aaff6ae753"
+        }
+      ],
+      "coverImage": "assets/cover.webp"
+    },
+    {
+      "id": "vertical-horror-pacing",
+      "resourceSlug": "vertical-horror-pacing",
+      "slashCommand": "/horror-pacing",
+      "version": "1.0.0",
+      "category": "film-directing",
+      "mediaType": "text",
+      "executionBoundary": "plan-only",
+      "triggersGenerationCost": false,
+      "estimatedCostHint": "$0.00 (纯节奏与声音规划)",
+      "titleZh": "竖屏规则惊悚节奏",
+      "titleEn": "Vertical Rules-Thriller Pacing",
+      "summaryZh": "按用户给出的前提、时长、已有素材和发布平台，安排规则、试探、声音中断和硬切揭晓，并在零生成消耗下交接到现有技能。",
+      "summaryEn": "Turn a premise, runtime, existing footage, and platform into a vertical rules-thriller clock: rule, near-miss, sound dropout, and a hard-cut reveal, at zero generation cost.",
+      "applicableScenariosZh": [
+        "一条明确规则的竖屏惊悚，需要把试探、延误和揭晓拆到不同镜头上",
+        "已有实拍或旧片段，要先决定哪些镜头直接沿用，再考虑生成"
+      ],
+      "applicableScenariosEn": [
+        "Pace a vertical rules-thriller so the test, the delay, and the reveal land on different shots",
+        "Decide which existing clips to keep before spending image or video credits"
+      ],
+      "requiredInputsZh": [
+        "前提：一条明确规则、谁可能打破它、观众最后应发现的那一个事实",
+        "目标时长（秒）、已有画面或音频（或明确写「无」）、发布平台名称"
+      ],
+      "requiredInputsEn": [
+        "Premise with one explicit rule, who can break it, and the single fact the audience should learn",
+        "Target runtime in seconds, existing footage or audio or an explicit none, and the destination platform"
+      ],
+      "expectedDeliverablesZh": [
+        "规则卡、悬念时钟、分镜表、声音表、连续性核对，以及一张 30 秒示例的栏目结构",
+        "只指向现有 OpenTV 技能和工具的制作交接，本技能不执行生成"
+      ],
+      "expectedDeliverablesEn": [
+        "Rule card, suspense clock, shot table, sound table, continuity audit, and one 30-second column sample",
+        "A handoff that names existing OpenTV skills and tools and does not run generation"
+      ],
+      "starterPromptZh": "请按竖屏规则惊悚节奏技能，根据我的前提、时长、已有素材和平台只做分镜与声音规划（不要生成，不要写入画布）：",
+      "starterPromptEn": "Plan a vertical rules-thriller beat, shot, and sound clock from my premise, runtime, existing footage, and platform. Do not generate media or write canvas nodes:",
+      "mcpTools": [
+        "opentv_list_assets",
+        "opentv_inspect_media",
+        "opentv_get_canvas",
+        "opentv_get_node",
+        "opentv_list_models"
+      ],
+      "recommendedModels": [
+        "google/nano-banana-3/text-to-image",
+        "google/nano-banana-3/edit",
+        "minimax/h3-developer/image-to-video",
+        "alibaba/happywan/image-to-video",
+        "elevenlabs/sfx-v3/text-to-sound-effects",
+        "minimax/music-3.0",
+        "google/gemini-2.5-flash-tts"
+      ],
+      "aspectRatios": [
+        "9:16",
+        "16:9"
+      ],
+      "tags": [
+        "规则惊悚",
+        "竖屏",
+        "声音设计",
+        "纯规划"
+      ],
+      "author": {
+        "name": "OpenTV Community",
+        "official": false
+      },
+      "featured": false,
+      "entryFile": "SKILL.md",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "bytes": 16442,
+          "sha256": "5b53c362bbd39a4552b624b2903a484d0e2ad5daa2996e1e4752465560cc9e47",
+          "mediaType": "text/markdown; charset=utf-8",
+          "objectKey": "objects/5b53c362bbd39a4552b624b2903a484d0e2ad5daa2996e1e4752465560cc9e47"
+        },
+        {
+          "path": "assets/cover.webp",
+          "bytes": 1282,
+          "sha256": "c55f133e0ebe06ecaab2413f77542781ceb95af120a3975cfaae0c609ab6c05b",
+          "mediaType": "image/webp",
+          "objectKey": "objects/c55f133e0ebe06ecaab2413f77542781ceb95af120a3975cfaae0c609ab6c05b"
         }
       ],
       "coverImage": "assets/cover.webp"
