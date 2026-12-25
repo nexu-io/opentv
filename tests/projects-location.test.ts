@@ -1,9 +1,10 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { createServer as createHttpServer } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -15,7 +16,8 @@ import { installManagedCliShim } from '../server/mcp/cli-shim.ts';
 import { setupMcpHost, syncInstalledMcpHosts } from '../server/mcp/hosts.ts';
 import { createDefaultMcpDeps } from '../server/mcp/tools.ts';
 import { protectedProjectRoots, requireProjectsLocation, resolveProjectsLocation, sameProjectRoot } from '../server/projects/location.ts';
-import { identifyLibrary } from '../server/projects/library-lock.ts';
+import { identifyLibrary, withLibraryMaintenance } from '../server/projects/library-lock.ts';
+import { exportProjectZip } from '../server/projects/archive.ts';
 import { ProjectStore } from '../server/projects/store.ts';
 import { rawProcessEnv } from '../server/providers/store.ts';
 import { directorySafe, pruneCache } from '../server/storage-maintenance.ts';
@@ -482,6 +484,7 @@ for (const state of ['first run', 'disconnected']) {
       ['image', 'test', '--dry-run', '--out', path.join(dir, 'final.png')],
       ['project', 'use', 'example', '--schema'],
       ['tool', 'list', '--use'],
+      ['template', 'list'],
     ]) {
       const result = await runCli([...args, '--local'], { env, cwd: dir });
       assert.equal(result.exitCode, 0, result.stdout);
@@ -565,4 +568,186 @@ test('CLI keeps HTTP transport for older servers without projectsDir', async t =
     mock.mock.restore();
   }
   assert.equal(existsSync(path.join(home, 'OpenTVProjects')), false);
+});
+
+function cliChild(cwd: string, env: NodeJS.ProcessEnv, ...args: string[]) {
+  return new Promise<{ exit: number; code?: string; data?: { projects: { name: string }[] } }>((resolve, reject) => {
+    execFile(process.execPath, ['--experimental-strip-types', path.resolve('cli/index.ts'), ...args], {
+      cwd, env: { ...env, SystemRoot: rawProcessEnv().SystemRoot }, timeout: 30_000,
+    }, (error, stdout, stderr) => {
+      try {
+        const result = JSON.parse(stdout);
+        resolve({ exit: Number(error?.code ?? 0), code: result.error?.code, data: result.data });
+      } catch {
+        reject(error ?? new Error(stderr));
+      }
+    });
+  });
+}
+
+for (const state of ['missing', 'replaced', 'busy']) {
+  test('CLI never falls back to a stale project on health failure: ' + state, async t => {
+    const { home, env, profile, active, old, beforeRemove } = await fixture(t);
+    useEnvironment(t, env);
+    const local = new ProjectStore(path.join(home, 'OpenTVProjects'));
+    await local.createProject({ id: 'same', name: 'Earlier cut' });
+    const server = await createServer({
+      projectsDir: active, configPath: env.OPENTV_CONFIG_PATH, enableWatcher: false, writeRuntimeState: false,
+    });
+    beforeRemove(() => server.close());
+    const { url, port } = await server.listen(0, '127.0.0.1');
+    await server.store.createProject({ id: 'same', name: 'Current cut' });
+    const out = path.join(home, 'final.opendesign-tv.zip');
+    const { buffer } = await exportProjectZip(server.store, 'same');
+    await writeFile(out, buffer);
+    const binding = path.join(home, '.opentv.json');
+    const original = JSON.stringify({ projectId: 'same', canvasId: 'original' });
+    await writeFile(binding, original);
+    const child = path.join(home, 'nested');
+    await mkdir(child);
+    const healthy = await cliChild(home, env, 'project', 'list', '--server-url', url);
+    assert.equal(healthy.exit, 0);
+    assert.equal(healthy.data?.projects[0].name, 'Current cut');
+
+    if (state === 'busy') {
+      const controller = new AbortController();
+      const pending = withLibraryMaintenance([identifyLibrary(active)], {
+        signal: controller.signal, timeoutMs: 120_000,
+      }, async () => assert.fail('server is still listening'));
+      beforeRemove(async () => {
+        controller.abort();
+        await assert.rejects(pending, { name: 'AbortError' });
+      });
+    } else {
+      await rename(active, old);
+      if (state === 'replaced') await mkdir(active);
+    }
+
+    async function failed(result: Awaited<ReturnType<typeof cliChild>>) {
+      assert.equal(result.exit, 1);
+      assert.equal(result.code, 'library_' + state);
+      assert.deepEqual(await readFile(out), buffer);
+      assert.equal(await readFile(binding, 'utf8'), original);
+      assert.equal(existsSync(path.join(child, '.opentv.json')), false);
+      assert.equal(existsSync(active), state !== 'missing');
+      if (state === 'replaced') assert.deepEqual(await readdir(active), []);
+      assert.deepEqual((await local.listProjects()).map(p => p.name), ['Earlier cut']);
+    }
+    for (const source of ['flag', 'environment', 'runtime']) {
+      if (source === 'runtime') {
+        await writeFile(path.join(profile, 'runtime.json'), JSON.stringify({
+          port, origin: url, mcpUrl: url + '/mcp', projectsDir: active,
+        }));
+      }
+      const environment = source === 'environment' ? { ...env, OPENTV_SERVER_URL: url } : env;
+      const selected = source === 'flag' ? ['--server-url', url] : [];
+      const invoke = (...args: string[]) => cliChild(home, environment, 'project', ...args, ...selected);
+      await failed(await invoke('export', 'same', '--out', out));
+      await failed(await invoke('list'));
+      await failed(await invoke('create', 'Unexpected', '--use'));
+      await failed(await invoke('use', 'same'));
+      await failed(await cliChild(child, environment, 'project', 'unuse', ...selected));
+    }
+  });
+}
+
+test('desktop session health preserves library errors before sending credentials', async t => {
+  const { env, home, active, old, beforeRemove } = await fixture(t);
+  useEnvironment(t, { ...env, OPENTV_DESKTOP_APP: '1', OPENTV_AUTO_CONNECT_MCP: '0' });
+  const server = await createServer({
+    projectsDir: active, configPath: env.OPENTV_CONFIG_PATH, enableWatcher: false, writeRuntimeState: true,
+  });
+  beforeRemove(() => server.close());
+  await server.listen(0, '127.0.0.1');
+  await server.store.createProject({ name: 'Desktop project' });
+  const list = () => cliChild(home, env, 'project', 'list');
+  assert.equal((await list()).data?.projects[0].name, 'Desktop project');
+  await rename(active, old);
+  assert.deepEqual(await list(), { exit: 1, code: 'library_missing', data: undefined });
+  assert.equal(existsSync(active), false);
+  assert.equal(existsSync(path.join(home, 'OpenTVProjects')), false);
+});
+
+test('CLI uses the local library when no server is listening', async t => {
+  const { env, home } = await fixture(t);
+  const result = await cliChild(home, env, 'project', 'list', '--server-url', 'http://127.0.0.1:1');
+  assert.equal(result.exit, 0);
+  assert.deepEqual(result.data?.projects, []);
+  assert.ok(existsSync(path.join(home, 'OpenTVProjects')));
+});
+
+for (const args of [['project', 'use', 'same'], ['project', 'create', 'New', '--use'], ['project', 'unuse']]) {
+  test('CLI pins the binding before probing health: ' + args.join(' '), async t => {
+    const { home, env, active, beforeRemove } = await fixture(t);
+    useEnvironment(t, env);
+    const server = await createServer({
+      projectsDir: active, configPath: env.OPENTV_CONFIG_PATH, enableWatcher: false, writeRuntimeState: false,
+    });
+    beforeRemove(() => server.close());
+    const { url } = await server.listen(0, '127.0.0.1');
+    await server.store.createProject({ id: 'same', name: 'Current cut' });
+    const work = path.join(active, 'work');
+    await mkdir(work);
+    const file = path.join(args[1] === 'unuse' ? active : work, '.opentv.json');
+    const replacement = JSON.stringify({ projectId: 'other' });
+    await writeFile(file, JSON.stringify({ projectId: 'same' }));
+    // Replace just the selected file while discovery is in flight. This also
+    // works on Windows, where the child holds its current directory open.
+    server.server.prependOnceListener('request', () => {
+      renameSync(file, path.join(home, 'original'));
+      writeFileSync(file, replacement);
+    });
+    const result = await cliChild(work, env, ...args, '--server-url', url);
+    assert.equal(result.exit, 1);
+    assert.equal(result.code, 'library_replaced');
+    assert.equal(await readFile(file, 'utf8'), replacement);
+    assert.deepEqual((await server.store.listProjects()).map(p => p.id), ['same']);
+  });
+}
+
+test('CLI calls legacy servers with plain-text or minimal JSON health', async t => {
+  const { env, home, beforeRemove } = await fixture(t);
+  let health = 'ok';
+  const server = createHttpServer((req, res) => {
+    req.resume();
+    if (req.url === '/api/health') return res.end(health);
+    res.end(JSON.stringify({ result: { structuredContent: { projects: [{ name: 'Legacy' }] } } }));
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  beforeRemove(() => new Promise<void>(resolve => server.close(() => resolve())));
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  for (health of ['ok', '{"ok":true}']) {
+    const result = await cliChild(home, env, 'project', 'list', '--server-url', 'http://127.0.0.1:' + address.port);
+    assert.equal(result.exit, 0);
+    assert.equal(result.data?.projects[0].name, 'Legacy');
+    assert.equal(existsSync(path.join(home, 'OpenTVProjects')), false);
+  }
+});
+
+test('unuse cannot rediscover a binding on another volume after a successful health response', async t => {
+  const { env, active, old, beforeRemove } = await fixture(t);
+  useEnvironment(t, env);
+  const server = await createServer({
+    projectsDir: active, configPath: env.OPENTV_CONFIG_PATH, enableWatcher: false, writeRuntimeState: false,
+  });
+  beforeRemove(() => server.close());
+  const { url } = await server.listen(0, '127.0.0.1');
+  const cwd = path.join(active, 'nested');
+  const file = path.join(active, '.opentv.json');
+  await mkdir(cwd);
+  await writeFile(file, 'original');
+  server.server.prependOnceListener('request', (_req, res) => {
+    res.once('finish', () => {
+      assert.equal(res.statusCode, 200);
+      renameSync(active, old);
+      mkdirSync(cwd, { recursive: true });
+      writeFileSync(file, 'replacement');
+    });
+  });
+  const result = await runCli(['project', 'unuse', '--server-url', url], { env, cwd });
+  assert.equal(result.exitCode, 1);
+  assert.equal(JSON.parse(result.stdout).error.code, 'library_replaced');
+  assert.equal(await readFile(file, 'utf8'), 'replacement');
+  assert.equal(await readFile(path.join(old, '.opentv.json'), 'utf8'), 'original');
 });

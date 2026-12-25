@@ -14,8 +14,9 @@ import {
   type CliExitCode,
   type ParsedArgv,
 } from './args.ts';
+import { isStudioEndpoint } from '../server/mcp/session.ts';
 import { CliClient, formatExitError } from './client.ts';
-import { findProjectBindingFile } from './context.ts';
+import { type BindingTarget, findProjectBindingFile, pinBinding, PROJECT_BINDING_FILENAME } from './context.ts';
 import { dispatchCommand, renderMainHelp } from './commands.ts';
 
 export interface RunCliOptions {
@@ -59,12 +60,14 @@ function localWriteTarget(parsed: ParsedArgv, cwd: string) {
   if (['image', 'video', 'audio'].includes(cmd)) {
     if (getBoolFlag(parsed, 'dry-run', false)) return;
     const output = getStringFlag(parsed, 'out', 'output');
-    return output && path.resolve(cwd, output);
+    return output ? { path: path.resolve(cwd, output) } : undefined;
   }
-  if (cmd === 'project' && sub === 'unuse') return findProjectBindingFile(cwd);
-  if (cmd === 'project' && sub === 'use') return cwd;
-  if (getBoolFlag(parsed, 'use', false) &&
-      ['project create', 'project import', 'canvas create', 'template use'].includes(cmd + ' ' + sub)) return cwd;
+  const command = cmd + ' ' + sub;
+  const use = command === 'project use' || (getBoolFlag(parsed, 'use', false) &&
+    ['project create', 'project import', 'canvas create', 'template use'].includes(command));
+  const file = use ? path.resolve(cwd, PROJECT_BINDING_FILENAME)
+    : command === 'project unuse' ? findProjectBindingFile(cwd) : null;
+  if (file) return { path: file, binding: pinBinding(file) };
 }
 
 export async function runCli(
@@ -104,6 +107,8 @@ export async function runCli(
     const serverUrl = options.serverUrl || getStringFlag(parsed, 'server-url');
     const directory = getStringFlag(parsed, 'projects-dir');
     const projectsRoot = options.projectsRoot ?? (directory?.trim() ? path.resolve(cwd, directory) : undefined);
+    const output = localWriteTarget(parsed, cwd);
+    const target = output?.path;
     const client = await CliClient.connect({
       forceLocal,
       serverUrl,
@@ -113,25 +118,31 @@ export async function runCli(
     });
 
     try {
-      const dispatch = () => dispatchCommand(parsed, {
-        cwd,
-        env: projectsRoot ? { ...env, OPENTV_PROJECTS_DIR: projectsRoot, OPENTV_PROJECTS_DIR_SOURCE: 'explicit' } : env,
-        client,
-        stdinReader: options.stdinReader,
-        writeStderr: chunk => writeAll(process.stderr, chunk),
-      });
-      const target = localWriteTarget(parsed, cwd);
+      let binding: BindingTarget | undefined = output?.binding;
       let writer: LibraryWriter | undefined;
       if (target) {
         const serverDir = client.localProjectsDir;
         const reported = serverDir && isLibraryPath(serverDir, target);
         const location = requireProjectsLocation(env, { projectsRoot: reported ? serverDir : projectsRoot });
-        if (reported || isLibraryPath(location.dir, target)) {
+        const localLibrary = reported || isLibraryPath(location.dir, target);
+        binding?.assertCurrent?.();
+        if (binding && !localLibrary && client.origin && !isStudioEndpoint(client.origin + '/mcp')) {
+          // A remote server cannot identify a local project library.
+          binding = { filePath: binding.filePath };
+        }
+        if (localLibrary) {
           writer = new LibraryWriter(location);
           // A listening server already opened this library. Never initialize it again.
           if (reported) identifyLibrary(location.dir);
         }
       }
+      const dispatch = () => dispatchCommand(parsed, {
+        cwd, binding,
+        env: projectsRoot ? { ...env, OPENTV_PROJECTS_DIR: projectsRoot, OPENTV_PROJECTS_DIR_SOURCE: 'explicit' } : env,
+        client,
+        stdinReader: options.stdinReader,
+        writeStderr: chunk => writeAll(process.stderr, chunk),
+      });
       const data = writer ? await writer.run(dispatch) : await dispatch();
       const envelope = { ok: true, data };
       const out = quiet

@@ -1016,6 +1016,12 @@ async function buildTrackedScultaAsset(deps: McpDeps, projectId: string, options
   }
 }
 
+const templateCategory = z.enum(WORKFLOW_TEMPLATE_CATEGORIES).optional();
+export async function listWorkflowTemplates(category: unknown, store = new TemplateStore()) {
+  const templates = await store.listTemplates(templateCategory.parse(category));
+  return { templates, totalCount: templates.length };
+}
+
 export const OPENTV_MCP_TOOLS: McpToolDefinition[] = [
   {
     name: 'opentv_account_login',
@@ -2894,16 +2900,9 @@ export const OPENTV_MCP_TOOLS: McpToolDefinition[] = [
     description: `List built-in and custom saved WorkflowTemplates (${WORKFLOW_TEMPLATE_CATEGORIES.join(', ')}).`,
     readOnlyHint: true,
     inputShape: {
-      category: z.enum(WORKFLOW_TEMPLATE_CATEGORIES).optional(),
+      category: templateCategory,
     },
-    handler: async (args, deps) => {
-      const tplStore = deps.templateStore ?? new TemplateStore();
-      const templates = await tplStore.listTemplates(args.category);
-      return {
-        templates,
-        totalCount: templates.length,
-      };
-    },
+    handler: (args, deps) => listWorkflowTemplates(args.category, deps.templateStore),
   },
   {
     name: 'opentv_instantiate_template',

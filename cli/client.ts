@@ -15,9 +15,11 @@ import {
   createDefaultMcpDeps,
   listMcpToolCatalog,
   listMcpToolSchemas,
+  listWorkflowTemplates,
   type McpDeps,
   type McpToolCatalogEntry,
 } from '../server/mcp/tools.ts';
+import { publicSnapshot } from '../server/mcp/tool-failure.ts';
 import { ProjectsLocationError, requireProjectsLocation, sameProjectRoot } from '../server/projects/location.ts';
 import { REPO_ROOT } from '../server/paths.ts';
 import { importProjectZip } from '../server/projects/archive.ts';
@@ -44,24 +46,47 @@ export interface HealthProbeResult {
   localProjectsDir?: string;
 }
 
-async function readOriginHealth(origin: string, timeoutMs = 1_500, projectsRoot?: string) {
-  try {
-    const send = /^http:\/\/127\.0\.0\.1:\d+$/.test(origin) ? loopbackFetch : fetch;
-    const res = await send(`${origin.replace(/\/+$/, '')}/api/health`, {
-      signal: AbortSignal.timeout(timeoutMs), redirect: 'error',
-    });
-    if (!res.ok || res.headers.get('X-OpenTV-Auth') === 'required') return null;
-    // Older servers can return plain text "ok". A requested root still needs a positive match.
-    const health = await res.json().catch((error: unknown) => {
-      if (error instanceof SyntaxError) return null;
-      throw error;
-    }) as { projectsDir?: string } | null;
-    const dir = health?.projectsDir;
-    if (projectsRoot && !sameProjectRoot(dir, projectsRoot)) return null;
-    return { projectsDir: typeof dir === 'string' && path.isAbsolute(dir) ? dir : undefined };
-  } catch {
-    return null;
+function checkLibraryFailure(body: { code?: unknown; error?: unknown } | null) {
+  if (typeof body?.code === 'string' && /^library_[a-z0-9_]+$/.test(body.code)) {
+    const message = typeof body.error === 'string' ? body.error : `Project library unavailable (${body.code}).`;
+    throw new CliError(body.code, message);
   }
+}
+
+async function checkLibraryResponse(response: Response) {
+  if (!response.ok) {
+    checkLibraryFailure(await response.clone().json().catch(() => null));
+  }
+  return response;
+}
+
+async function unhealthyStudio(response: Response): Promise<never> {
+  await checkLibraryResponse(response);
+  throw new CliError('STUDIO_UNHEALTHY', `Studio health check failed (HTTP ${response.status}).`);
+}
+
+export function ignoreNonLibraryError(error: unknown) {
+  if (error instanceof LibraryError || (error instanceof CliError && error.code.startsWith('library_'))) throw error;
+  return null;
+}
+
+async function readOriginHealth(origin: string, timeoutMs = 1_500, projectsRoot?: string) {
+  const send = /^http:\/\/127\.0\.0\.1:\d+$/.test(origin) ? loopbackFetch : fetch;
+  const res = await send(`${origin.replace(/\/+$/, '')}/api/health`, {
+    signal: AbortSignal.timeout(timeoutMs), redirect: 'manual',
+  }).catch(() => null);
+  if (!res) return null;
+  if (!res.ok) return unhealthyStudio(res);
+  if (res.headers.get('X-OpenTV-Auth') === 'required') return null;
+  // Older servers can return plain text "ok". A requested root still needs a positive match.
+  const health = await res.json().catch((error: unknown) => {
+    if (error instanceof SyntaxError) return null;
+    throw error;
+  }) as { projectsDir?: string; code?: string; error?: string } | null;
+  checkLibraryFailure(health);
+  const dir = health?.projectsDir;
+  if (projectsRoot && !sameProjectRoot(dir, projectsRoot)) return null;
+  return { projectsDir: typeof dir === 'string' && path.isAbsolute(dir) ? dir : undefined };
 }
 
 export async function probeOriginHealth(origin: string, timeoutMs = 1_500, projectsRoot?: string): Promise<boolean> {
@@ -84,7 +109,7 @@ export async function detectLiveRuntime(
   if (expected && matching && !sameProjectRoot(matching.projectsDir, expected)) return null;
   let projectsDir = matching?.projectsDir;
   if (matching?.apiToken || matching?.mcpToken) {
-    if (!await liveRuntimeSession(matching)) return null;
+    if (!await liveRuntimeSession(matching, unhealthyStudio)) return null;
   } else {
     const health = await readOriginHealth(origin, undefined, expected);
     if (!health) return null;
@@ -168,14 +193,14 @@ export class CliClient {
     const headers = new Headers(init.headers);
     const runtime = this.runtime;
     if (runtime && runtime.origin === this.origin && runtime.origin === 'http://127.0.0.1:' + runtime.port) {
-      if ((runtime.apiToken || runtime.mcpToken) && !await liveRuntimeSession(runtime)) {
+      if ((runtime.apiToken || runtime.mcpToken) && !await liveRuntimeSession(runtime, unhealthyStudio)) {
         throw new CliError('STUDIO_INSTANCE_CHANGED', 'Studio instance changed. Reconnect before retrying.');
       }
       if (url === runtime.origin + '/mcp' && runtime.mcpToken) headers.set('Authorization', 'Bearer ' + runtime.mcpToken);
       if (url.startsWith(runtime.origin + standaloneApiPrefix + '/') && runtime.apiToken) headers.set('X-OpenTV-Token', runtime.apiToken);
-      return loopbackFetch(url, { ...init, headers });
+      return checkLibraryResponse(await loopbackFetch(url, { ...init, headers }));
     }
-    return fetch(url, { ...init, headers, redirect: 'error' });
+    return checkLibraryResponse(await fetch(url, { ...init, headers, redirect: 'error' }));
   }
 
   private async ensureHttpSession(): Promise<string | null> {
@@ -273,6 +298,12 @@ export class CliClient {
       }
     }
 
+    // Local templates live in the profile. Do not construct a ProjectStore
+    // just to inspect the catalog when the projects drive is disconnected.
+    if (name === 'opentv_list_templates') {
+      loadLocalEnvOnce(REPO_ROOT);
+      return JSON.parse(JSON.stringify(await listWorkflowTemplates(args.category), publicSnapshot));
+    }
     const deps = this.getLocalDeps();
     const res = await callOpenTvMcpTool(name, args, deps);
     if (res.isError) {
@@ -410,7 +441,7 @@ export class CliClient {
 
   async resolveProjectRootDir(projectId: string): Promise<string | undefined> {
     if (this.mode === 'http' && this.origin) {
-      const res = await this.request(`${this.origin}/api/projects/${encodeURIComponent(projectId)}`).catch(() => null);
+      const res = await this.request(`${this.origin}/api/projects/${encodeURIComponent(projectId)}`).catch(ignoreNonLibraryError);
       if (res?.ok) {
         const data = (await res.json().catch(() => null)) as { project?: { rootDir?: string } } | null;
         if (typeof data?.project?.rootDir === 'string' && data.project.rootDir) {
