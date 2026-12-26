@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { classifyDroppedFile } from '../../shared/asset-drop.ts';
 import errors from '../../shared/local-image-errors.json' with { type: 'json' };
+import { localImageMime } from './local-image-format.ts';
 import { localFailure, localResponseError } from './local-diagnostics.ts';
 import { isVideoErrorDocument } from './local-video-output.ts';
 import { invalidLocalImage } from './local-image-output.ts';
@@ -120,10 +121,8 @@ function inferMimeTypeFromFilename(filename: string): string {
 // Prefer recognizable signatures over labels, without requiring a particular codec.
 function comfyOutputMime(buffer: Buffer, header: string | null, filename: string): string {
   if (!buffer.length) return '';
-  if (buffer.toString('hex', 0, 8) === '89504e470d0a1a0a') return 'image/png';
-  if (buffer.toString('hex', 0, 3) === 'ffd8ff') return 'image/jpeg';
-  if (/^GIF8[79]a$/.test(buffer.toString('latin1', 0, 6))) return 'image/gif';
-  if (buffer.toString('latin1', 0, 4) === 'RIFF' && buffer.toString('latin1', 8, 12) === 'WEBP') return 'image/webp';
+  const image = localImageMime(buffer);
+  if (image) return image;
   const mime = header?.split(';')[0].trim().toLowerCase();
   const label = mime && mime !== 'application/octet-stream' ? mime : inferMimeTypeFromFilename(filename);
   // ISO BMFF also carries AVIF and HEIF. Only treat known movie brands as video.

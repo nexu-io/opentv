@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -10,7 +10,7 @@ import graph from '../scripts/local-h3/comfy-image.example.json' with { type: 'j
 import { callOpenTvMcpTool, createDefaultMcpDeps } from '../server/mcp/tools.ts';
 import { createWorkflowProviderAdapter, ProviderService } from '../server/providers/store.ts';
 import { generateLocalImage, generateLocalVideo, listLocalVideoModels } from '../server/providers/local-video.ts';
-import { makeValidPng, VALID_MP4_BUFFER, VALID_PNG_BUFFER } from './fixtures/media.ts';
+import { makeValidJpeg, makeValidPng, VALID_MP4_BUFFER, VALID_PNG_BUFFER } from './fixtures/media.ts';
 
 const options = {
   baseUrl: 'http://127.0.0.1:8188', notes: 'engine=comfyui', model: 'local/minimax-h3-image',
@@ -31,6 +31,7 @@ function backend(t: TestContext, video = false) {
   const prompts: unknown[] = [];
   const uploads: Buffer[] = [];
   const filenames: string[] = [];
+  const mimeTypes: string[] = [];
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
     const route = new URL(url).pathname;
     requests.push(route);
@@ -40,8 +41,10 @@ function backend(t: TestContext, video = false) {
     if (route === '/upload/image') {
       const form = init.body as FormData;
       assert.equal(form.has('overwrite'), false, 'queued jobs may still need a file with the same name');
-      filenames.push((form.get('image') as File).name);
-      uploads.push(Buffer.from(await (form.get('image') as Blob).arrayBuffer()));
+      const file = form.get('image') as File;
+      filenames.push(file.name);
+      mimeTypes.push(file.type);
+      uploads.push(Buffer.from(await file.arrayBuffer()));
       const first = video ? 'start "{{LAST_FRAME}}".png' : 'ref "{{WIDTH}}".png';
       return Response.json({ name: uploads.length === 1 ? first : 'ref (1).png', subfolder: 'inputs' });
     }
@@ -56,8 +59,35 @@ function backend(t: TestContext, video = false) {
     if (route === '/view') return new Response(new Uint8Array(video ? VALID_MP4_BUFFER : VALID_PNG_BUFFER));
     assert.fail('Unexpected request to ' + route);
   });
-  return { requests, prompts, uploads, filenames };
+  return { requests, prompts, uploads, filenames, mimeTypes };
 }
+
+const webp = Buffer.from('UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=', 'base64');
+
+test('ComfyUI keeps corrected frame names within 255 UTF-8 bytes without changing local files', async t => {
+  const { filenames, uploads } = backend(t, true);
+  const dir = await mkdtemp(join(tmpdir(), 'long-frames-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const image = join(dir, 'a'.repeat(251) + '.png');
+  const lastImage = join(dir, '界'.repeat(83) + 'é.png');
+  await writeFile(image, webp);
+  await writeFile(lastImage, webp);
+  await generateLocalVideo({ ...videoOptions, mode: 'first-last-frame', image, lastImage }, { OPENTV_LOCAL_H3_WORKFLOW: videoTemplate });
+  assert.deepEqual(filenames, ['a'.repeat(250) + '.webp', '界'.repeat(83) + '.webp']);
+  assert.deepEqual(uploads, [webp, webp]);
+  assert.deepEqual(await readFile(image), webp);
+  assert.deepEqual(await readFile(lastImage), webp);
+});
+
+test('ComfyUI edits upload buffered references with their encoded formats and original bytes', async t => {
+  const { filenames, mimeTypes, uploads } = backend(t);
+  const jpeg = makeValidJpeg();
+  const edit = { 1: { class_type: 'CustomEdit', inputs: { text: '{{PROMPT}}', refs: ['{{REF_IMAGE_1}}', '{{REF_IMAGE_2}}'] } } };
+  await generateLocalImage({ ...options, referenceImages: [jpeg, webp] }, { OPENTV_LOCAL_H3_IMAGE_EDIT_WORKFLOW: JSON.stringify(edit) });
+  assert.deepEqual(uploads, [jpeg, webp]);
+  assert.deepEqual(filenames, ['ref_1.jpg', 'ref_2.webp']);
+  assert.deepEqual(mimeTypes, ['image/jpeg', 'image/webp']);
+});
 
 test('binds a ComfyUI image API graph once, preserving numeric fields, links and literal prompt text', async t => {
   const { prompts, requests } = backend(t);
@@ -365,6 +395,24 @@ test('a registered local model checks its custom graph even for one reference du
 });
 
 for (const engine of ['comfyui', 'freevideo']) {
+  test(engine + ' uploads canvas frames by content while preserving matching filenames', async t => {
+    const { filenames, mimeTypes, uploads } = backend(t, true);
+    const { service, id, env } = await localService(t, 'engine=' + engine);
+    env.OPENTV_LOCAL_H3_WORKFLOW = videoTemplate;
+    const dir = await mkdtemp(join(tmpdir(), 'canvas frames-'));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    const firstFramePath = join(dir, 'opening.frame.png'), lastFramePath = join(dir, 'end.JPEG');
+    const first = makeValidJpeg(1), last = makeValidJpeg(2);
+    await writeFile(firstFramePath, first);
+    await writeFile(lastFramePath, last);
+    await createWorkflowProviderAdapter(service).generateVideo({
+      providerId: id, model: videoOptions.model, mode: 'first-last-frame', prompt: 'shot', firstFramePath, lastFramePath,
+    });
+    assert.deepEqual(uploads, [first, last]);
+    assert.deepEqual(filenames, ['opening.frame.jpg', 'end.JPEG']);
+    assert.deepEqual(mimeTypes, ['image/jpeg', 'image/jpeg']);
+  });
+
   test(engine + ' ignores unused reference slots for a first/last-frame shot', async t => {
     const { prompts, uploads } = backend(t, true);
     const { service, id, env } = await localService(t, 'engine=' + engine);

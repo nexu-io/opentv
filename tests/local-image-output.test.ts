@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { localDiagnostics } from '../server/providers/local-diagnostics.ts';
 import { ProviderService } from '../server/providers/store.ts';
-import { makeValidPng } from './fixtures/media.ts';
+import { makeValidJpeg, makeValidPng } from './fixtures/media.ts';
 import { isolateLocalWorkflows } from './helpers/local-workflows.ts';
 
 for (const engine of ['sglang', 'tela'] as const) {
@@ -66,6 +66,15 @@ for (const engine of ['sglang', 'tela'] as const) {
     download = makeValidPng(0, 0, 255);
     await run();
     assert.deepEqual(await readFile(saveToPath), first);
+    assert.deepEqual(await readFile(second), download);
+
+    // The caller can reuse these paths as video frames even if the backend returned JPEGs.
+    const jpeg = makeValidJpeg(1);
+    data = [{ b64_json: jpeg.toString('base64') }, url];
+    download = makeValidJpeg(2);
+    const result = await run();
+    assert.deepEqual(result.outputs.map(output => output.mimeType), ['image/jpeg', 'image/jpeg']);
+    assert.deepEqual(await readFile(saveToPath), jpeg);
     assert.deepEqual(await readFile(second), download);
   });
 }

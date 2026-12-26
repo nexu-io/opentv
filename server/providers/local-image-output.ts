@@ -1,4 +1,5 @@
 import { localFailure } from './local-diagnostics.ts';
+import { localImageMime } from './local-image-format.ts';
 import type { LocalMediaOutput } from './local-video.ts';
 
 export function invalidLocalImage(buffer: Buffer) {
@@ -44,7 +45,7 @@ export async function readLocalImageOutputs(
       throw invalidOutput();
     }
     if (invalidLocalImage(output.buffer)) throw invalidOutput();
-    outputs.push(output);
+    outputs.push({ ...output, mimeType: localImageMime(output.buffer) ?? output.mimeType });
   }
   return outputs;
 }

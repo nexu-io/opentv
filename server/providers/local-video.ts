@@ -42,6 +42,7 @@ import {
   readComfyHistoryEntry,
 } from './comfy-output.ts';
 import { localVideoJobState } from './local-video-job.ts';
+import { localImageInput } from './local-image-format.ts';
 import { buildLocalVideoModels, builtInVideoInputs } from './local-video-models.ts';
 export { buildH3NcnnArgs, computeH3NcnnDimensions, hasH3NcnnWeights, resolveH3NcnnConfig };
 export { DEFAULT_TELA_URL, isTelaEndpointUrl, pickTelaCheckpointId, validateHttpEndpointUrl };
@@ -304,39 +305,23 @@ async function resolveInputMedia(
   signal?: AbortSignal,
 ): Promise<{ buffer: Buffer; filename: string; mimeType: string }> {
   if (Buffer.isBuffer(input)) {
-    return { buffer: input, filename: fallbackName, mimeType: 'image/png' };
+    return localImageInput(input, fallbackName);
   }
   const trimmed = input.trim();
   if (trimmed.startsWith('data:')) {
     const match = /^data:([^;,]+);base64,(.+)$/i.exec(trimmed);
     if (!match) throw new Error('Invalid data URL for local video input media');
-    const mimeType = match[1];
-    const ext = mimeType.includes('jpeg') || mimeType.includes('jpg') ? 'jpg' : mimeType.includes('webp') ? 'webp' : 'png';
-    return {
-      buffer: Buffer.from(match[2], 'base64'),
-      filename: `${path.parse(fallbackName).name}.${ext}`,
-      mimeType,
-    };
+    return localImageInput(Buffer.from(match[2], 'base64'), fallbackName, match[1]);
   }
   if (/^https?:\/\//i.test(trimmed)) {
     const res = await fetch(trimmed, { signal: withTimeout(signal, 30_000) });
     if (!res.ok) throw localResponseError(res.status, `Failed to fetch input media (${res.status}): ${trimmed}`, 'input');
-    const mimeType = res.headers.get('content-type')?.split(';')[0]?.trim() || 'image/png';
-    return {
-      buffer: Buffer.from(await res.arrayBuffer()),
-      filename: fallbackName,
-      mimeType,
-    };
+    const mimeType = res.headers.get('content-type')?.split(';')[0]?.trim();
+    return localImageInput(Buffer.from(await res.arrayBuffer()), fallbackName, mimeType);
   }
   // Local file path
   const buf = await readFile(trimmed).catch(localFileFailure('input'));
-  const ext = path.extname(trimmed).toLowerCase();
-  const mimeType = ext === '.jpg' || ext === '.jpeg' ? 'image/jpeg' : ext === '.webp' ? 'image/webp' : 'image/png';
-  return {
-    buffer: buf,
-    filename: path.basename(trimmed) || fallbackName,
-    mimeType,
-  };
+  return localImageInput(buf, path.basename(trimmed) || fallbackName);
 }
 
 async function uploadComfyImage(
