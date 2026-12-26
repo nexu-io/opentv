@@ -1,4 +1,3 @@
-import { z } from 'zod';
 import { LibraryError } from '../server/projects/library-lock.ts';
 import { BRAND } from '../shared/brand.ts';
 import { isStudioEndpoint, liveRuntimeSession } from '../server/mcp/session.ts';
@@ -86,17 +85,21 @@ export function ignoreNonLibraryError(error: unknown) {
 
 // GET /api/health includes both media probes. Only hosted servers omit
 // projectsDir. Authenticated sidecars have a separate, redacted response.
-const studioHealth = z.strictObject({
-  ok: z.literal(true),
-  version: z.string().trim().min(1),
-  projectsDir: z.string().refine(dir => path.posix.isAbsolute(dir) || path.win32.isAbsolute(dir)).optional(),
-  pid: z.int().positive().optional(),
-  mediaBatches: z.literal(true).optional(),
-  ffmpegAvailable: z.boolean(),
-  ffprobeAvailable: z.boolean(),
-  ffmpegPath: z.string().min(1).optional(),
-  ffprobePath: z.string().min(1).optional(),
-}).refine(h => h.ffmpegAvailable === !!h.ffmpegPath && h.ffprobeAvailable === !!h.ffprobePath);
+// Desktop startup bundles this file, so keep the check free of schema libraries.
+// Newer servers may add fields, but none may name another service.
+function studioHealth(body: unknown): { projectsDir?: string; pid?: number } | null {
+  if (typeof body !== 'object' || body === null || 'service' in body) return null;
+  const h = body as Record<string, unknown>;
+  const text = (value: unknown) => typeof value === 'string' && !!value.trim();
+  const { projectsDir, pid } = h;
+  if (h.ok !== true || !text(h.version)) return null;
+  if (typeof h.ffmpegAvailable !== 'boolean' || h.ffmpegAvailable !== text(h.ffmpegPath)) return null;
+  if (typeof h.ffprobeAvailable !== 'boolean' || h.ffprobeAvailable !== text(h.ffprobePath)) return null;
+  if (projectsDir !== undefined && (typeof projectsDir !== 'string' ||
+      !(path.posix.isAbsolute(projectsDir) || path.win32.isAbsolute(projectsDir)))) return null;
+  if (pid !== undefined && (typeof pid !== 'number' || !Number.isSafeInteger(pid) || pid <= 0)) return null;
+  return { projectsDir, pid };
+}
 
 async function probeJson(response: Response) {
   try {
@@ -124,9 +127,9 @@ async function readOriginHealth(
   if (res.headers.get('Content-Type')?.toLowerCase().startsWith('text/html')) return null;
   const body = await probeJson(res);
   checkLibraryFailure(body);
-  const health = studioHealth.safeParse(body);
-  if (!health.success || (projectsRoot && !sameProjectRoot(health.data.projectsDir, projectsRoot))) return null;
-  return health.data;
+  const health = studioHealth(body);
+  if (!health || (projectsRoot && !sameProjectRoot(health.projectsDir, projectsRoot))) return null;
+  return health;
 }
 
 // A live PID can be reused. Confirm the listener without sending credentials,

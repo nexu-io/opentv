@@ -70,7 +70,7 @@ export async function liveRuntimeSession(
       throw error;
     }
     if (health?.ok !== true || health.pid !== runtime.pid || typeof health.version !== 'string' ||
-        !health.version.trim() || Object.keys(health).length !== 3) return;
+        !health.version.trim() || health.service !== undefined) return;
   }
   return session;
 }
