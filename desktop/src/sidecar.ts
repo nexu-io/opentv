@@ -227,6 +227,8 @@ export class DesktopSidecarManager {
     return Boolean(this.child && this.child.exitCode === null && this.child.signalCode === null && !this.stopping);
   }
 
+  get intentionalStop() { return this.stopping; }
+
   async healthy() {
     if (!this.isRunning()) return false;
     const { origin, child } = this;

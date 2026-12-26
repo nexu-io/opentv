@@ -92,15 +92,17 @@ if (!singleLock || toastLaunch) {
 const { appRoot, resolveDesktopIconPath } = startupPaths(srcDir, app.isPackaged ? process.resourcesPath : undefined);
 const env = process.env;
 const isolatedHome = resolveIsolatedDesktopHome(desktopEnvironment);
-const initialLocation = resolveProjectsLocation(env, { baseDir: appRoot, configHome: isolatedHome });
+// The source marker is private to the main-to-sidecar handoff.
+const initialLocation = resolveProjectsLocation({ ...env, OPENTV_PROJECTS_DIR_SOURCE: undefined }, { baseDir: appRoot, configHome: isolatedHome });
 const configPath = resolveDesktopConfigPath({ candidateHome: isolatedHome, apiEnv: API_ENV, appRoot, env: process.env });
 const libraryDesktop = () => import('./libraryDesktop.ts');
-if (!initialLocation.ok || initialLocation.source === 'config') {
-  void libraryDesktop().then(module => module.startLibrary(initialLocation, { appRoot, configPath, env }, startDesktop))
+export let preReady: Promise<void> | undefined;
+if (!initialLocation.ok || initialLocation.source === 'config' && initialLocation.activeId) {
+  preReady = libraryDesktop().then(module => module.startLibrary(initialLocation, { appRoot, configPath, env }, startDesktop))
     .catch(() => { dialog.showErrorBox(BRAND.displayName, nativeStrings['en-US'].serviceUnavailable); app.quit(); });
 } else startDesktop(initialLocation);
 
-function startDesktop(location: import('../../server/projects/location.ts').ProjectsLocation) {
+function startDesktop(location: import('../../server/projects/location.ts').ProjectsLocation, firstList?: string) {
 const projectsDir = location.dir;
 const updateCache = app.isPackaged && updateCacheRoot(os.homedir(), platform, updateChannel, env);
 // Gate all window requests during the probe, including second-instance and sidecar focus.
@@ -321,7 +323,7 @@ shutdown = createShutdown(
 
 // open() joins this supervised launch and handles any failure with the window.
 void recovery.start().then(started => {
-  if (started) boot.mark('sidecar_ready');
+  if (started) { firstList = undefined; boot.mark('sidecar_ready'); }
 }, () => {});
 
 let afterCanvasSave: ReturnType<typeof guardCanvasLeave>;
@@ -444,22 +446,21 @@ function registerIpc(): void {
   handle('opentv:tracking-context', () => tracker?.getDesktopTrackingContext());
   ipcMain.handle('opentv:canvas-drafts', draftHandler(() => mainWindow,
     async () => (await import('./canvasDraftIpc.ts')).createDraftHandler(profile, API_ENV, app)));
-  handle('opentv:library', (win, value: unknown) => {
+  handle('opentv:storage', async (win, command: StorageCommand | 'library@1', group: unknown) => {
     const trusted = recheck(win);
-    return libraryDesktop().then(module => module.libraryRequest(win, value, {
-      location, appRoot, env, storage, sidecar, trusted, afterCanvasSave, restore: recovery.restore,
-      prepare: () => updates?.prepareRelaunch(),
-    })).catch(() => ({ error: 'failed' }));
-  });
-  handle('opentv:storage', async (win, command: StorageCommand, group: StorageGroup) => {
-    const trusted = recheck(win);
+    if (command === 'library@1') {
+      return libraryDesktop().then(module => module.libraryRequest(win, group, {
+        location, appRoot, env, storage, sidecar, trusted, afterCanvasSave, restore: recovery.restore,
+        prepare: () => updates?.prepareRelaunch(),
+      })).catch(() => ({ error: 'failed' }));
+    }
     const loadFailed = (): never => {
       diagnostics.logger.log('main', 'error', 'storage_load_failed');
       throw new Error('Storage unavailable');
     };
     const { manageStorage } = await import('./storage.ts').catch(loadFailed);
     if (!trusted()) return;
-    return manageStorage(storage, command, group, {
+    return manageStorage(storage, command, group as StorageGroup, {
       trusted, loadFailed, currentLocale, openPath: dir => shell.openPath(dir),
       showMessageBox: options => dialog.showMessageBox(win, options),
     });
@@ -1012,6 +1013,16 @@ void app.whenReady().then(async () => {
 async function failStartup(error: unknown) {
   if (startupFailed || shutdown.active) return;
   startupFailed = true;
+  if (location.source === 'config' && !sidecarAppUrl && !windowLoaded) {
+    try {
+      await recovery.stop();
+      const library = await libraryDesktop();
+      mainWindow?.hide();
+      if (await library.failedLibraryStart(location, firstList, { appRoot, configPath, env })) return;
+    } catch {
+      diagnostics.logger.log('main', 'warn', 'library_recovery_unavailable');
+    }
+  }
   boot.failed(error);
   try {
     // Finish recording the failure before the final shutdown drain.

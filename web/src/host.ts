@@ -42,7 +42,7 @@ interface Preload {
   insetLeft?: number;
   canvasDrafts?: import('../../shared/canvas-drafts.ts').DesktopDrafts;
   pageZoom?: () => number;
-  library?: LibraryAction;
+  library?: { manage: LibraryAction };
   storage?: StorageAction;
   selectFolder?: SelectFolder;
   saveMedia?: (source: string, title: string) => Promise<string | null | false>;
@@ -192,7 +192,7 @@ export function createStandaloneHost(win?: HostWindow): ProductHost {
       error: async ({ reason, fault }) => hostOk(await rendererError(reason, fault)),
     },
   });
-  const manageLibrary = desktop?.library;
+  const manageLibrary = desktop?.library?.manage;
   if (manageLibrary) providers.push({
     id: library,
     methods: { manage: async value => libraryCommand(value) ? hostOk(await manageLibrary(value)) : invalid },

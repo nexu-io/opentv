@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { lstat, open, readFile, rename, statfs, unlink } from 'node:fs/promises';
+import fs, { lstat, readFile, rename, statfs, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import type { LibraryProblem } from '../../shared/library-contract.ts';
@@ -22,7 +22,7 @@ while ($item) {
   $item = $item.Parent
 }
 $disk = Get-Partition -DriveLetter $drive.Name[0] | Get-Disk
-if (!$disk) { 'unknown' }
+if (!$disk -or $disk.BusType -eq 'Unknown') { 'unknown' }
 elseif ($disk.BusType -in 'USB','SD','MMC','1394') { 'removable' }
 elseif ($disk.BusType -in 'iSCSI','Fibre Channel') { 'network' }
 else { 'fixed' }`;
@@ -40,7 +40,11 @@ export async function diskType(dir: string, env: NodeJS.ProcessEnv): Promise<Dis
       const result = (await run(exe, ['-NoProfile', '-NonInteractive', '-Command', driveCheck], options)).stdout.trim();
       if (result === 'fixed' || result === 'network' || result === 'cloud' || result === 'removable') return result;
     } else if (process.platform === 'darwin') {
-      const { stdout } = await run('/usr/sbin/diskutil', ['info', '-plist', dir], options);
+      // diskutil accepts a device or mount point, not an arbitrary subfolder.
+      const volume = await run('/bin/df', ['-P', dir], options);
+      const device = volume.stdout.trim().split('\n').at(-1)?.split(/\s+/)[0];
+      if (!device?.startsWith('/dev/disk')) return device?.includes(':') || device?.startsWith('//') ? 'network' : 'unknown';
+      const { stdout } = await run('/usr/sbin/diskutil', ['info', '-plist', device], options);
       if (/<key>Internal<\/key>\s*<false\/>|<key>RemovableMedia<\/key>\s*<true\/>/.test(stdout)) return 'removable';
       if (/<key>Internal<\/key>\s*<true\/>/.test(stdout)) return 'fixed';
     } else if (process.platform === 'linux') {
@@ -48,7 +52,7 @@ export async function diskType(dir: string, env: NodeJS.ProcessEnv): Promise<Dis
       const [fs, device] = stdout.trim().split(/\s+/);
       if (/^(nfs|cifs|smb|9p|ceph|fuse.sshfs|afs)/i.test(fs)) return 'network';
       if (!device.startsWith('/dev/')) return 'unknown';
-      const rows = (await run('/usr/bin/lsblk', ['-sno', 'TYPE,RM,HOTPLUG,TRAN', device.split('[')[0]], options)).stdout;
+      const rows = (await run('/usr/bin/lsblk', ['-snro', 'TYPE,RM,HOTPLUG,TRAN', device.split('[')[0]], options)).stdout;
       if (/\s1\s|usb|mmc/.test(rows)) return 'removable';
       if (/^disk\s+0\s+0/m.test(rows)) return 'fixed';
     }
@@ -71,8 +75,10 @@ export async function checkDisk(dir: string, env: NodeJS.ProcessEnv, detect = di
   if (!path.isAbsolute(dir) || path.dirname(dir) === dir) problem('root');
   if (cloudPath(dir, env)) problem('cloud');
   for (let item = dir; item !== path.dirname(item); item = path.dirname(item)) {
-    if ((await lstat(item)).isSymbolicLink()) problem('unknown');
+    const info = await lstat(item);
+    if (!info.isDirectory() || info.isSymbolicLink()) problem('unknown');
   }
+  if (process.platform !== 'win32' && (await lstat(dir)).dev !== (await lstat(path.dirname(dir))).dev) problem('root');
   const disk = await detect(dir, env);
   if (disk !== 'fixed') problem(disk);
 }
@@ -83,7 +89,7 @@ export async function probe(dir: string) {
   try {
     const { bavail, bsize } = await statfs(dir);
     if (!(bavail * bsize > 0)) problem('writable');
-    const handle = await open(file, 'wx', 0o600);
+    const handle = await fs.open(file, 'wx', 0o600);
     try {
       try {
         await handle.writeFile(token);

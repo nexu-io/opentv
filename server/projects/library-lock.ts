@@ -104,7 +104,11 @@ export function isLibraryPath(root: string, file: string) {
 
 function preferenceFor(location: ProjectsLocation) {
   if (location.source === 'config' || location.source === 'default') return location;
-  const saved = readPreference(location.configPath);
+  const saved = readPreference(location.configPath, true);
+  if (saved?.ok && saved.pendingList !== undefined &&
+      [saved.dir, saved.knownRoots.at(-1)?.path].some(dir => dir && sameProjectRoot(canonical(location.dir), canonical(dir)))) {
+    throw new LibraryError('library_busy');
+  }
   if (saved?.ok && (sameProjectRoot(location.dir, saved.dir) ||
       sameProjectRoot(canonical(location.dir), canonical(saved.dir)))) return saved;
   return location;
@@ -145,6 +149,8 @@ export class LibraryWriter {
   }
 
   enter() {
+    // An explicit writer may have been constructed before the switch.
+    if (this.preference.source === 'explicit' || this.preference.source === 'env') preferenceFor(this.preference);
     const id = this.assertCurrent();
     const gate = lock(id + '.gate', false);
     try {

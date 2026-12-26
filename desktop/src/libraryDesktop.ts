@@ -34,7 +34,8 @@ export async function libraryRequest(win: BrowserWindow, value: unknown, context
   const api = await service(appRoot);
   return api.manageLibrary(location, win, value, {
     env, maintenance: storage.maintenance, trusted, sidecar, restore: context.restore,
-    protectedDirs: [paths.profile, paths.cache, paths.logs, path.dirname(location.configPath), appRoot,
+    protectedDirs: [path.join(paths.home, '.opentv'), path.join(paths.home, '.opentv-library-locks'),
+      path.join(paths.temp, 'opentv-vision-face-cluster-v1'), paths.profile, paths.cache, paths.logs, path.dirname(location.configPath), appRoot,
       path.dirname(process.execPath), ...(paths.updates ? [paths.updates.root] : [])],
     async pick() {
       const result = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'] });
@@ -60,22 +61,51 @@ export async function libraryRequest(win: BrowserWindow, value: unknown, context
   });
 }
 
-export async function startLibrary(initial: ReturnType<typeof resolveProjectsLocation>, context: {
-  appRoot: string; env: NodeJS.ProcessEnv; configPath: string;
-}, start: (location: ProjectsLocation) => void) {
-  const { configPath: file } = initial;
-  const { env, appRoot, configPath } = context;
-  const api = await service(appRoot);
-  const override = initial.source === 'env';
-  let issue: LibraryResult = {};
-  if (!override) {
-    try {
-      const location = await api.prepareLibrary(file, env);
-      return start(location);
-    } catch (error) {
-      issue = api.failure(error);
-    }
+type Boot = { appRoot: string; env: NodeJS.ProcessEnv; configPath: string };
+
+export async function failedLibraryStart(location: ProjectsLocation, digest: string | undefined, context: Boot) {
+  const api = await service(context.appRoot);
+  try {
+    await api.prepareLibrary(location.configPath, context.env);
+    if (!digest) return false;
+    await api.rollbackLaunch(location, digest, context.env);
+    const prefs = readPersistedDesktopPreferences({ configPath: context.configPath });
+    const t = copy[resolveNativeLocale(prefs.locale ?? 'system', () => app.getLocale())];
+    dialog.showErrorBox(t.recovery, t.restart);
+    relaunch();
+  } catch (error) {
+    await showLibraryRecovery(location, context, api, api.failure(error));
   }
+  return true;
+}
+
+export async function startLibrary(initial: ReturnType<typeof resolveProjectsLocation>, context: Boot,
+  start: (location: ProjectsLocation, firstList?: string) => void) {
+  const api = await service(context.appRoot);
+  // Bootstrap waits for the normal pre-ready hooks. Recovery owns its own
+  // window and must let Electron reach ready before asking for a locale.
+  function recover(issue: LibraryResult) {
+    void showLibraryRecovery(initial, context, api, issue).catch(() => {
+      dialog.showErrorBox(copy['en-US'].recovery, copy['en-US'].failed);
+      app.quit();
+    });
+  }
+  if (initial.source === 'env') return recover({});
+  const pending = api.recoverySource(initial.configPath)?.pendingList;
+  let ready: ProjectsLocation;
+  try {
+    ready = await api.prepareLibrary(initial.configPath, context.env);
+  } catch (error) {
+    return recover(api.failure(error));
+  }
+  start(ready, pending);
+}
+
+async function showLibraryRecovery(initial: ReturnType<typeof resolveProjectsLocation>, context: Boot,
+  api: Awaited<ReturnType<typeof service>>, issue: LibraryResult) {
+  const { configPath: file } = initial;
+  const { env, configPath } = context;
+  const override = initial.source === 'env';
   await app.whenReady();
   const prefs = readPersistedDesktopPreferences({ configPath });
   const locale = resolveNativeLocale(prefs.locale ?? 'system', () => app.getLocale());
@@ -88,8 +118,11 @@ export async function startLibrary(initial: ReturnType<typeof resolveProjectsLoc
   const saved = !override && api.recoverySource(file);
   const dir = saved && saved.activeId && saved.volumeId ? saved.dir : undefined;
   const back = saved ? saved.configPath !== file ? dir : saved.knownRoots.at(-1)?.path : undefined;
+  const unchanged = () => {
+    if (JSON.stringify(saved) !== JSON.stringify(api.recoverySource(file))) throw new Error('Library preference changed');
+  };
   const render = () => win.loadURL('data:text/html;charset=utf-8,' +
-    encodeURIComponent(libraryPage(locale, dir, back, issue, override)));
+    encodeURIComponent(libraryPage(locale, dir, back, issue, override, !!saved && saved.configPath !== file)));
   let busy = false;
   async function act(url: string) {
     if (busy || win.isDestroyed()) return;
@@ -100,6 +133,7 @@ export async function startLibrary(initial: ReturnType<typeof resolveProjectsLoc
       if (url === 'https://library.invalid/locate') {
         const choice = await dialog.showOpenDialog(win, { properties: ['openDirectory'] });
         if (choice.canceled || !choice.filePaths[0]) return;
+        unchanged();
         await api.repair(file, env, 'locate', choice.filePaths[0]);
       } else if (url === 'https://library.invalid/back' && back) {
         const answer = await dialog.showMessageBox(win, {
@@ -107,6 +141,7 @@ export async function startLibrary(initial: ReturnType<typeof resolveProjectsLoc
           buttons: [t.cancel, t.back], cancelId: 0, defaultId: 0,
         });
         if (answer.response !== 1) return;
+        unchanged();
         await api.repair(file, env, 'back');
       } else return;
       relaunch();
@@ -124,6 +159,6 @@ export async function startLibrary(initial: ReturnType<typeof resolveProjectsLoc
     void act(event.url);
   });
   win.on('close', event => { if (busy) event.preventDefault(); });
-  win.once('closed', () => app.quit());
+  win.once('closed', () => app.exit(0));
   await render();
 }

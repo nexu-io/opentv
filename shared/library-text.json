@@ -38,7 +38,8 @@
     "failed": "Could not complete the switch. Check the folder and retry.",
     "tools": "Tool sync failed. Check these tools and retry.",
     "list": "Cannot verify the project list or linked folders.",
-    "restart": "Restart failed. The previous folder is still active."
+    "restart": "Restart failed. The previous folder is still active.",
+    "backup": "The saved setting is unreadable. The folder below comes from the previous setting. Check it before restoring."
   },
   "zh-CN": {
     "label": "本地项目目录",
@@ -79,7 +80,8 @@
     "failed": "未能完成切换，请检查目录后重试。",
     "tools": "工具同步失败，请检查以下工具后重试。",
     "list": "无法核对项目列表或关联目录。",
-    "restart": "重启失败，已恢复原目录。"
+    "restart": "重启失败，已恢复原目录。",
+    "backup": "当前目录设置无法读取。下方显示上一次保存的目录，请核对后再恢复。"
   },
   "ja-JP": {
     "label": "ローカルプロジェクトフォルダ",
@@ -120,7 +122,8 @@
     "failed": "切り替えられませんでした。フォルダを確認して再試行してください。",
     "tools": "ツールの同期に失敗しました。以下を確認して再試行してください。",
     "list": "プロジェクト一覧またはリンク先を確認できません。",
-    "restart": "再起動に失敗しました。元のフォルダに戻しました。"
+    "restart": "再起動に失敗しました。元のフォルダに戻しました。",
+    "backup": "保存した設定を読み込めません。以下は前回の設定です。フォルダを確認してから復元してください。"
   },
   "ko-KR": {
     "label": "로컬 프로젝트 폴더",
@@ -161,6 +164,7 @@
     "failed": "전환하지 못했습니다. 폴더를 확인하고 다시 시도하세요.",
     "tools": "도구 동기화에 실패했습니다. 다음 도구를 확인하고 다시 시도하세요.",
     "list": "프로젝트 목록 또는 연결된 폴더를 확인할 수 없습니다.",
-    "restart": "다시 시작하지 못했습니다. 이전 폴더로 복원했습니다."
+    "restart": "다시 시작하지 못했습니다. 이전 폴더로 복원했습니다.",
+    "backup": "저장된 설정을 읽을 수 없습니다. 아래 폴더는 이전 설정에서 가져왔습니다. 복원하기 전에 확인하세요."
   }
 }

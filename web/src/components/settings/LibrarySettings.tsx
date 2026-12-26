@@ -44,7 +44,7 @@ export function LibrarySettings({ mode, refresh }: { mode: 'storage' | 'privacy'
         {canManage && getHost().available(storage) && (
           <Button size="sm" variant="secondary" data-testid="library-settings" onClick={() => {
             selectSection('general');
-            requestAnimationFrame(() => document.getElementById('library-settings')?.scrollIntoView({ block: 'center' }));
+            requestAnimationFrame(() => document.getElementById('library-settings')?.scrollIntoView({ block: 'start' }));
           }}>{storageText[locale].title}</Button>
         )}
       </div>
@@ -69,8 +69,9 @@ export function LibrarySettings({ mode, refresh }: { mode: 'storage' | 'privacy'
 
   return (
     <div className={mode === 'empty' ? 'otv-card otv-card-pad' : 'otv-sc-row-desc'}
-      id={mode === 'storage' ? 'library-settings' : undefined} data-testid={'library-' + mode}
+      data-testid={'library-' + mode}
       style={{ ...pathStyle, display: 'grid', gap: 'var(--od-space-8)', textAlign: 'start' }}>
+      {mode === 'empty' && <span className="otv-muted">{t.from}</span>}
       <code>{info?.dir || t.unavailable}</code>
       {mode === 'storage' && info && (
         <div>
@@ -89,7 +90,7 @@ export function LibrarySettings({ mode, refresh }: { mode: 'storage' | 'privacy'
           <Button size="sm" variant="secondary" data-testid="library-back" disabled={disabled}
             onClick={() => void run({ action: 'back' })}>{t.back}</Button>
         )}
-        {error && <Button size="sm" disabled={disabled} onClick={() => void run({ action: last })}>{t.retry}</Button>}
+        {error && <Button size="sm" disabled={disabled} onClick={() => void run(state.retry ? { action: 'retry', id: state.retry } : { action: last })}>{t.retry}</Button>}
       </div>
       {plan && (
         <ConfirmDialog open title={t.confirm} confirmLabel={t.save} confirmVariant="primary" loading={busy}

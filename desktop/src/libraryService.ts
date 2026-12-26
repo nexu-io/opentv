@@ -1,11 +1,11 @@
 // Loaded by the main process from the staged server graph, which already
 // contains the managed installer. No HTTP route or renderer path parameter.
 import { createHash, randomUUID } from 'node:crypto';
-import { readdir, statfs } from 'node:fs/promises';
+import { lstat, readdir, statfs } from 'node:fs/promises';
 import path from 'node:path';
 import type { LibraryPlan, LibraryResult } from '../../shared/library-contract.ts';
 import { libraryCommand } from '../../shared/library-contract.ts';
-import { identifyLibrary, verifyLibrary } from '../../server/projects/library-lock.ts';
+import { identifyLibrary, isLibraryPath, verifyLibrary } from '../../server/projects/library-lock.ts';
 import { readPreference, sameProjectRoot, type ProjectsLocation } from '../../server/projects/location.ts';
 import { readRegistry } from '../../server/projects/listing.ts';
 import { readProjectFile } from '../../server/projects/schema.ts';
@@ -31,6 +31,8 @@ export function failure(error: unknown): LibraryResult {
   const e = error as { problem?: LibraryResult['error']; code?: string; receipt?: Record<string, string> };
   if (e.receipt) return { error: 'tools', tools: ['cli', 'mcp'].filter(tool =>
     ['modified', 'failed'].includes(e.receipt![tool])).map(tool => tool.toUpperCase()) };
+  if (['EACCES', 'EPERM', 'EROFS', 'ENOSPC', 'EDQUOT'].includes(e.code ?? '')) return { error: 'writable' };
+  if (e.code === 'ENOENT') return { error: 'replaced' };
   if (e.code === 'library_busy') return { error: 'busy' };
   if (['library_missing', 'library_replaced', 'library_stale'].includes(e.code ?? '')) return { error: 'replaced' };
   return { error: e.problem ?? 'failed' };
@@ -42,15 +44,24 @@ export async function inventory(dir: string) {
   const ids = new Set<string>();
   const valid = (id: unknown) => typeof id === 'string' && /^[a-zA-Z0-9_-]+$/.test(id);
   try {
-    for (const entry of await readdir(dir, { withFileTypes: true })) {
+    const entries = await readdir(dir, { withFileTypes: true });
+    for (const entry of entries) {
       if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
+      const project = path.join(dir, entry.name);
+      const file = path.join(project, 'project.json');
       try {
-        const meta = await readProjectFile('project', path.join(dir, entry.name, 'project.json'));
-        if (!valid(meta.id) || entry.name !== meta.id || ids.has(meta.id)) problem('list');
-        ids.add(meta.id);
+        if (!(await lstat(file)).isFile()) problem('list');
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
+        throw error;
       }
+      const meta = await readProjectFile('project', file);
+      if (!valid(meta.id) || entry.name !== meta.id || ids.has(meta.id)) problem('list');
+      for (const ref of meta.canvases ?? []) {
+        const canvas = path.resolve(project, ref.file);
+        if (!isLibraryPath(project, canvas) || !(await lstat(canvas)).isFile()) problem('list');
+      }
+      ids.add(meta.id);
     }
     const records = await readRegistry(path.join(dir, '.linked-projects.json'), valid, () => problem('list'));
     const projects = ids.size;
@@ -58,7 +69,7 @@ export async function inventory(dir: string) {
       if (ids.has(link.id) || overlaps(link.rootDir, dir)) problem('list');
       ids.add(link.id);
     }
-    const digest = createHash('sha256').update(JSON.stringify([[...ids].sort(), records])).digest('hex');
+    const digest = createHash('sha256').update(JSON.stringify([[...ids].sort(), records, entries.map(entry => entry.name).sort()])).digest('hex');
     return { projects, links: records.length, records, digest };
   } catch {
     problem('list');
@@ -75,6 +86,13 @@ export async function preflight(location: ProjectsLocation, dir: string, options
   const known = location.knownRoots.find(root => sameProjectRoot(root.path, dir));
   if (known && !matches(target, known)) problem('replaced');
   if (location.knownRoots.some(root => root !== known && (overlaps(root.path, dir) || matches(target, root)))) problem('nested');
+  for (let parent = path.dirname(dir); parent !== path.dirname(parent); parent = path.dirname(parent)) {
+    try {
+      if (await lstat(path.join(parent, 'project.json'))) problem('nested');
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    }
+  }
   const current = await inventory(location.dir);
   if (current.records.some(record => overlaps(dir, record.rootDir))) problem('nested');
   if (!known && (await readdir(dir)).length) problem('nonempty');
@@ -84,7 +102,7 @@ export async function preflight(location: ProjectsLocation, dir: string, options
   return { source, target, current, next };
 }
 
-type Selection = Awaited<ReturnType<typeof preflight>> & { plan: LibraryPlan; trusted(): boolean };
+type Selection = Awaited<ReturnType<typeof preflight>> & { plan: LibraryPlan; retryOnly?: boolean; trusted(): boolean };
 const selections = new WeakMap<object, Selection>();
 
 export async function manageLibrary(location: ProjectsLocation, owner: object, value: unknown, options: Options): Promise<LibraryResult> {
@@ -102,11 +120,13 @@ export async function manageLibrary(location: ProjectsLocation, owner: object, v
     if (source !== 'default' && source !== 'config') problem('failed');
     const selection = selections.get(owner);
     selections.delete(owner);
-    if ('id' in value) {
-      if (!selection || selection.plan.id !== value.id || !selection.trusted()) problem('failed');
+    if (value.action === 'retry') {
+      if (!selection?.retryOnly || !selection.trusted() || selection.plan.id !== value.id) problem('failed');
+    } else if ('id' in value) {
+      if (!selection || selection.retryOnly || selection.plan.id !== value.id || !selection.trusted()) problem('failed');
       if (value.action === 'cancel') return {};
       let saved = false;
-      await options.save(async () => {
+      const execute = async () => {
         const check = () => {
           if (!trusted() || !selection.trusted()) problem('failed');
           options.checkDrafts();
@@ -128,11 +148,24 @@ export async function manageLibrary(location: ProjectsLocation, owner: object, v
           },
         });
         saved = true;
-      });
+      };
+      try {
+        await options.save(execute);
+      } catch (error) {
+        // A retry issues a fresh plan, never replays an approved commit.
+        if (failure(error).error === 'tools' && trusted()) {
+          const id = randomUUID();
+          selections.set(owner, { ...selection, retryOnly: true, plan: { ...selection.plan, id }, trusted });
+          return { ...failure(error), retry: id };
+        }
+        throw error;
+      }
       return saved ? {} : { error: 'drafts' };
     }
-    const picked = value.action === 'back' ? previous : await options.pick();
+    const picked = value.action === 'retry' ? selection?.target.path
+      : value.action === 'back' ? previous : await options.pick();
     if (!picked || !trusted()) return {};
+    if (value.action === 'retry' && selection && !matches(identifyLibrary(picked), selection.target)) problem('replaced');
     const result = await preflight(location, picked, options);
     if (!trusted()) return {};
     const plan = { id: randomUUID(), from: dir, to: result.target.path, projects: result.current.projects, links: result.current.links };
@@ -158,6 +191,7 @@ export async function repair(file: string, env: NodeJS.ProcessEnv, mode: 'back' 
   const dir = mode === 'locate' ? picked : action === 'back' ? saved.knownRoots.at(-1)?.path : saved.dir;
   if (!dir) problem('replaced');
   if (action !== 'finish') await checkDisk(dir, env, detect);
+  if (action === 'locate' && saved.knownRoots.some(root => overlaps(root.path, dir))) problem('nested');
   const target = identifyLibrary(dir);
   if (!sameProjectRoot(dir, target.path)) problem('replaced');
   return recoverLocation(saved, target, file, env, async () => {
@@ -175,4 +209,20 @@ export async function prepareLibrary(file: string, env: NodeJS.ProcessEnv) {
   if (!ready?.ok) problem('replaced');
   verifyLibrary(ready);
   return ready;
+}
+
+// Only an unready first boot may roll back, never a later disconnect. Both
+// identities and the just-verified list must still match under the gates.
+export async function rollbackLaunch(location: ProjectsLocation, digest: string, env: NodeJS.ProcessEnv) {
+  const previous = location.knownRoots.at(-1);
+  if (!previous) problem('replaced');
+  const target = identifyLibrary(previous.path);
+  if (!sameProjectRoot(previous.path, target.path)) problem('replaced');
+  return recoverLocation(location, target, location.configPath, env, async () => {
+    verifyLibrary(location);
+    if ((await inventory(location.dir)).digest !== digest) problem('replaced');
+    const list = await inventory(target.path);
+    await probe(target.path);
+    return list.digest;
+  }, 'back');
 }

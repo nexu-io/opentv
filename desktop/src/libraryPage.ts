@@ -3,7 +3,7 @@ import type { LibraryResult } from '../../shared/library-contract.ts';
 import type { NativeLocale } from './i18n.ts';
 
 export function libraryPage(locale: NativeLocale, dir: string | undefined, back: string | undefined,
-  issue: LibraryResult, override = false) {
+  issue: LibraryResult, override = false, backup = false) {
   const t = copy[locale];
   const escape = (value: string) => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
   const button = (action: string, text: string, enabled = true) =>
@@ -17,7 +17,7 @@ export function libraryPage(locale: NativeLocale, dir: string | undefined, back:
     p{margin:14px 0}nav{display:flex;gap:8px;flex-wrap:wrap;margin-top:24px}
     a,span{padding:8px 12px;border:1px solid GrayText;border-radius:8px;font-size:14px;text-decoration:none;color:inherit}
     a:first-child{background:CanvasText;color:Canvas;border-color:CanvasText}span{opacity:.5}
-    </style><main><h1>${t.recovery}</h1><p>${override ? t.env : dir ? t.reconnect : t.corrupt}</p>
+    </style><main><h1>${t.recovery}</h1><p>${override ? t.env : backup && dir ? t.backup : dir ? t.reconnect : t.corrupt}</p>
     ${dir ? '<code>' + escape(dir) + '</code>' : ''}
     ${issue.error ? '<p role="alert">' + t[issue.error] + ' ' + (issue.tools ?? []).join(' · ') + '</p>' : ''}
     <nav>${button('retry', t.retry)}${button('locate', t.locate, !!dir)}${button('back', t.back, !!back)}</nav></main></html>`;

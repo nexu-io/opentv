@@ -35,7 +35,7 @@ export function StoragePanel() {
 
   if (!host.available(storage)) return null;
   return (
-    <section className="otv-sc-card" data-testid="storage-panel" aria-busy={busy}>
+    <section className="otv-sc-card" id="library-settings" data-testid="storage-panel" aria-busy={busy}>
       <div className="otv-sc-card-head">
         <h2 className="otv-sc-card-title">{t.title}</h2>
         <Button variant="secondary" size="sm" disabled={busy} onClick={() => void manage('scan')}>{t.refresh}</Button>

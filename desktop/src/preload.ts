@@ -35,7 +35,7 @@ export interface OpenTVDesktopBridge {
   readonly startupLocale?: string;
   readonly resumeLocale: boolean;
   pageZoom: () => number;
-  library: import('../../shared/library-contract.ts').LibraryAction;
+  library: { manage: import('../../shared/library-contract.ts').LibraryAction };
   storage: StorageAction;
   saveMedia: (source: string, title: string) => Promise<string | null | false>;
   selectFolder: () => Promise<string | null>;
@@ -121,7 +121,7 @@ const bridge: OpenTVDesktopBridge = {
   resumeLocale: process.argv.includes('--opentv-resume-locale'),
   startupLocale: process.argv.find(arg => arg.startsWith('--opentv-startup-locale='))?.split('=')[1],
   pageZoom: () => webFrame.getZoomFactor(),
-  library: command => ipcRenderer.invoke('opentv:library', command),
+  library: { manage: command => ipcRenderer.invoke('opentv:storage', 'library@1', command) },
   storage: (command, group) => ipcRenderer.invoke('opentv:storage', command, group),
   saveMedia: (source, title) => ipcRenderer.invoke('opentv:save-media', source, title),
   selectFolder: () => ipcRenderer.invoke('opentv:select-folder'),
