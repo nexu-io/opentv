@@ -59,6 +59,25 @@ function Assert-Failure($Run, $Pattern) {
   throw "Expected $Pattern"
 }
 & $driver Preflight -Root $target
+& {
+  . $driver Preflight -Root $target
+  $record = @{}
+  $child = [pscustomobject]@{ HasExited = $false; Calls = @() }
+  $child | Add-Member ScriptMethod WaitForExit {
+    param($ms)
+    $this.Calls += "wait $ms"
+    return $this.HasExited
+  }
+  $child | Add-Member ScriptMethod Kill {
+    param($tree)
+    $this.Calls += "kill $tree"
+    $this.HasExited = $true
+  }
+  Assert-Failure { Wait-LockTestUninstaller $child $record } '^Uninstaller exceeded lock test deadline$'
+  if (!$record.lockTimeout -or ($child.Calls -join ',') -ne 'wait 15000,kill True,wait 5000') {
+    throw 'Expected tree termination and a bounded exit wait before timeout cleanup'
+  }
+}
 $testTimeout = 300
 function Invoke-TestUninstall([int]$code, [bool]$marker) {
   New-Item -ItemType Directory -Force $target | Out-Null

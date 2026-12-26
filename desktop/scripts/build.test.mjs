@@ -767,6 +767,12 @@ test('NSIS cleanup targets the packaged entry only for actual uninstalls and has
   assert.match(macro, /\$\{IfNot\} \$\{isUpdated\}[\s\S]+nsExec::Exec \/TIMEOUT=30000/);
   assert.ok(macro.includes('ELECTRON_RUN_AS_NODE'));
   assert.ok(macro.includes('resources\\app-server\\server\\mcp\\cleanup-cli.mjs'));
+  const retry = macro.split('!endif')[1].split('${EndIf}')[0];
+  assert.ok(retry.includes('Delete "$INSTDIR\\${APP_EXECUTABLE_FILENAME}"'));
+  assert.match(retry, /StrCpy \$0 40\s+retryExecutable:\s+ClearErrors[\s\S]+IfErrors 0 executableDone/);
+  assert.match(retry, /IntCmp \$0 0 executableTimeout\s+Sleep 250\s+IntOp \$0 \$0 - 1\s+Goto retryExecutable/);
+  assert.match(retry, /executableTimeout:[\s\S]+executable-delete-timeout[\s\S]+executableDone:/);
+  assert.doesNotMatch(macro, /\b(?:Abort|Quit|SetErrorLevel)\b/);
   const build = await readFile(new URL('build.mjs', import.meta.url), 'utf8');
   assert.ok(build.includes('../server/mcp/cleanup-cli.ts'));
 });
