@@ -38,6 +38,15 @@ const text = {
     status: (version: string) => `새 버전 ${version} 준비 완료`,
     region: '앱 업데이트',
   },
+  'es-ES': {
+    title: (version: string) => `${BRAND.displayName} ${version} está listo`,
+    body: 'Elige Más tarde para actualizar al salir. Primero se guardará el lienzo. Si hay generaciones o agentes en curso, se te pedirá que esperes.',
+    restart: 'Reiniciar para actualizar',
+    later: 'Más tarde',
+    skipVersion: 'Omitir esta versión',
+    status: (version: string) => `La versión ${version} está lista para instalar`,
+    region: 'Actualización de la aplicación',
+  },
 } satisfies Record<Locale, unknown>;
 
 export function updateReadyText(locale: string) {

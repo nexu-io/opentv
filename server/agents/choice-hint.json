@@ -43,5 +43,16 @@
     "neonDetail": "강렬한 네온 야경으로 표현한 당나라 사이버펑크",
     "ink": "수묵화",
     "inkDetail": "청록 산수화와 유려한 카메라 움직임"
+  },
+  "es-ES": {
+    "title": "Confirma el rumbo de tu cortometraje",
+    "subtitle": "Ajusta cada paso o empieza con los ajustes recomendados",
+    "start": "Usar recomendaciones",
+    "confirm": "Confirmar y empezar",
+    "style": "Estilo visual",
+    "neon": "Fantasía histórica de neón",
+    "neonDetail": "Noches de neón de alto contraste para una estética ciberpunk de la dinastía Tang",
+    "ink": "Aguada de tinta",
+    "inkDetail": "Paisajes en tonos azules y verdes y movimientos de cámara fluidos"
   }
 }

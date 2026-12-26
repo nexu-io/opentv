@@ -18,5 +18,10 @@
     "title": "업데이트하려면 {app}를 응용 프로그램 폴더로 옮기세요",
     "detail": "{app}를 종료하고 쓰기 가능한 응용 프로그램 폴더로 드래그한 후 그곳에서 다시 열어 업데이트를 확인하세요.",
     "finishingUpdate": "업데이트를 완료하는 중…"
+  },
+  "es-ES": {
+    "title": "Mueve {app} a Aplicaciones para actualizar",
+    "detail": "Cierra {app} y arrástrala a una carpeta Aplicaciones con permisos de escritura. Ábrela desde allí y busca actualizaciones.",
+    "finishingUpdate": "Finalizando la actualización…"
   }
 }

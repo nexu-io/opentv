@@ -8,5 +8,10 @@
     "unconfirmed": "Reference image editing is unconfirmed for this model. Check the editing protocol in Settings.",
     "missing_endpoint": "This provider has no available endpoint for this task.",
     "editing_unsupported": "This model does not support reference image editing."
+  },
+  "es-ES": {
+    "unconfirmed": "Este modelo aún no tiene confirmada la edición de imágenes de referencia. Revisa el protocolo de edición en Ajustes.",
+    "missing_endpoint": "Este proveedor no tiene un punto de conexión disponible para la tarea.",
+    "editing_unsupported": "Este modelo no admite la edición de imágenes de referencia."
   }
 }

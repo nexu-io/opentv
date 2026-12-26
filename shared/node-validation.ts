@@ -45,7 +45,7 @@ export type NormalizedAudioMode =
   | 'text-to-sfx'
   | 'text-to-music';
 
-export type NodeValidationLocale = 'zh-CN' | 'en-US' | 'ja-JP' | 'ko-KR';
+export type NodeValidationLocale = 'zh-CN' | 'en-US' | 'ja-JP' | 'ko-KR' | 'es-ES';
 
 export type NodeValidationReasonCode =
   | 'text_missing_input'

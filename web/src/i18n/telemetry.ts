@@ -17,3 +17,12 @@ export const zhTelemetry = {
   locked: '当前环境已禁用遥测。',
   dnt: '浏览器隐私设置已暂停使用统计。',
 };
+
+export const esTelemetry = {
+  usage: 'Estadísticas de uso',
+  usageHint: `Comparte datos de uso de las funciones y muestras de rendimiento para ayudar a mejorar ${BRAND.displayName}.`,
+  basic: 'Diagnósticos básicos',
+  basicHint: 'Enviar informes de cierres inesperados y bloqueos de la aplicación de escritorio sin datos sensibles. Desactiva ambas opciones para detener toda la telemetría.',
+  locked: 'La telemetría está desactivada en este entorno.',
+  dnt: 'Los ajustes de privacidad del navegador han pausado las estadísticas de uso.',
+};

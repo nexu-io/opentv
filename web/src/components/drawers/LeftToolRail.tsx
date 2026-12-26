@@ -1,4 +1,5 @@
 import React from 'react';
+import { useI18n } from '@/store/useI18n';
 import RiAddBoxLine from 'open-design-ui/icons/add-box-line';
 import RiBox3Line from 'open-design-ui/icons/box-3-line';
 import RiFunctionLine from 'open-design-ui/icons/function-line';
@@ -25,14 +26,13 @@ import floatingDrawersCss from './floating-drawers.css?inline';
 export { NodeListDrawer, MaterialSquareDrawer, AssetLibraryDrawer, AddNodeDrawer, AllToolsDrawer };
 
 export const LeftToolRail: React.FC = () => {
-  const locale = useAppStore((s) => s.locale);
+  const rail = useI18n().canvasRail;
   const activeDrawer = useAppStore((s) => s.activeDrawer);
   const toggleDrawer = useAppStore((s) => s.toggleDrawer);
   const openModal = useAppStore((s) => s.openModal);
   const addNode = useAppStore((s) => s.addNode);
   const requestFocusNode = useAppStore((s) => s.requestFocusNode);
   const pushToast = useAppStore((s) => s.pushToast);
-  const isZh = locale === 'zh-CN';
 
   useElementViewed(
     Boolean(activeDrawer),
@@ -51,7 +51,7 @@ export const LeftToolRail: React.FC = () => {
         ...(pid ? { work_id: pid } : {}),
       });
       requestFocusNode(created.id);
-      pushToast(isZh ? '已添加 3D 场景' : '3D stage added', 'success');
+      pushToast(rail.stageAdded, 'success');
     } else {
       trackUiClick('stage3d', 'open_sculta', {
         trigger: 'left_rail',
@@ -62,17 +62,17 @@ export const LeftToolRail: React.FC = () => {
   };
 
   const topItems: Array<{ id: Exclude<DrawerKind, null>; label: string; icon: React.ReactNode }> = [
-    { id: 'nodes', label: isZh ? '节点列表' : 'Nodes', icon: <RiListIndefinite size={16} aria-hidden="true" /> },
-    { id: 'materials', label: isZh ? '素材广场' : 'Materials', icon: <RiShapesLine size={16} aria-hidden="true" /> },
-    { id: 'assets', label: isZh ? '资产库' : 'Assets', icon: <RiMultiImageLine size={16} aria-hidden="true" /> },
-    { id: 'add', label: isZh ? '添加节点' : 'Add', icon: <RiAddBoxLine size={16} aria-hidden="true" /> },
-    { id: 'tools', label: isZh ? '全部功能' : 'Tools', icon: <RiFunctionLine size={16} aria-hidden="true" /> },
+    { id: 'nodes', label: rail.nodes, icon: <RiListIndefinite size={16} aria-hidden="true" /> },
+    { id: 'materials', label: rail.materials, icon: <RiShapesLine size={16} aria-hidden="true" /> },
+    { id: 'assets', label: rail.assets, icon: <RiMultiImageLine size={16} aria-hidden="true" /> },
+    { id: 'add', label: rail.add, icon: <RiAddBoxLine size={16} aria-hidden="true" /> },
+    { id: 'tools', label: rail.tools, icon: <RiFunctionLine size={16} aria-hidden="true" /> },
   ];
 
   return (
     <>
       <LazyStyle id="floating-drawers" css={floatingDrawersCss} />
-      <nav className="otv-rail" aria-label={isZh ? '画布工具栏' : 'Canvas Tools'}>
+      <nav className="otv-rail" aria-label={rail.label}>
         <div className="otv-rail-group">
           {topItems.map((item) => {
             const active = activeDrawer === item.id;
@@ -108,15 +108,13 @@ export const LeftToolRail: React.FC = () => {
             className="otv-rail-btn"
             onClick={handleAddStage3D}
             title={
-              isZh
-                ? '添加 3D 场景节点（AI 一句话生成 3D 白模 · 多机位 · 录运镜）'
-                : 'Add 3D Stage Node (AI 3D Blocking · Multi-Cam · Camera Move)'
+              rail.stageHint
             }
-            aria-label={isZh ? '3D 场景' : '3D Stage'}
+            aria-label={rail.stage}
             data-testid="rail-sculta-3d-btn"
           >
             <RiBox3Line size={17} aria-hidden="true" />
-            <span>{isZh ? '3D 场景' : '3D'}</span>
+            <span>{rail.stageShort}</span>
           </Button>
         </div>
 
@@ -125,8 +123,8 @@ export const LeftToolRail: React.FC = () => {
             type="button"
             variant="ghost"
             size="xs"
-            title={isZh ? '设置' : 'Settings'}
-            aria-label={isZh ? '设置' : 'Settings'}
+            title={rail.settings}
+            aria-label={rail.settings}
             icon={<RiSettings3Line size={15} aria-hidden="true" />}
             onClick={() => {
               trackUiClick('canvas_left_rail', 'open_settings');
@@ -138,8 +136,8 @@ export const LeftToolRail: React.FC = () => {
             type="button"
             variant="ghost"
             size="xs"
-            title={isZh ? '快捷键' : 'Shortcuts'}
-            aria-label={isZh ? '快捷键' : 'Shortcuts'}
+            title={rail.shortcuts}
+            aria-label={rail.shortcuts}
             icon={<RiKeyboardBoxLine size={15} aria-hidden="true" />}
             onClick={() => {
               trackUiClick('canvas_left_rail', 'open_shortcuts');
@@ -150,8 +148,8 @@ export const LeftToolRail: React.FC = () => {
             type="button"
             variant="ghost"
             size="xs"
-            title={isZh ? '帮助' : 'Help'}
-            aria-label={isZh ? '帮助' : 'Help'}
+            title={rail.help}
+            aria-label={rail.help}
             icon={<RiQuestionLine size={15} aria-hidden="true" />}
             onClick={() => {
               trackUiClick('canvas_left_rail', 'open_help');

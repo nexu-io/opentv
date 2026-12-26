@@ -35,4 +35,12 @@ export const communityChat = {
     join: '서버 가입',
     open: '#opentv 열기',
   },
+  'es-ES': {
+    ...discord,
+    title: 'OpenTV en Discord',
+    tooltip: 'Comparte tus creaciones y haz preguntas en #opentv',
+    description: 'Únete al servidor de OpenDesign y abre #opentv para hablar con otros creadores.',
+    join: 'Unirme al servidor',
+    open: 'Abrir #opentv',
+  },
 } as const satisfies Record<Locale, object>;

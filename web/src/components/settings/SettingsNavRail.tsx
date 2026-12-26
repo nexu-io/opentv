@@ -79,7 +79,7 @@ interface SettingsNavRailProps {
 export function SettingsNavRail({ windowsUpdates, section, onSelectSection, onClose }: SettingsNavRailProps) {
   const locale = useAppStore((s) => s.locale);
   const voiceEnabled = useAppStore(s => s.runtimeConfig.killSwitches?.openSkydive !== false);
-  const t = useMemo(() => settingsNavFor(locale === 'zh-CN' ? 'zh-CN' : 'en-US', windowsUpdates),
+  const t = useMemo(() => settingsNavFor(locale, windowsUpdates),
     [locale, windowsUpdates]);
   const [navSearch, setNavSearch] = useState('');
   const navSearchInputRef = useRef<HTMLInputElement | null>(null);

@@ -61,3 +61,19 @@ export const transcriptionKo = {
   failed: '결과를 받지 못했습니다. 다시 보내기 전에 사용량을 확인하세요.',
   copyFailed: '복사할 수 없습니다. 텍스트를 선택하여 직접 복사하세요.',
 };
+
+export const transcriptionEs = {
+  title: 'Transcribir archivo de audio', choose: 'Elegir archivo de audio', change: 'Cambiar archivo',
+  formats: 'WAV, MP3, M4A, FLAC, OGG o WebM de solo audio · Hasta 25 MB',
+  invalid: 'Elige un archivo de audio no vacío en un formato compatible, de hasta 25 MB.',
+  channel: 'Canal', model: 'Modelo de transcripción', selectChannel: 'Selecciona un canal', selectModel: 'Selecciona un modelo',
+  setup: 'Activa un canal compatible con OpenAI con una clave de API en Ajustes.',
+  empty: 'No se encontraron modelos de transcripción. Si usas un alias de pasarela, selecciona Voz a texto como protocolo de audio en Ajustes.',
+  unavailable: 'No se pudieron cargar los modelos de transcripción. Revisa los ajustes del canal.',
+  retry: 'Reintentar',
+  review: (channel: string, host: string, model: string) => `Se enviará un archivo de audio a ${channel} (${host}) con el modelo ${model}. El canal podría cobrar por la transcripción.`,
+  send: 'Confirmar y transcribir', sending: 'Transcribiendo…', result: 'Transcripción', insert: 'Insertar en el borrador',
+  notSent: 'No se ha enviado nada. Revisa el archivo de audio y vuelve a seleccionar el canal y el modelo.',
+  failed: 'No se recibió ninguna transcripción. Consulta el consumo en el canal antes de volver a enviar el archivo.',
+  copyFailed: 'No se pudo copiar. Selecciona y copia la transcripción manualmente.',
+};

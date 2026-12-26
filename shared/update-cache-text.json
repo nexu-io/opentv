@@ -22,5 +22,11 @@
     "clearUpdates": "업데이트 캐시 지우기",
     "updateFailure": "업데이트 캐시를 지울 수 없습니다. 확인이 끝나거나 다운로드한 업데이트를 설치한 후 다시 시도하세요.",
     "openUpdateFailure": "업데이트 캐시 폴더를 열 수 없습니다. 새로 고침 후 다시 시도하세요."
+  },
+  "es-ES": {
+    "updates": "Caché de actualizaciones",
+    "clearUpdates": "Borrar caché de actualizaciones",
+    "updateFailure": "No se pudo borrar la caché de actualizaciones. Espera a que termine la comprobación o instala las actualizaciones pendientes y vuelve a intentarlo.",
+    "openUpdateFailure": "No se pudo abrir la carpeta de caché de actualizaciones. Actualiza y vuelve a intentarlo."
   }
 }

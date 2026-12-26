@@ -2,7 +2,7 @@ import type { RefObject } from 'react';
 import RiCloseLine from 'open-design-ui/icons/close-line';
 import RiSearchLine from 'open-design-ui/icons/search-line';
 import { Button } from 'open-design-ui/button';
-import { settingsNav } from '../../i18n/settings-nav';
+import { settingsNavFor } from '../../i18n/settings-nav';
 import { useAppStore } from '../../store/useAppStore';
 
 interface SettingsSearchProps {
@@ -15,7 +15,7 @@ interface SettingsSearchProps {
 }
 
 export function SettingsSearch({ inputRef, placeholder, value, onChange, testId, disabled }: SettingsSearchProps) {
-  const clearLabel = useAppStore((s) => settingsNav[s.locale === 'zh-CN' ? 'zh-CN' : 'en-US'].clearSearch);
+  const clearLabel = useAppStore((s) => settingsNavFor(s.locale, false).clearSearch);
   return (
     <div className={`otv-sc-search-wrap${value ? ' otv-sc-search-wrap--has-value' : ''}`}>
       <RiSearchLine size={13} className="otv-sc-search-icon" aria-hidden="true" />

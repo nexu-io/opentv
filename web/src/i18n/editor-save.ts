@@ -17,3 +17,13 @@ export const zhEditorSave = {
   retry: '重试保存',
   resume: '继续编辑',
 };
+
+export const esEditorSave = {
+  saving: 'Guardando…',
+  saved: 'Guardado',
+  retryStatus: 'Error al guardar · Reintentar',
+  failed: 'Error al guardar',
+  description: 'Los últimos cambios están pendientes. El editor se cerrará cuando se guarden correctamente.',
+  retry: 'Volver a guardar',
+  resume: 'Seguir editando',
+};

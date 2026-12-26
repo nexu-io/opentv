@@ -21,6 +21,11 @@ const messages = {
     cancelled: '동영상 생성이 취소되었습니다.',
     expired: '동영상 생성 작업이 만료되었습니다. 새 작업을 시작하세요.',
   },
+  'es-ES': {
+    failed: 'falló la tarea de video. Consulta los registros del servidor.',
+    cancelled: 'se canceló la tarea de video.',
+    expired: 'la tarea de video ha caducado. Inicia otra.',
+  },
 };
 
 // Canvas nodes can retain just the server message, without a structured error code.

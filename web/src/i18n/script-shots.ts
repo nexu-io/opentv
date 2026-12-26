@@ -27,4 +27,11 @@ export const scriptShots = {
     timingError: '한 줄에 “화자: 대사” 형식으로 입력하거나 샷 길이를 늘려 주세요.',
     conflict: '샷이 변경되었거나 삭제되었습니다. 창을 닫기 전에 수정 내용을 복사하세요.',
   },
+  'es-ES': {
+    chat: 'Generar texto', director: 'Director', run: 'Ejecutar', append: 'Añadir plano', entities: 'Entidades',
+    manual: 'Planos manuales', add: 'Añadir plano manualmente', edit: 'Editar plano', title: 'Título del plano', scene: 'Escena',
+    camera: 'Encuadre / movimiento de cámara', duration: 'Duración (s)', dialogue: 'Diálogo', story: 'Historia original',
+    timingError: 'Escribe una intervención por línea con el formato «Personaje: diálogo» o aumenta la duración para que quepa el diálogo.',
+    conflict: 'Este plano se ha modificado o eliminado. Copia tus cambios antes de cerrar este cuadro de diálogo.',
+  },
 };

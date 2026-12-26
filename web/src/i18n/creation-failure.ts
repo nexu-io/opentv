@@ -21,4 +21,9 @@ export const creationFailure = {
     analysis: '각색 아이디어를 생성하지 못했습니다. 잠시 후 다시 시도해 주세요.',
     details: '오류 세부 정보',
   },
+  'es-ES': {
+    template: 'No se pudo abrir la plantilla. Inténtalo de nuevo o elige otra.',
+    analysis: 'No se pudieron generar ideas de adaptación. Inténtalo más tarde.',
+    details: 'Detalles del error',
+  },
 } satisfies Record<Locale, Record<'template' | 'analysis' | 'details', string>>;

@@ -1020,33 +1020,34 @@ export function SettingsCenter() {
     }
 
     if (section === 'general') {
+      const general = t.generalSettings;
       return (
         <div className="otv-sc-page">
           <div className="otv-sc-page-inner">
             <div className="otv-sc-page-header">
-              <h1 className="otv-sc-page-title">{isZh ? '通用' : 'General'}</h1>
+              <h1 className="otv-sc-page-title">{general.title}</h1>
             </div>
 
             {getHost().available(apiEnvironment) && (
               <div className="otv-sc-card" data-testid="settings-api-environment">
                 <div className="otv-sc-row">
                   <div className="otv-sc-row-info">
-                    <div className="otv-sc-row-label">{isZh ? 'API 环境' : 'API environment'}</div>
+                    <div className="otv-sc-row-label">{general.environment}</div>
                     <div className="otv-sc-row-desc">
-                      {isZh ? '切换后将重启并要求重新登录。Prod 会真实扣款。' : 'Switching requires a restart and a new sign-in. Prod charges are real.'}
+                      {general.environmentHint}
                     </div>
                   </div>
                   <SelectDropdown
                     size="sm"
                     placement="bottom-end"
                     value={API_ENV}
-                    ariaLabel={isZh ? 'API 环境' : 'API environment'}
+                    ariaLabel={general.environment}
                     onValueChange={async environment => {
                       try {
                         const result = await getHost().invoke(apiEnvironment, 'switchApiEnvironment', { environment });
                         if (result.ok) return;
                       } catch { /* IPC unavailable */ }
-                      pushToast(isZh ? '无法切换环境' : 'Could not switch environments', 'error');
+                      pushToast(general.switchError, 'error');
                     }}
                     options={[{ value: 'test', label: 'Test' }, { value: 'prod', label: 'Prod' }]}
                   />
@@ -1058,9 +1059,9 @@ export function SettingsCenter() {
             <div className="otv-sc-card">
               <div className="otv-sc-row">
                 <div className="otv-sc-row-info">
-                  <div className="otv-sc-row-label">{isZh ? '界面语言' : 'Language'}</div>
+                  <div className="otv-sc-row-label">{general.language}</div>
                   <div className="otv-sc-row-desc">
-                    {isZh ? '工作区与设置界面的显示语言' : 'Display language for the workspace.'}
+                    {general.languageHint}
                   </div>
                 </div>
                 <LanguageSelect />
@@ -1068,11 +1069,9 @@ export function SettingsCenter() {
 
               <div className="otv-sc-row">
                 <div className="otv-sc-row-info">
-                  <div className="otv-sc-row-label">{isZh ? '连接 Agent' : 'Connect Agent'}</div>
+                  <div className="otv-sc-row-label">{general.connect}</div>
                   <div className="otv-sc-row-desc">
-                    {isZh
-                      ? '将你常用的本地编码或导演 Agent 连接到当前工作区'
-                      : 'Connect your preferred local Agent to this workspace.'}
+                    {general.connectHint}
                   </div>
                 </div>
                 <Button
@@ -1081,7 +1080,7 @@ export function SettingsCenter() {
                   size="sm"
                   onClick={() => setSettingsSection('local')}
                 >
-                  <span>{isZh ? '配置连接' : 'Set up connection'}</span>
+                  <span>{general.configure}</span>
                 </Button>
               </div>
               {host.surface === 'desktop' && <LocalIntegrationCleanup isZh={isZh} />}
@@ -1092,15 +1091,13 @@ export function SettingsCenter() {
             {/* Follow-ups */}
             <div className="otv-sc-card">
               <div className="otv-sc-card-head otv-sc-card-head--borderless">
-                <h2 className="otv-sc-card-title">{isZh ? '追问行为' : 'Follow-ups'}</h2>
+                <h2 className="otv-sc-card-title">{general.followUps}</h2>
               </div>
               <div className="otv-sc-row">
                 <div className="otv-sc-row-info">
-                  <div className="otv-sc-row-label">{isZh ? '运行中发送新指令时' : 'Follow-up behavior'}</div>
+                  <div className="otv-sc-row-label">{general.followUpBehavior}</div>
                   <div className="otv-sc-row-desc">
-                    {isZh
-                      ? 'Agent 正在执行时，选择排队等待或即时转向当前任务。'
-                      : 'Queue follow-ups while the Agent runs or steer the current run immediately.'}
+                    {general.followUpHint}
                   </div>
                 </div>
                 <SelectDropdown
@@ -1108,13 +1105,13 @@ export function SettingsCenter() {
                   placement="bottom-end"
                   style={{ minWidth: 170 }}
                   value={userSettings.followUpBehavior ?? 'steer'}
-                  ariaLabel={isZh ? '运行中发送新指令时' : 'Follow-up behavior'}
+                  ariaLabel={general.followUpBehavior}
                   onValueChange={(val) =>
                     void updateUserSettings({ followUpBehavior: val as 'steer' | 'queue' })
                   }
                   options={[
-                    { value: 'steer', label: isZh ? '即时转向 (Steer)' : 'Steer' },
-                    { value: 'queue', label: isZh ? '排队执行 (Queue)' : 'Queue' },
+                    { value: 'steer', label: general.steer },
+                    { value: 'queue', label: general.queue },
                   ]}
                 />
               </div>
@@ -1125,12 +1122,10 @@ export function SettingsCenter() {
               <div className="otv-sc-row">
                 <div className="otv-sc-row-info">
                   <div className="otv-sc-row-label">
-                    {isZh ? '自动生成多模态素材' : 'Auto-generate multimodal assets'}
+                    {general.autoGenerate}
                   </div>
                   <div className="otv-sc-row-desc">
-                    {isZh
-                      ? '在 Agent 编排任务中自动调用图片、视频与音频模型。关闭后每次生成前会先请求确认。'
-                      : 'Automatically generate AI images, video, and audio in tasks. Turn off to confirm before each generation.'}
+                    {general.autoGenerateHint}
                   </div>
                 </div>
                 <Button
@@ -1138,7 +1133,7 @@ export function SettingsCenter() {
                   variant="plain"
                   role="switch"
                   aria-checked={userSettings.autoGenerateMultimodal ?? true}
-                  aria-label={isZh ? '自动生成多模态素材' : 'Auto-generate multimodal assets'}
+                  aria-label={general.autoGenerate}
                   className="otv-sc-switch"
                   onClick={() =>
                     void updateUserSettings({
@@ -1154,13 +1149,13 @@ export function SettingsCenter() {
             {/* Canvas defaults */}
             <div className="otv-sc-card">
               <div className="otv-sc-card-head otv-sc-card-head--borderless">
-                <h2 className="otv-sc-card-title">{isZh ? '画布默认参数' : 'Canvas defaults'}</h2>
+                <h2 className="otv-sc-card-title">{general.defaults}</h2>
               </div>
               <div className="otv-sc-row">
                 <div className="otv-sc-row-info">
-                  <div className="otv-sc-row-label">{isZh ? '默认画幅比例' : 'Default aspect ratio'}</div>
+                  <div className="otv-sc-row-label">{general.aspectRatio}</div>
                   <div className="otv-sc-row-desc">
-                    {isZh ? '新建短剧与漫剧项目时默认采用的画面比例' : 'Aspect ratio applied to new drama and comic projects.'}
+                    {general.aspectRatioHint}
                   </div>
                 </div>
                 <SelectDropdown
@@ -1168,14 +1163,14 @@ export function SettingsCenter() {
                   placement="bottom-end"
                   style={{ minWidth: 170 }}
                   value={defaultAspectRatio}
-                  ariaLabel={isZh ? '默认画幅比例' : 'Default aspect ratio'}
+                  ariaLabel={general.aspectRatio}
                   onValueChange={(val) =>
                     void updateUserSettings({ defaultAspectRatio: val as AspectRatio })
                   }
                   options={[
-                    { value: '9:16', label: `9:16 (${isZh ? '竖屏短剧' : 'Vertical Drama'})` },
-                    { value: '16:9', label: `16:9 (${isZh ? '横屏电影' : 'Widescreen'})` },
-                    { value: '1:1', label: `1:1 (${isZh ? '方形' : 'Square'})` },
+                    { value: '9:16', label: `9:16 (${general.vertical})` },
+                    { value: '16:9', label: `16:9 (${general.wide})` },
+                    { value: '1:1', label: `1:1 (${general.square})` },
                     { value: '4:3', label: '4:3' },
                     { value: '3:4', label: '3:4' },
                   ]}
@@ -1183,58 +1178,58 @@ export function SettingsCenter() {
               </div>
               <div className="otv-sc-row">
                 <div className="otv-sc-row-info">
-                  <div className="otv-sc-row-label">{isZh ? '默认分辨率' : 'Default resolution'}</div>
+                  <div className="otv-sc-row-label">{general.resolution}</div>
                 </div>
                 <SelectDropdown
                   size="sm"
                   placement="bottom-end"
                   style={{ minWidth: 170 }}
                   value={defaultResolution}
-                  ariaLabel={isZh ? '默认分辨率' : 'Default resolution'}
+                  ariaLabel={general.resolution}
                   onValueChange={(val) =>
                     void updateUserSettings({ defaultResolution: val as '720p' | '1080p' })
                   }
                   options={[
-                    { value: '720p', label: `720p (${isZh ? '极速预览' : 'Fast'})` },
-                    { value: '1080p', label: `1080p (${isZh ? '高清成片' : 'Full HD'})` },
+                    { value: '720p', label: `720p (${general.fast})` },
+                    { value: '1080p', label: `1080p (${general.fullHd})` },
                   ]}
                 />
               </div>
               <div className="otv-sc-row">
                 <div className="otv-sc-row-info">
-                  <div className="otv-sc-row-label">{isZh ? '画布交互设备' : 'Canvas input device'}</div>
+                  <div className="otv-sc-row-label">{general.input}</div>
                 </div>
                 <SelectDropdown
                   size="sm"
                   placement="bottom-end"
                   style={{ minWidth: 170 }}
                   value={canvasInputMode}
-                  ariaLabel={isZh ? '画布交互设备' : 'Canvas input device'}
+                  ariaLabel={general.input}
                   testId="canvas-input-mode-select"
                   onValueChange={(val) => setCanvasInputMode(val as CanvasInputMode)}
                   options={[
-                    { value: 'auto', label: isZh ? '自动识别' : 'Auto' },
-                    { value: 'trackpad', label: isZh ? '触控板优先' : 'Trackpad' },
-                    { value: 'mouse', label: isZh ? '鼠标滚轮缩放' : 'Mouse' },
+                    { value: 'auto', label: general.auto },
+                    { value: 'trackpad', label: general.trackpad },
+                    { value: 'mouse', label: general.mouse },
                   ]}
                 />
               </div>
               <div className="otv-sc-row">
                 <div className="otv-sc-row-info">
-                  <div className="otv-sc-row-label">{isZh ? '画布滚动条' : 'Canvas scrollbars'}</div>
+                  <div className="otv-sc-row-label">{general.scrollbars}</div>
                 </div>
                 <SelectDropdown
                   size="sm"
                   placement="bottom-end"
                   style={{ minWidth: 170 }}
                   value={canvasScrollbarMode}
-                  ariaLabel={isZh ? '画布滚动条' : 'Canvas scrollbars'}
+                  ariaLabel={general.scrollbars}
                   testId="canvas-scrollbar-mode-select"
                   onValueChange={(val) => setCanvasScrollbarMode(val as CanvasScrollbarMode)}
                   options={[
-                    { value: 'auto', label: isZh ? '平移时显示' : 'Show while panning' },
-                    { value: 'always', label: isZh ? '始终显示' : 'Always show' },
-                    { value: 'hidden', label: isZh ? '隐藏' : 'Hidden' },
+                    { value: 'auto', label: general.panning },
+                    { value: 'always', label: general.always },
+                    { value: 'hidden', label: general.hidden },
                   ]}
                 />
               </div>
@@ -1243,18 +1238,18 @@ export function SettingsCenter() {
             {/* Keyboard shortcuts */}
             <div className="otv-sc-card">
               <div className="otv-sc-card-head otv-sc-card-head--borderless">
-                <h2 className="otv-sc-card-title">{isZh ? '快捷键' : 'Keyboard shortcuts'}</h2>
+                <h2 className="otv-sc-card-title">{general.shortcuts}</h2>
               </div>
               <div className="otv-sc-row">
-                <span className="otv-sc-row-label">{isZh ? '打开设置' : 'Open settings'}</span>
+                <span className="otv-sc-row-label">{general.open}</span>
                 <span className="otv-sc-kbd">⌘ / Ctrl + ,</span>
               </div>
               <div className="otv-sc-row">
-                <span className="otv-sc-row-label">{isZh ? '撤销 / 重做画布操作' : 'Undo / Redo canvas'}</span>
+                <span className="otv-sc-row-label">{general.undo}</span>
                 <span className="otv-sc-kbd">⌘ / Ctrl + Z</span>
               </div>
               <div className="otv-sc-row">
-                <span className="otv-sc-row-label">{isZh ? '关闭弹窗或返回工作区' : 'Close dialog or go back'}</span>
+                <span className="otv-sc-row-label">{general.close}</span>
                 <span className="otv-sc-kbd">Esc</span>
               </div>
             </div>

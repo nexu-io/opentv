@@ -14,5 +14,9 @@
   "ko-KR": [
     "그래픽 프로세스가 반복해서 중단됩니다. 다음 실행 시에만 하드웨어 가속을 끄시겠습니까?",
     "한 번만 끄기"
+  ],
+  "es-ES": [
+    "El proceso gráfico falla repetidamente. ¿Desactivar la aceleración por hardware solo en el próximo inicio?",
+    "Desactivar una vez"
   ]
 }

@@ -1,6 +1,6 @@
 import type { Locale } from './locale';
 
-export const pricingLabels = { 'zh-CN': '定价', 'en-US': 'Pricing', 'ja-JP': '料金', 'ko-KR': '요금' };
+export const pricingLabels = { 'zh-CN': '定价', 'en-US': 'Pricing', 'ja-JP': '料金', 'ko-KR': '요금', 'es-ES': 'Precios' };
 
 const copy = {
   'zh-CN': {
@@ -179,6 +179,50 @@ const copy = {
     video: '동영상', picture: '이미지', model: '모델', request: '요청별', tokens: '입출력 사용량에 따라 과금',
     guest: '미리보기 · 로그인이 필요합니다', demo: '미리보기 · Stripe 결제 {amount} · 주문이 생성되지 않았습니다.',
   },
+  'es-ES': {
+    usage: 'Uso', title: 'Recargar', workspace: 'Espacio personal', preview: 'Vista previa',
+    pay: 'Recargar', openRecharge: 'Abrir ventana de recarga', balance: 'Monedero de API', balanceHint: 'Cubre el uso de modelos de pago por consumo.', signIn: 'Inicia sesión para ver tu saldo.',
+    refresh: 'Actualizar saldo',
+    stale: 'No se pudo actualizar el saldo. Inténtalo de nuevo.',
+    forbidden: 'Aquí no se puede recargar el saldo. Contacta con el propietario del espacio de trabajo.',
+    expired: 'Tu sesión ha caducado.',
+    loginAgain: 'Volver a iniciar sesión',
+    loginFailed: 'No se pudo abrir el inicio de sesión. Inténtalo de nuevo.',
+    workspaceChanged: 'El espacio de trabajo ha cambiado. Confírmalo en Ajustes → Cuenta.',
+    accountChanged: 'La cuenta activa ha cambiado. Revísala y vuelve a intentarlo.',
+    workspaceRetry: 'El espacio de trabajo ha cambiado. Revísalo y vuelve a intentarlo.',
+    offerChanged: 'La bonificación ha cambiado. Revisa las ofertas actualizadas y vuelve a intentarlo.',
+    rechargeCredited: 'Recarga abonada. Se ha actualizado tu saldo.',
+    rechargeCreditedRefreshPending: 'Recarga abonada. Actualiza o vuelve a iniciar sesión para ver tu saldo actual.',
+    rechargeDelayed: 'El pago se está confirmando y puede tardar un poco en aparecer. Actualiza en breve para consultar tu saldo.',
+    resumePrompt: 'Sesión iniciada. Puedes continuar con la recarga de {amount}.',
+    resumeAction: 'Continuar y pagar {amount}',
+    popupBlocked: 'Permite las ventanas emergentes e inténtalo de nuevo.',
+    rateLimited: 'Demasiados intentos. Vuelve a intentarlo en breve.',
+    network: 'Comprueba tu conexión y vuelve a intentarlo.',
+    unavailable: 'Las recargas no están disponibles temporalmente. Inténtalo más tarde.',
+    failed: 'No se pudo abrir la página de recarga. Inténtalo de nuevo.',
+    selectionInvalid: 'Vuelve a seleccionar el importe de la recarga.',
+    opening: 'Abriendo la recarga…',
+    openingLogin: 'Abriendo el inicio de sesión…',
+    dismiss: 'Cerrar',
+    checkoutInfo: 'Comprueba el espacio de trabajo, el importe y las ofertas antes de pagar. Si es necesario, vuelve a introducir el importe.',
+    directCheckoutInfo: 'Se abrirá Stripe Checkout. Después de pagar, vuelve aquí para actualizar el saldo.',
+    topUpAmount: 'Recargar {amount}',
+    scope: 'Tu monedero de API cubre el pago por consumo en este espacio de trabajo, incluidos el lienzo y MCP.',
+    expiry: 'El saldo pagado nunca caduca. Las bonificaciones duran 30 días.',
+    firstInfo: 'Obtén un {percent} % extra en tu primera recarga, también para importes personalizados.', repeatInfo: 'En cada recarga posterior recibirás la mayor bonificación aplicable.',
+    repeatTier: 'Bonificación del {percent} % a partir de {amount}',
+    first: 'bonificación de primera recarga', repeat: 'bonificación de recarga posterior', receive: 'Recibirás', before: 'Sin bonificaciones',
+    cap: 'Límite de la primera recarga', above: 'Supera el límite de la primera recarga', custom: 'Importe personalizado', min: 'Mín. {minimum}', invalid: 'Introduce una cantidad entera en dólares a partir de {minimum}.',
+    bonusLogin: 'Inicia sesión para consultar tu bonificación', firstCustom: 'La bonificación de primera recarga también se aplica a importes personalizados.', repeatCustom: 'Bonificación de recarga posterior', threshold: 'Las bonificaciones de recargas posteriores se aplican a partir de {threshold}.',
+    approx: 'Hasta', clip: 'clip', image: 'imagen', clips: 'clips', images: 'imágenes',
+    higherUsage: '¿Necesitas más capacidad?', contactUs: 'Contáctanos',
+    sales: 'Para recargas de {threshold} o más, te recomendamos contactar con el equipo de ventas.', contact: 'Contactar con ventas', rates: 'Tarifas de modelos', categories: 'Categorías de modelos',
+    all: 'Todos los modelos', audio: 'Audio', input: 'Entrada', output: 'Salida', million: '1 M de tokens', price: 'Precio de referencia (USD)', sec: 's', chars: '1000 caracteres', minute: 'min', generation: 'generación', vid: '1 M de tokens de video',
+    video: 'Video', picture: 'Imagen', model: 'Modelo', request: 'Variable', tokens: 'Entrada y salida',
+    guest: 'Vista previa · Inicia sesión para continuar', demo: 'Vista previa · Stripe Checkout {amount} · Sin pedido',
+  },
 };
 export function pricingText(locale: Locale): typeof copy['en-US'] {
   return copy[locale];
@@ -187,21 +231,21 @@ export function pricingText(locale: Locale): typeof copy['en-US'] {
 export { pricingUnavailable, workspaceUnavailable } from './pricingErrors';
 
 const specs: Record<string, string[]> = {
-  'text reasoning': ['文本推理','テキスト推論','텍스트 추론'],
-  'generation or edit': ['生成或编辑','生成または編集','생성 또는 편집'],
-  'reference video': ['有参考视频','参照動画あり','참조 영상 있음'],
-  'no video input': ['无视频输入','動画入力なし','영상 입력 없음'],
-  'native audio': ['含原生音频','音声付き','오디오 포함'],
-  '5s minimum': ['5 秒起','最短5秒','최소 5초'],
-  medium: ['中画质','中画質','중간 화질'], generate: ['文生图','テキストから生成','텍스트로 생성'],
-  standard: ['标准','標準','표준'],
+  'text reasoning': ['文本推理','テキスト推論','텍스트 추론','razonamiento de texto'],
+  'generation or edit': ['生成或编辑','生成または編集','생성 또는 편집','generación o edición'],
+  'reference video': ['有参考视频','参照動画あり','참조 영상 있음','video de referencia'],
+  'no video input': ['无视频输入','動画入力なし','영상 입력 없음','sin entrada de video'],
+  'native audio': ['含原生音频','音声付き','오디오 포함','audio nativo'],
+  '5s minimum': ['5 秒起','最短5秒','최소 5초','mínimo de 5 s'],
+  medium: ['中画质','中画質','중간 화질','calidad media'], generate: ['文生图','テキストから生成','텍스트로 생성','generar'],
+  standard: ['标准','標準','표준','estándar'],
 };
 
 export function localizedSpec(label: string, locale: Locale) {
   if (locale === 'en-US') return label;
-  const index = { 'zh-CN': 0, 'ja-JP': 1, 'ko-KR': 2 }[locale];
+  const index = { 'zh-CN': 0, 'ja-JP': 1, 'ko-KR': 2, 'es-ES': 3 }[locale];
   return label.split(' · ').map(part => specs[part.toLowerCase()]?.[index] ??
-    part.replace(/^(\d+)s$/, locale === 'ko-KR' ? '$1초' : '$1秒')).join(' · ');
+    part.replace(/^(\d+)s$/, locale === 'ko-KR' ? '$1초' : locale === 'es-ES' ? '$1 s' : '$1秒')).join(' · ');
 }
 
 export function estimateUnit(locale: Locale, unit: string, clips: string, images: string) {

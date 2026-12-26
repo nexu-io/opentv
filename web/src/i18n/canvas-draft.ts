@@ -33,3 +33,21 @@ export const zhCanvasDraft = {
   replace: '画布已有更新。恢复时会用草稿替换已保存的版本。可以撤销本次恢复。',
   unavailable: '本地恢复不可用，关闭前请确认画布已保存。',
 };
+
+export const esCanvasDraft = {
+  checking: 'El lienzo es de solo lectura mientras comprobamos en qué cuenta y espacio de trabajo se guardarán los borradores.',
+  discardFailed: 'No se pudo descartar el borrador. Cierra las demás ventanas que lo estén usando e inténtalo de nuevo.',
+  ambiguous: 'No se confirmó el último guardado y el lienzo del disco ha cambiado. Pulsa Aceptar para aplicar tus cambios o Cancelar para conservar la versión del disco. Si cancelas, puedes recuperar la versión local con Deshacer.',
+  blocked: 'Guarda los cambios actuales y vuelve a abrir el lienzo para restaurar el borrador.',
+  confirmDiscard: 'No se pudo guardar el lienzo. ¿Quieres descartar los cambios sin guardar y salir? Pulsa Cancelar para quedarte y volver a intentarlo.',
+  title: '¿Recuperar los cambios sin guardar?',
+  open: 'Revisar borrador',
+  restore: 'Restaurar borrador',
+  discard: 'Descartar borrador',
+  later: 'Más tarde',
+  home: 'Hay un borrador local disponible para este lienzo.',
+  same: 'Al restaurar el borrador, se guardarán los cambios pendientes en este lienzo.',
+  conflict: 'Este lienzo ha cambiado desde que se creó el borrador. Al restaurarlo, se aplicarán tus cambios a la versión guardada. Puedes deshacer la recuperación.',
+  replace: 'Este lienzo ha cambiado. Al restaurar el borrador, se sustituirá la versión guardada. Puedes deshacer la recuperación.',
+  unavailable: 'La recuperación local no está disponible. Comprueba que el lienzo esté guardado antes de cerrar.',
+};

@@ -9,4 +9,8 @@ export const connectionLabels = {
     service: '本地服务已离线，按 {shortcut} 重试。', close: '关闭' },
   'ja-JP': { offline: 'オフラインです。クラウド機能は利用できません。', slow: '通信速度が低下しています。アップロードや生成に時間がかかる場合があります。', service: 'ローカルサービスがオフラインです。{shortcut} で再試行してください。', close: '閉じる' },
   'ko-KR': { offline: '오프라인입니다. 클라우드 기능을 사용할 수 없습니다.', slow: '연결이 느립니다. 업로드와 생성에 시간이 더 걸릴 수 있습니다.', service: '로컬 서비스가 오프라인입니다. {shortcut} 키로 다시 시도하세요.', close: '닫기' },
+  'es-ES': {
+    offline: 'Sin conexión. Las funciones en la nube no están disponibles.',
+    slow: 'Conexión lenta. La subida de archivos y la generación pueden tardar más.',
+    service: 'Servicio local sin conexión. Pulsa {shortcut} para reintentar.', close: 'Cerrar' },
 };
