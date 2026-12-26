@@ -67,6 +67,41 @@ for (const protocol of ['images', 'openai-images-edit', 'openai-images-edit-json
     assert.deepEqual(second, first);
   });
 
+  test(`${protocol} retries only complete size errors without prompt echoes`, async t => {
+    t.mock.method(console, 'warn', () => {});
+    let error: unknown;
+    let status = 422;
+    const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({ error }, { status }));
+    async function check(detail: unknown, attempts: number, prompt = opts.prompt) {
+      error = detail;
+      const count = fetch.mock.callCount();
+      await assert.rejects(generateCompatibleImage({ ...opts, prompt }));
+      assert.equal(fetch.mock.callCount() - count, attempts, JSON.stringify(detail));
+    }
+    for (const message of [
+      'Invalid prompt: "unsupported size"', 'Invalid size_limit', 'Invalid size for source image',
+      'Invalid file size', 'Invalid image_size', 'Invalid output_size', 'Invalid size-limit',
+      'Invalid size: private prompt', '不支持参数：size_limit', '{"message":"unsupported size"}',
+    ]) await check({ message }, 1);
+    await check('{"error":{"message":"unsupported size"}}', 1);
+    await check({ message: 'unsupported size' }, 1, 'unsupported size');
+    await check({ param: 'size', message: 'Invalid value', detail: opts.prompt }, 1);
+    for (const message of [
+      '  unsupported size  ', 'Invalid size: 1280x720', "Unknown parameter: 'size'",
+      'Unsupported parameter: "size"', 'size is not supported', 'Unrecognized request argument supplied: size',
+      '不支持参数：size', '图片尺寸不支持：1280x720',
+    ]) await check({ message }, 2);
+    status = 400;
+    for (const fields of [
+      { code: 'rate_limit_exceeded' }, { type: 'authentication_error', code: 'invalid_value' },
+      { message: 'Invalid API key' }, { message: 'Too many requests' }, { message: '余额不足' },
+      { message: '审核失败' }, { message: 'Invalid size for source image' },
+      { message: '{"message":"unsupported size"}' }, { param: 'image_size', message: 'Invalid size' },
+    ]) await check({ param: 'size', ...fields }, 1);
+    await check({ param: 'size', type: 'invalid_request_error', code: 'invalid_value', message: 'Invalid value' }, 2);
+    await check({ param: 'size', code: 'unsupported_parameter' }, 2);
+  });
+
   test(`${protocol} never retries ambiguous, unrelated, billing or transport failures`, async t => {
     let fail: () => Response;
     const fetch = t.mock.method(globalThis, 'fetch', async () => fail());
