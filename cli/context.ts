@@ -109,7 +109,14 @@ export type BindingTarget = { filePath: string; assertCurrent?: () => void; libr
 export async function checkBindingLibrary(binding: ProjectBinding, client: CliClient, rebind = false) {
   const { projectsDir, serverId, rootDir } = binding;
   const active = client.library;
-  if (serverId !== undefined) {
+  const hidesLibrary = !!active.serverId && !active.projectsDir && projectsDir !== undefined &&
+    (serverId === undefined || serverId === active.serverId);
+  if (hidesLibrary) {
+    // An upgraded server can stop advertising its directory. The project root
+    // still tells whether this endpoint serves the same project.
+    const root = rootDir && await client.bindingRoot(binding.projectId);
+    if (root && (root === rootDir || sameProjectRoot(rootDir, root))) return;
+  } else if (serverId !== undefined) {
     // An endpoint-only binding predates the first advertised directory.
     if (serverId === client.serverId && (projectsDir === undefined || projectsDir === active.projectsDir)) return;
   } else if (projectsDir !== undefined) {

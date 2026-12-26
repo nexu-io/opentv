@@ -325,6 +325,20 @@ test('a binding survives the same local or remote endpoint starting to advertise
     assert.deepEqual(await readFile(binding), bytes);
     assert.equal((await run('project', 'use', 'same')).exit, 0);
     assert.equal(JSON.parse(await readFile(binding, 'utf8')).projectsDir, active);
+    // The endpoint can also stop advertising it after an upgrade.
+    const reported = await readFile(binding);
+    hidden = true;
+    assert.equal((await run('canvas', 'list')).exit, 0);
+    assert.deepEqual(await readFile(binding), reported);
+    assert.equal((await run('project', 'use', 'same')).exit, 0);
+    await writeFile(binding, reported);
+    assert.equal((await run('project', 'unuse')).exit, 0);
+    const moved = JSON.stringify({ ...JSON.parse(reported.toString()), rootDir: active + '-other' });
+    await writeFile(binding, moved);
+    for (const sub of [['canvas', 'list'], ['project', 'use', 'same'], ['project', 'unuse']]) {
+      assert.equal((await run(...sub)).error?.code, 'library_stale');
+    }
+    assert.equal(await readFile(binding, 'utf8'), moved);
     await writeFile(binding, bytes);
     assert.equal((await run('project', 'unuse')).exit, 0);
     assert.equal(existsSync(binding), false);
