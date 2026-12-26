@@ -522,6 +522,39 @@ for (const moved of [false, true]) {
   });
 }
 
+for (const fields of [[], ['id']] as const) {
+  test('offline drafts of a preference with ' + (fields.length ? 'no volume' : 'only a path') + ' survive a return', async t => {
+    const f = await fixture(t);
+    const root = identifyLibrary(f.old);
+    const active = { path: f.target, ...(fields.length ? { id: identifyLibrary(f.target).id } : {}) };
+    await fs.writeFile(f.file, JSON.stringify({ schemaVersion: 1, revision: 2, active,
+      knownRoots: [{ path: f.old, id: root.id, volumeId: root.volumeId }] }));
+    const open = () => desktopDrafts(f.profile, 'prod', requireProjectsLocation(f.env));
+    const key: DraftKey = ['local', path.join(f.target, 'work'), 'work', 'canvas', 'writer'];
+    const linked: DraftKey = ['local', path.join(f.home, 'linked'), 'linked', 'canvas', 'writer'];
+    const before = open();
+    for (const item of [key, linked]) before.run({ action: 'put', key: item, payload: '{}', writeId: 'edit' });
+    before.close();
+    await fs.rename(f.target, f.target + ' offline');
+    await repair(f.file, f.env, 'back', undefined, f.options.detect);
+    await f.start();
+    const current = open();
+    f.cleanup(current.close);
+    assert.equal(current.hasDrafts(), false);
+    assert.deepEqual(current.draftDirs(), [f.target]);
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 8 * 86400000 });
+    assert.deepEqual(current.run({ action: 'list', scope: 'local' }).keys, []);
+    assert.throws(() => current.run({ action: 'remove', key }), /another project folder/);
+    await fs.rename(f.target + ' offline', f.target);
+    assert.deepEqual(await f.commit('back'), {});
+    await f.start();
+    const restored = open();
+    f.cleanup(restored.close);
+    assert.deepEqual(new Set(restored.run({ action: 'list', scope: 'local' }).keys?.map(item => item[1])), new Set([key[1], linked[1]]));
+    assert.equal(restored.run({ action: 'read', key }).payload, '{}');
+  });
+}
+
 test('legacy roots require the saved path and every available identity field', async t => {
   const f = await fixture(t);
   const root = identifyLibrary(f.old);

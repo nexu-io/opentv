@@ -23,7 +23,10 @@ export function openDrafts(filename: string, location?: ProjectsLocation) {
     slot TEXT PRIMARY KEY, library TEXT, folder TEXT NOT NULL, revision INTEGER NOT NULL
   )`);
   const identity = (id?: string, volume?: string) => id && volume ? JSON.stringify([id, volume]) : null;
-  const active = identity(location?.activeId, location?.volumeId);
+  // Older preferences may lack identity fields. Own their drafts by path, so
+  // another folder can never adopt or expire them.
+  const byPath = (dir: string) => JSON.stringify(['path', dir]);
+  const active = identity(location?.activeId, location?.volumeId) ?? (location ? byPath(location.dir) : null);
   const bind = db.prepare('INSERT OR REPLACE INTO owners VALUES (?, ?, ?, ?)');
   const inactive = db.prepare('SELECT 1 FROM owners WHERE slot = ? AND library IS NOT ?');
   function checkOwner(slot: string) {
@@ -55,12 +58,14 @@ export function openDrafts(filename: string, location?: ProjectsLocation) {
         const key = JSON.parse(slot) as DraftKey;
         const folder = String(row.folder ?? dirname(key[1]));
         const known = location.knownRoots.find(root => relative(root.path, folder) === '');
-        const owner = row.library ?? identity(known?.id, known?.volumeId);
-        if (owner && owner !== active) {
-          if (!row.library) bind.run(slot, owner, folder, -1);
+        const saved = row.library ?? null;
+        const pathOnly = saved === null || saved === byPath(folder);
+        const owner = pathOnly ? identity(known?.id, known?.volumeId) ?? saved : String(saved);
+        if (owner && owner !== active && owner !== byPath(location.dir)) {
+          if (owner !== saved) bind.run(slot, owner, folder, -1);
           continue;
         }
-        if (row.library && (row.revision !== location.revision || folder !== location.dir)) {
+        if (row.library && (row.library !== active || row.revision !== location.revision || folder !== location.dir)) {
           // A verified return starts a fresh retention period. Remap only
           // managed children. External linked paths stay exactly as saved.
           if (relative(join(folder, key[2]), key[1]) === '') key[1] = join(location.dir, key[2]);
