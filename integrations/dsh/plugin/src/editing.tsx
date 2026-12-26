@@ -423,7 +423,7 @@ export function OpenTvStudioPane({
         allow="clipboard-read; clipboard-write"
         onLoad={() => {
           postVisibilityToStudioFrame(iframeRef.current, visible, safeOrigin);
-          postThemeToStudioFrame(iframeRef.current, theme, safeOrigin);
+          if (visible) postThemeToStudioFrame(iframeRef.current, theme, safeOrigin);
           if (typeof window !== 'undefined' && typeof Event === 'function') {
             window.dispatchEvent(new Event('opentv:studio-ready'));
           }

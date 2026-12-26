@@ -650,6 +650,21 @@ test('long playback bounds history, saves and action keys while preserving old b
   assert.deepEqual(back.unlockedNodeIds, [start.id, 'left', 'right']);
 });
 
+test('rewinding past the history limit never counts locked choices as decisions', () => {
+  const { story, start } = fixture();
+  start.choices = start.choices.map(choice => ({ ...choice, condition: trustAtLeast(1), lockedMode: 'hidden' }));
+  start.nextNodeId = 'next';
+  story.nodes.push({ ...start, id: 'next', choices: [], nextNodeId: start.id });
+  let state = begin(story);
+  for (let i = 0; i < 66; i++) state = play(story, state, end);
+  const snapshot = state.nodeSnapshots.next;
+  assert.equal(snapshot.pathOffset, 1);
+  assert.equal(snapshot.previousChoiceNodeId, null);
+  const rewind = play(story, state, { type: 'rewind', targetNodeId: 'next' });
+  assert.equal(rewind.lastChoiceNodeId, null);
+  rejected(story, rewind, { type: 'rewind_last_choice' });
+});
+
 test('old unbounded saves compact on read and write, preserving current visit events', () => {
   const story = midnight();
   const save = serializeSave(begin(story));

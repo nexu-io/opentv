@@ -153,8 +153,8 @@ export function RootLayout() {
     }
   }, [openProject, navigate, createProject]);
 
-  // Keep standalone editors listening for non-replayable agent and studio commands.
-  const pauseWhenHidden = hosted || hostChrome || !activeProjectId || pathToHomeTab(location.pathname) === 'remake';
+  // Standalone home and editor tabs must receive non-replayable agent and studio commands.
+  const pauseWhenHidden = hosted || hostChrome || pathToHomeTab(location.pathname) === 'remake';
   useEffect(() => subscribeEvents((evt) => {
       handleAppEvent(evt);
       if (evt.type === 'studio:open') {

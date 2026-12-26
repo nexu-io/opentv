@@ -249,8 +249,9 @@ export function stepPlaySession(story: InteractiveStoryDocument, state: PlaySess
     next.variables = { ...snapshot.entryVars };
     next.currentPath = snapshot.pathBeforeEntry;
     next.pathOffset = snapshot.pathOffset;
-    next.lastChoiceNodeId = snapshot.previousChoiceNodeId ??
-      next.currentPath.findLast(item => story.nodes.some(scene => scene.id === item && scene.choices.length)) ?? null;
+    next.lastChoiceNodeId = snapshot.previousChoiceNodeId !== undefined
+      ? snapshot.previousChoiceNodeId
+      : next.currentPath.findLast(item => story.nodes.some(scene => scene.id === item && scene.choices.length)) ?? null;
     next.lastFeedback = null;
     next.processedEventKeys = [];
     return enter(id, 'rewind', engineCopy.rewind);
