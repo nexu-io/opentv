@@ -83,8 +83,11 @@ export function profileImageSize(model: string, caps: ModelCapabilities | undefi
   ratio: string, requested?: string, profile = gptProfile): { size?: string; error?: string } {
   if (ratio === 'auto') return {};
   const { allowed, defaultTier } = imageTiers(caps, editing, ratio, profile);
-  const resolution = requested?.trim().toUpperCase() || defaultTier || '1K';
+  const resolution = requested?.trim().toUpperCase() || defaultTier || profile.defaultTier;
   const size = profile.ratios.some(value => value === ratio) && fixedImageSize(ratio, resolution, customGptSize(model));
+  // Saved relay nodes may predate these local presets. Only explicit catalog
+  // restrictions (and the existing GPT Image 2 contract) reject a request.
+  if (profile !== gptProfile && (!size || !profile.tiers.includes(resolution))) return {};
   if (!size || !allowed.includes(resolution)) {
     return { error: `${model} does not support ${ratio} ${resolution} for ${editing ? 'edits' : 'generation'}.` };
   }
