@@ -677,5 +677,14 @@ export const es = {
       ],
     },
   },
+  dockAudio: {
+    musicDuration: 'Duración de la música',
+    sfxDuration: 'Duración del audio',
+    trackRoleTitle: 'Función de la pista en la línea de tiempo',
+    trackRoleHint: 'Solo afecta a la mezcla final. Usa el menú de modo para elegir entre voz, efectos y música.',
+    trackVoiceover: 'Voz en off',
+    trackBgm: 'Música de fondo',
+    trackSfx: 'Efectos de sonido',
+  },
   voiceCompanion: voiceCompanionEs, openskydive: openskydiveEs, telemetry: esTelemetry,
 } as const;

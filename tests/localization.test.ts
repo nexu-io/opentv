@@ -87,6 +87,7 @@ test('Spanish Studio includes navigation, shots, staging, adaptation and pricing
   const { localizedSpec } = await server.ssrLoadModule('/src/i18n/pricing.ts');
   const es = getTranslations('es-ES');
   assert.equal(es.app.newProject, 'Nuevo proyecto');
+  assert.equal(es.dockAudio.musicDuration, 'Duración de la música');
   assert.equal(es.scriptShots.append, 'Añadir plano');
   assert.equal(es.stageActors.limit(4), 'Máximo de 4 actores en escena');
   assert.equal(es.remake.studio.title, 'Adaptación de series');
