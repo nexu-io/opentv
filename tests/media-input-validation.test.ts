@@ -1333,6 +1333,48 @@ describe('OPEND-7239: media input preflight blocks empty and corrupt files befor
     }
   });
 
+  it('uses the PNG stream for strict media checks and reports the original padded size', async t => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'padded-media-'));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    const file = path.join(dir, 'reference.png');
+    const source = makeValidPng(41, 72, 203, 639, 481);
+    const { ffmpeg, ffprobe } = await resolveMediaBinaries();
+    assert.ok(ffmpeg && ffprobe);
+    for (const padding of [0, 48, 70_000]) {
+      const bytes = Buffer.concat([source, Buffer.alloc(padding)]);
+      await writeFile(file, bytes);
+      for (const options of [{}, { selfContained: true }, { templateMedia: true }, { binaries: { ffmpeg } }]) {
+        const result = await validateMediaFile(file, 'image', options);
+        assert.equal(result.ok, true, padding + ' bytes of padding: ' + result.detail);
+        assert.equal(result.sizeBytes, bytes.length);
+      }
+      assert.ok((await readFile(file)).equals(bytes));
+    }
+
+    // A complete container with invalid compressed data must still reach the decoder.
+    const broken = Buffer.concat([source.subarray(0, 33), pngChunk('IDAT', Buffer.from([1, 2, 3])),
+      source.subarray(-12), Buffer.alloc(70_000)]);
+    await writeFile(file, broken);
+    assert.ok((await validateMediaFile(file, 'image', { binaries: {} })).ok);
+    assert.equal((await validateMediaFile(file, 'image', { binaries: { ffmpeg } })).reason, 'corrupt');
+    assert.equal((await validateMediaFile(file, 'image')).reason, 'corrupt');
+  });
+
+  it('checks PNG boundaries without binaries and rejects embedded markers and partial endings', async t => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'inspect-png-'));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    const file = path.join(dir, 'reference.png');
+    const source = makeValidPng(12, 34, 56, 128, 96);
+    const end = source.subarray(-12);
+    for (const bytes of [source.subarray(0, -1), source.subarray(0, -12),
+      Buffer.concat([source.subarray(0, -12), pngChunk('paDd', end)])]) {
+      await writeFile(file, bytes);
+      assert.equal((await validateMediaFile(file, 'image', { binaries: {} })).reason, 'corrupt');
+    }
+    await writeFile(file, Buffer.concat([source, Buffer.alloc(70_000)]));
+    assert.ok((await validateMediaFile(file, 'image', { binaries: {} })).ok);
+  });
+
   it('probes mismatched-extension and extensionless still images via magic-byte -f demuxer and rejects non-whitelisted or truncated media', async (t) => {
     const { ffmpeg, ffprobe } = await resolveMediaBinaries();
     assert.ok(ffmpeg && ffprobe, 'ffmpeg and ffprobe must be available');

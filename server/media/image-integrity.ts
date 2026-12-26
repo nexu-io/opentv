@@ -1,3 +1,4 @@
+import { createReadStream } from 'node:fs';
 import { open, type FileHandle } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -110,13 +111,14 @@ const pngEnd = Buffer.from('0000000049454e44ae426082', 'hex');
 
 // Follow chunk lengths so neither padding after IEND nor marker bytes inside
 // an earlier payload affect completeness. The decoder validates image data.
-async function pngStreamEnd(
+export async function pngStreamEnd(
   readAt: (position: number) => Promise<Buffer>,
   size: number,
   signal?: AbortSignal,
+  header?: Buffer,
 ): Promise<number> {
   let start = 0;
-  let window = await readAt(start);
+  let window = header ?? await readAt(start);
   if (!window.subarray(0, pngSignature.length).equals(pngSignature)) return 0;
   let position = pngSignature.length;
   let sawData = false;
@@ -141,35 +143,37 @@ async function pngStreamEnd(
   return 0;
 }
 
-// png_pipe treats padding as a second image. Keep strict decoding enabled
-// and give it just the verified datastream without modifying the source.
-export async function withPortraitSource(
-  file: string,
-  demuxer: StillImageDemuxer | undefined,
-  convert: (input: string) => Promise<unknown>,
-): Promise<void> {
-  if (demuxer !== 'png_pipe') {
-    await convert(file);
-    return;
+// png_pipe treats padding as another frame. Only stage the verified PNG
+// range, leaving strict decoding enabled and the original file untouched.
+export async function withPngPayload<T>(
+  file: string | FileHandle, end: number, consume: (input: string) => Promise<T>, signal?: AbortSignal,
+): Promise<T> {
+  signal?.throwIfAborted();
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'opentv-png-'));
+  try {
+    const input = path.join(dir, 'frame.png');
+    const range = { start: 0, end: end - 1 };
+    const stream = typeof file === 'string' ? createReadStream(file, range) : file.createReadStream({ ...range, autoClose: false });
+    await pipeline(stream, createWriteStream(input, { flags: 'wx', mode: 0o600 }), { signal });
+    return await consume(input);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
   }
+}
+
+export async function withPortraitSource<T>(
+  file: string, demuxer: StillImageDemuxer | undefined, convert: (input: string) => Promise<T>,
+): Promise<T> {
+  if (demuxer !== 'png_pipe') return convert(file);
   const handle = await open(file, 'r');
-  let dir: string | undefined;
   try {
     const { size } = await handle.stat();
     const end = await pngStreamEnd(position => readMediaWindow(handle, size, position), size);
     if (!end) throw new Error('Incomplete or truncated image container');
-    if (end === size) {
-      await convert(file);
-      return;
-    }
-    dir = await mkdtemp(path.join(os.tmpdir(), 'opentv-portrait-'));
-    const input = path.join(dir, 'frame.png');
-    await pipeline(handle.createReadStream({ start: 0, end: end - 1, autoClose: false }),
-      createWriteStream(input, { flags: 'wx', mode: 0o600 }));
-    await convert(input);
+    if (end < size) return await withPngPayload(handle, end, convert);
+    return convert(file);
   } finally {
     await handle.close();
-    if (dir) await rm(dir, { recursive: true, force: true });
   }
 }
 
