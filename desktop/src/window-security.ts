@@ -1,5 +1,5 @@
 import type { BrowserWindow, Session } from 'electron';
-import { isAllowedWebExternalUrl } from '../../shared/external-urls.ts';
+import { isAllowedWebExternalUrl } from '../../shared/web-external-url.ts';
 
 export function isUiUrl(raw: string, uiUrl: string | null | undefined) {
   if (!uiUrl) return false;
