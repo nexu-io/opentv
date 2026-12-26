@@ -1013,7 +1013,7 @@ export interface AppState extends ConfirmationState {
   refreshSettings: () => Promise<void>;
   updateUserSettings: (patch: Partial<UserSettingsConfig>) => Promise<boolean>;
   setDefaultModel: (model: ModelDescriptor) => Promise<boolean>;
-  setDefaultAgent: (agentId: string, modelId?: string, reasoning?: string) => Promise<void>;
+  setDefaultAgent: (agentId: string, modelId?: string, reasoning?: string) => Promise<boolean>;
   rememberAgentSelection: (next: { agentId: string; modelId?: string; reasoning?: string }) => Promise<void>;
   inspectLocalAgent: (agentId: string) => Promise<LocalAgentInfo | null>;
   cancelInspectLocalAgent: (agentId: string) => void;
@@ -4030,19 +4030,16 @@ function createAppStore(
   },
 
   setDefaultAgent: async (agentId, modelId, reasoning) => {
-    const saved = writeLastAgentSelection({
+    const requested = {
       agentId: agentId || 'opentv-native',
-      modelId,
-      reasoning,
-    });
+      ...(modelId ? { modelId } : {}),
+      ...(reasoning ? { reasoning } : {}),
+    };
+    if (!await get().updateUserSettings({ defaultAgent: requested })) return false;
+    // Mirror the normalized settings response so a rejected/fallback Agent never stays remembered.
+    const saved = writeLastAgentSelection(get().userSettings.defaultAgent ?? requested);
     if (saved) set({ lastAgentSelection: saved });
-    await get().updateUserSettings({
-      defaultAgent: {
-        agentId: agentId || 'opentv-native',
-        ...(modelId ? { modelId } : {}),
-        ...(reasoning ? { reasoning } : {}),
-      },
-    });
+    return true;
   },
 
   rememberAgentSelection: async (next) => {

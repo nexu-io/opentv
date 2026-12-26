@@ -797,7 +797,7 @@ export function SettingsCenter() {
                   isZh={isZh}
                   testId="settings-default-agent-picker"
                   onSelect={async (next) => {
-                    await setDefaultAgent(next.agentId, next.modelId, next.reasoning);
+                    if (!await setDefaultAgent(next.agentId, next.modelId, next.reasoning)) return;
                     trackUiClick('settings_models', 'set_default_agent', {
                       agent_id: normalizeTrackingAgentId(next.agentId),
                     });
