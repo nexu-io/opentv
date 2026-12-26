@@ -309,8 +309,20 @@ export function rechargeRoutes(
     if (apiUrl !== activeProfile.apiUrl) return c.json({ error: 'unknown_cloud_origin' }, 503);
 
     const createConsoleIntent = async () => {
+      const entryId = parsed.data.entryId ?? randomUUID();
+      const entryOccurredAt = parsed.data.entryOccurredAt ?? new Date().toISOString();
       const query = new URLSearchParams({
-        workspaceId: wallet.workspaceId, billing: 'recharge', rechargeAmount: String(parsed.data.amountUsd),
+        workspaceId: wallet.workspaceId,
+        billing: 'recharge',
+        rechargeAmount: String(parsed.data.amountUsd),
+        od_origin: 'opentv',
+        od_entry_source: 'opentv_pricing_modal_recharge',
+        od_entry_id: entryId,
+        od_entry_at: entryOccurredAt,
+        utm_source: 'opentv',
+        utm_medium: 'desktop_app',
+        utm_campaign: 'opentv_pricing',
+        utm_content: 'pricing_modal_recharge',
       });
       const response = await fetchOpenDesignJson(`${apiUrl}/api/v1/auth/intents`, token, {
         intent: { target: '/api-keys?' + query },
@@ -508,6 +520,8 @@ export function rechargeRoutes(
             ...(mappedLocale ? { locale: mappedLocale } : {}),
             source: 'opentv',
             entry: 'desktop_pricing',
+            ...(parsed.data.entryId ? { entryId: parsed.data.entryId } : {}),
+            ...(parsed.data.entryOccurredAt ? { entryOccurredAt: parsed.data.entryOccurredAt } : {}),
           },
           headers: cloudHeaders,
           signal: createSignal,
