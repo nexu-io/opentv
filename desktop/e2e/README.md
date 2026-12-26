@@ -46,9 +46,11 @@ pwsh -File $driver Preflight -Root $root &&
   pwsh -File $driver Uninstall -Root $root -Report $report -ExecutableLock Transient
 ```
 
-Both cases hold `OpenTV.exe` without delete sharing. Persistent expects an abort with the installation and protocols available for retry. Transient releases the handle three seconds after the first failed delete and requires a clean uninstall. To reproduce on an older installer, omit Persistent and inspect `nsis.jsonl` for the leftover executable.
+Both cases hold `OpenTV.exe` without delete sharing. Persistent expects an abort with the installation and protocols available for retry. Transient releases the handle three seconds after the first failed rename or delete and requires a clean uninstall. To reproduce on an older installer, omit Persistent and inspect `nsis.jsonl` for the leftover executable.
 
 To check read-only handling, add `-ReadOnlyExecutable` to both Uninstall commands. Persistent also checks that the executable retains its original attributes after the abort. For a read-only file without a lock, run the same Preflight and Install steps followed by `pwsh -File $driver Uninstall -Root $root -Report $report -ReadOnlyExecutable`. Expect exit 0 and no installation residue.
+
+For stable builds, run `node --experimental-strip-types desktop/e2e/windows-cleanup.mjs $root $report.FullName` after Preflight and Install on a fresh disposable account. The test sets up a synthetic Codex MCP entry, CLI shims and managed model under the report directory. It checks every agent file byte for byte after Rollback and a persistent lock, then retries with a transient lock and verifies the packaged cleanup restored the original settings and disabled automatic reinstallation.
 
 For scope changes use a fresh Windows VM snapshot for **each** case. Run PowerShell 7 elevated as the same disposable user for both installs. Use the installer from the revision under test and set `$env:OPENTV_UPDATE_CHANNEL = 'test'` for a candidate. The driver leaves the machine installation in place for inspection. Restore the snapshot afterwards.
 

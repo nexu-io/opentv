@@ -431,18 +431,18 @@
 
 # DeleteFileW rejects read-only files. Use the same handle to clear and,
 # on failure, restore the bit. Never change a link target or another hard link.
-!macro tryDeleteAppExecutable
+!macro tryDeleteAppExecutable file
   Push $3
   Push $4
   Push $5
   Push $6
   StrCpy $3 -1
   StrCpy $6 0
-  System::Call 'kernel32::GetFileAttributesW(w "$INSTDIR\${APP_EXECUTABLE_FILENAME}") i.r4'
+  System::Call 'kernel32::GetFileAttributesW(w "${file}") i.r4'
   ${If} $4 != -1
   ${AndIf} $4 & 1
     # READ_ATTRIBUTES | WRITE_ATTRIBUTES, share all, OPEN_REPARSE_POINT.
-    System::Call 'kernel32::CreateFileW(w "$INSTDIR\${APP_EXECUTABLE_FILENAME}", i 0x180, i 7, p 0, i 3, i 0x00200000, p 0) p.r3'
+    System::Call 'kernel32::CreateFileW(w "${file}", i 0x180, i 7, p 0, i 3, i 0x00200000, p 0) p.r3'
     ${If} $3 != -1
       System::Alloc 52
       Pop $4
@@ -468,7 +468,7 @@
   ${EndIf}
 
   # Even if attribute access failed, use the actual delete result for retries.
-  System::Call 'kernel32::DeleteFileW(w "$INSTDIR\${APP_EXECUTABLE_FILENAME}") i.r1 ?e'
+  System::Call 'kernel32::DeleteFileW(w "${file}") i.r1 ?e'
   Pop $2
   ${If} $3 != -1
     ${If} $6 != 0
@@ -488,16 +488,33 @@
   Pop $3
 !macroend
 
-# Builder's plain uninstall runs RMDir /r once and ignores errors. Remove
-# only the installed executable here, while a failure can still leave the
-# uninstaller and registry entries intact for a later attempt.
-!macro removeAppExecutable
+# Claim the installed name before touching user settings. MoveFileEx without
+# flags cannot overwrite a destination or fall back to a cross-volume copy.
+!macro tryStageAppExecutable file
+  System::Call 'kernel32::GetFileAttributesW(w "${file}") i.r1'
+  IntOp $2 $1 & 0x410
+  ${If} $1 != -1
+  ${AndIf} $2 != 0
+    Abort "Unexpected executable type."
+  ${EndIf}
+  System::Call 'kernel32::MoveFileExW(w "${file}", w R9, i 0) i.r1 ?e'
+  Pop $2
+  ${If} $1 == 0
+    StrCpy $R8 0
+  ${Else}
+    StrCpy $R8 1
+  ${EndIf}
+!macroend
+
+# Builder's plain uninstall runs RMDir /r once and ignores errors. Bound
+# retries for both the initial rename and deletion of the cleanup runtime.
+!macro removeAppExecutable operation file
   Push $0
   Push $1
   Push $2
   StrCpy $0 40
   ${Do}
-    !insertmacro tryDeleteAppExecutable
+    !insertmacro ${operation} "${file}"
     ${If} $1 != 0
     ${OrIf} $2 == 2  # file already absent
     ${OrIf} $2 == 3  # path already absent
@@ -530,18 +547,31 @@
   # This hook runs before un.atomicRMDir. On a locked file, un.restoreFiles
   # rolls back only the files and aborts. Leave protocol changes to customInstall.
   ${IfNot} ${isUpdated}
-    # Only stable owns the automatic host setup. Uninstalling a candidate
-    # must not restore the shared agent settings from under the stable app.
+    # Only stable owns host setup. Keep Electron beside its DLLs but take
+    # the installed name out of service before irreversible agent cleanup.
     !if "${APP_ID}" == "io.opentv.desktop"
+      Push $R8
+      Push $R9
+      System::Call 'ole32::CoCreateGuid(g .R9) i.R8'
+      ${IfThen} $R8 != 0 ${|} Abort "Could not allocate cleanup name." ${|}
+      StrCpy $R9 "$INSTDIR\$R9.exe"
+      !insertmacro removeAppExecutable tryStageAppExecutable "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
+      # Missing executable on a repair uninstall. Never run an unclaimed file.
+      StrCmp $R8 0 cleanupDone
       Push $0
       System::Call 'kernel32::SetEnvironmentVariable(t "ELECTRON_RUN_AS_NODE", t "1")'
-      nsExec::Exec /TIMEOUT=30000 '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" "$INSTDIR\resources\app-server\server\mcp\cleanup-cli.mjs"'
+      nsExec::Exec /TIMEOUT=30000 '"$R9" "$INSTDIR\resources\app-server\server\mcp\cleanup-cli.mjs"'
       Pop $0
       System::Call 'kernel32::SetEnvironmentVariable(t "ELECTRON_RUN_AS_NODE", p 0)'
       ${IfThen} $0 != "0" ${|} DetailPrint "Some local agent settings could not be restored." ${|}
       Pop $0
+      !insertmacro removeAppExecutable tryDeleteAppExecutable "$R9"
+      cleanupDone:
+      Pop $R9
+      Pop $R8
+    !else
+      !insertmacro removeAppExecutable tryDeleteAppExecutable "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
     !endif
-    !insertmacro removeAppExecutable
     !insertmacro removeOwnedProtocol SHELL_CONTEXT "${DEEP_LINK_PROTOCOL_KEY}" "$INSTDIR"
     !insertmacro removeOwnedProtocol SHELL_CONTEXT "${UPDATE_PROTOCOL_KEY}" "$INSTDIR"
   ${EndIf}

@@ -728,9 +728,15 @@ test('NSIS retries read-only executable removal before unregistering protocols o
   const [upgrade, ordinary] = uninstall.split('${IfNot} ${isUpdated}');
   assert.doesNotMatch(upgrade, /removeAppExecutable/);
   const guarded = ordinary.split('${EndIf}')[0];
-  assert.match(guarded.split('!insertmacro removeOwnedProtocol')[0], /!insertmacro removeAppExecutable/);
+  const [stable, candidate] = guarded.split('!insertmacro removeOwnedProtocol')[0].split('!else');
+  const [beforeCleanup, afterCleanup] = stable.split('nsExec::Exec');
+  assert.match(beforeCleanup, /!insertmacro removeAppExecutable tryStageAppExecutable/);
+  assert.match(afterCleanup, /"\$R9" .*cleanup-cli\.mjs[\s\S]+!insertmacro removeAppExecutable tryDeleteAppExecutable "\$R9"/);
+  assert.match(macro('tryStageAppExecutable'), /MoveFileExW.*w R9, i 0/);
+  assert.match(candidate, /!insertmacro removeAppExecutable tryDeleteAppExecutable/);
+  assert.doesNotMatch(candidate, /cleanup-cli/);
   const retry = macro('removeAppExecutable');
-  assert.match(retry, /\$\{Do\}\s+!insertmacro tryDeleteAppExecutable[\s\S]+Sleep 250\s+IntOp \$0 \$0 - 1\s+\$\{Continue\}/);
+  assert.match(retry, /\$\{Do\}\s+!insertmacro \$\{operation\}[\s\S]+Sleep 250\s+IntOp \$0 \$0 - 1\s+\$\{Continue\}/);
   assert.match(retry, /Abort .*Windows error/);
   const attempt = macro('tryDeleteAppExecutable');
   assert.match(attempt, /& 0xFFFFFFFE[\s\S]+SetFileInformationByHandle[\s\S]+DeleteFileW[\s\S]+SetFileInformationByHandle/);
