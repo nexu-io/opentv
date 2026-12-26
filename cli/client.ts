@@ -105,12 +105,17 @@ async function probeJson(response: Response) {
   return response.json().catch(ignoreNonLibraryError);
 }
 
+// Requests to this machine never go through an environment proxy, whether the
+// address came from runtime.json, a flag or a variable.
+function sendTo(url: string, init: RequestInit) {
+  return /^http:\/\/127\.0\.0\.1:\d+(\/|$)/.test(url) ? loopbackFetch(url, init) : fetch(url, init);
+}
+
 async function readOriginHealth(
   origin: string, timeoutMs = 1_500, projectsRoot?: string,
   onUnhealthy: (response: Response) => Promise<void> = unhealthyStudio,
 ) {
-  const send = /^http:\/\/127\.0\.0\.1:\d+$/.test(origin) ? loopbackFetch : fetch;
-  const res = await send(`${origin.replace(/\/+$/, '')}/api/health`, {
+  const res = await sendTo(`${origin.replace(/\/+$/, '')}/api/health`, {
     signal: AbortSignal.timeout(timeoutMs), redirect: 'manual',
   }).catch(() => null);
   if (!res) return null;
@@ -307,9 +312,8 @@ export class CliClient {
     if (runtime && runtime.origin === this.origin && runtime.origin === 'http://127.0.0.1:' + runtime.port) {
       if (url === runtime.origin + '/mcp' && runtime.mcpToken) headers.set('Authorization', 'Bearer ' + runtime.mcpToken);
       if (url.startsWith(runtime.origin + standaloneApiPrefix + '/') && runtime.apiToken) headers.set('X-OpenTV-Token', runtime.apiToken);
-      return checkLibraryResponse(await loopbackFetch(url, { ...init, headers }));
     }
-    return checkLibraryResponse(await fetch(url, { ...init, headers, redirect: 'error' }));
+    return checkLibraryResponse(await sendTo(url, { ...init, headers, redirect: 'error' }));
   }
 
   private async ensureHttpSession(): Promise<string | null> {

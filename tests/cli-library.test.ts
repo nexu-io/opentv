@@ -91,8 +91,33 @@ async function fixture(t: TestContext) {
       },
     };
   }
-  return { home, active, local, runtime, out, binding, cli, start, cleanup };
+  return { home, env, active, local, runtime, out, binding, cli, start, cleanup };
 }
+
+test('an environment proxy never sees requests to a local Studio', async t => {
+  const { env, out, cli, start, cleanup } = await fixture(t);
+  const { record } = await start();
+  let connections = 0;
+  const proxy = createServer((_, res) => res.writeHead(502).end());
+  proxy.on('connection', () => connections++);
+  proxy.on('connect', (_, socket) => socket.destroy());
+  proxy.listen(0, '127.0.0.1');
+  await once(proxy, 'listening');
+  cleanup.push(() => new Promise<void>(resolve => proxy.close(() => resolve())));
+  const address = proxy.address();
+  assert.ok(address && typeof address === 'object');
+  Object.assign(env, { NODE_USE_ENV_PROXY: '1', HTTP_PROXY: 'http://127.0.0.1:' + address.port, NO_PROXY: '' });
+  const check = async (...args: string[]) => {
+    for (const command of [['project', 'list'], ['project', 'import', out]]) {
+      assert.equal((await cli(...command, ...args)).exit, 0);
+    }
+    assert.equal(connections, 0);
+  };
+  await check();
+  await check('--server-url', record.origin);
+  Object.assign(env, { OPENTV_SERVER_URL: record.origin });
+  await check();
+});
 
 test('a v0.1.13 canvas binding can point to project B while retaining project A’s root', async t => {
   const { local, binding, cli } = await fixture(t);
