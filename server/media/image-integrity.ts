@@ -3,7 +3,7 @@ import { open, type FileHandle } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
-import { createWriteStream, mkdtemp, rm } from '../projects/project-files.ts';
+import { createWriteStream, mkdtemp, rename, rm } from '../projects/project-files.ts';
 
 export const MEDIA_WINDOW_BYTES = 64 * 1024;
 
@@ -161,7 +161,24 @@ export async function withPngPayload<T>(
   }
 }
 
-export async function withPortraitSource<T>(
+// FFmpeg may write a partial frame and exit successfully after logging a
+// decoder error. Publish the portrait only after checking both outcomes.
+export async function writePortrait(
+  input: string, output: string, demuxer: StillImageDemuxer | undefined,
+  convert: (file: string, staged: string) => Promise<{ stderr: string }>,
+) {
+  const dir = await mkdtemp(path.join(path.dirname(output), '.opentv-portrait-'));
+  try {
+    const staged = path.join(dir, 'frame' + path.extname(output));
+    const { stderr } = await withPortraitSource(input, demuxer, file => convert(file, staged));
+    if (/\[(?:error|fatal|panic)\]/i.test(stderr)) throw new Error('Incomplete or corrupt image data');
+    await rename(staged, output);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+async function withPortraitSource<T>(
   file: string, demuxer: StillImageDemuxer | undefined, convert: (input: string) => Promise<T>,
 ): Promise<T> {
   if (demuxer !== 'png_pipe') return convert(file);
