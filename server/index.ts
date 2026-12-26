@@ -2298,10 +2298,7 @@ export async function createServer(
     return c.json({ target }, 200, { 'Cache-Control': 'no-store' });
   });
 
-  api.get('/providers', async (c) => {
-    const list = await providers.listProviders();
-    return c.json({ providers: list });
-  });
+  api.get('/providers', async c => c.json({ providers: await providers.listProviders() }));
 
   api.post('/providers', async (c) => {
     const body = await c.req.json<ProviderSaveInput>();
@@ -2310,8 +2307,7 @@ export async function createServer(
   });
 
   api.delete('/providers/:id', async (c) => {
-    const ok = await providers.deleteProvider(c.req.param('id'));
-    return c.json({ ok });
+    return c.json({ ok: await providers.deleteProvider(c.req.param('id')) });
   });
 
   api.post('/providers/:id/test', async (c) => {
@@ -2322,8 +2318,12 @@ export async function createServer(
       (body.catalogOnly !== undefined && typeof body.catalogOnly !== 'boolean')) {
       return c.json({ error: 'Invalid provider test input.' }, 400);
     }
-    const result = await providers.testProvider(c.req.param('id'), body, c.req.raw.signal);
-    return c.json(result);
+    try {
+      return c.json(await providers.testProvider(c.req.param('id'), body, c.req.raw.signal));
+    } catch (error) {
+      if (c.req.raw.signal.aborted) return c.body(null, 204);
+      throw error;
+    }
   });
 
   api.get('/models', async (c) => {
