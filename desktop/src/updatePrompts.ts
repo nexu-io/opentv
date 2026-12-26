@@ -1,5 +1,6 @@
 import { BRAND } from '../../shared/brand.ts';
 import { app, dialog, Notification, shell, type BrowserWindow, type MessageBoxOptions } from 'electron';
+import updatePromptStrings from './i18n/update-prompts.json' with { type: 'json' };
 import type { nativeStrings, NativeLocale } from './i18n.ts';
 import type { createDesktopUpdates } from './updates.ts';
 import { ownsUpdateProtocol, updateProtocolFor, updateReadiness } from './updateActivation.ts';
@@ -16,7 +17,8 @@ export function createUpdatePrompts(host: {
   updates: ReturnType<typeof createDesktopUpdates>;
   isolated: boolean;
 }): Prompts & { invalidate(): void; activate(uri: string): void } {
-  const { strings, shutdown, updates, isolated } = host;
+  const { shutdown, updates, isolated } = host;
+  const strings = () => ({ ...host.strings(), ...updatePromptStrings[host.locale()] });
   const { platform } = process;
   const canOffer = (version: string) => !shutdown.requested && !updates.mandatory && updates.staged?.target === version;
   // Retain the Electron object too, so GC cannot detach live banner events.

@@ -1,0 +1,126 @@
+{
+  "en-US": {
+    "waiting": "Waiting for work to finish. You can review or cancel tasks on the canvas.",
+    "paused": "The local service is unavailable. Restart is paused. You can retry or quit.",
+    "unsupportedVersion": "This version is no longer supported. Your canvas will be saved before restarting.",
+    "retryRequired": "This version is no longer supported. Retry the update or download the installer manually.",
+    "saveRestart": "Save and restart",
+    "recheck": "Check again",
+    "downloadManually": "Download manually",
+    "development": "Development builds cannot check for updates.",
+    "unsupported": "This installation does not support update checks.",
+    "failed": "Could not retrieve version information. Check your connection and try again.",
+    "download": "Could not download the update. Try again later.",
+    "open": "Could not start the download in your browser. Try again later.",
+    "ok": "OK",
+    "manual": "Download the installer in your browser to update manually.",
+    "downloadButtons": [
+      "Download update",
+      "Later",
+      "Skip this version"
+    ],
+    "automatic": "Updates automatically when you quit. Click to restart now.",
+    "restart": "Restart now",
+    "later": "Choose Later to update automatically when you quit.",
+    "skipVersion": "Skip this version",
+    "deferred": "This version will only install if you restart now.",
+    "deferFailed": "Could not save your choice. This version is skipped only for this session.",
+    "restartButtons": [
+      "Restart now",
+      "Later"
+    ]
+  },
+  "zh-CN": {
+    "waiting": "正在等待任务完成。你可以在画布中查看或取消任务。",
+    "paused": "本地服务暂时无法响应，已暂停重启。你可以重试或退出。",
+    "unsupportedVersion": "当前版本已停止支持。应用会先保存画布，再重启安装更新。",
+    "retryRequired": "当前版本已停止支持。请重试更新或手动下载安装。",
+    "saveRestart": "保存并重启",
+    "recheck": "重新检查",
+    "downloadManually": "手动下载",
+    "development": "开发版不支持检查更新。",
+    "unsupported": "此安装方式不支持检查更新。",
+    "failed": "无法获取版本信息。请检查网络连接后重试。",
+    "download": "无法下载更新。请稍后重试。",
+    "open": "无法在浏览器中开始下载。请稍后重试。",
+    "ok": "好",
+    "manual": "可通过浏览器下载安装包，手动更新。",
+    "downloadButtons": [
+      "下载新版本",
+      "稍后",
+      "不再提示这个版本"
+    ],
+    "automatic": "退出时将自动更新。点击此通知立即重启。",
+    "restart": "立即重启",
+    "later": "选择稍后，退出应用时将自动更新。",
+    "skipVersion": "暂不更新此版本",
+    "deferred": "仅选择立即重启才会安装此版本。",
+    "deferFailed": "无法保存选择。仅本次运行期间跳过此版本。",
+    "restartButtons": [
+      "立即重启",
+      "稍后"
+    ]
+  },
+  "ja-JP": {
+    "waiting": "タスクの完了を待っています。キャンバスでタスクの確認やキャンセルができます。",
+    "paused": "ローカルサービスが応答しないため、再起動を保留しています。再試行するか終了してください。",
+    "unsupportedVersion": "このバージョンはサポート対象外です。キャンバスを保存してから再起動します。",
+    "retryRequired": "このバージョンはサポート対象外です。再試行するか、インストーラを手動でダウンロードしてください。",
+    "saveRestart": "保存して再起動",
+    "recheck": "再確認",
+    "downloadManually": "手動でダウンロード",
+    "development": "開発版ではアップデートを確認できません。",
+    "unsupported": "このインストール方法ではアップデートを確認できません。",
+    "failed": "バージョン情報を取得できません。ネットワーク接続を確認してもう一度お試しください。",
+    "download": "アップデートをダウンロードできません。後でもう一度お試しください。",
+    "open": "ブラウザでダウンロードを開始できません。後でもう一度お試しください。",
+    "ok": "OK",
+    "manual": "ブラウザでインストーラをダウンロードして手動で更新できます。",
+    "downloadButtons": [
+      "アップデートをダウンロード",
+      "後で",
+      "このバージョンをスキップ"
+    ],
+    "automatic": "終了時に自動で更新されます。今すぐ再起動するには通知をクリックしてください。",
+    "restart": "今すぐ再起動",
+    "later": "「後で」を選択すると終了時に自動で更新されます。",
+    "skipVersion": "このバージョンをスキップ",
+    "deferred": "今すぐ再起動する場合にのみ、このバージョンをインストールします。",
+    "deferFailed": "設定を保存できませんでした。今回の起動中のみこのバージョンをスキップします。",
+    "restartButtons": [
+      "今すぐ再起動",
+      "後で"
+    ]
+  },
+  "ko-KR": {
+    "waiting": "작업이 완료될 때까지 기다리는 중입니다. 캔버스에서 작업을 확인하거나 취소할 수 있습니다.",
+    "paused": "로컬 서비스가 응답하지 않아 재시작을 보류했습니다. 다시 시도하거나 종료하세요.",
+    "unsupportedVersion": "현재 버전은 더 이상 지원되지 않습니다. 캔버스를 저장한 후 다시 시작합니다.",
+    "retryRequired": "현재 버전은 더 이상 지원되지 않습니다. 업데이트를 다시 시도하거나 설치 파일을 직접 다운로드하세요.",
+    "saveRestart": "저장하고 다시 시작",
+    "recheck": "다시 확인",
+    "downloadManually": "직접 다운로드",
+    "development": "개발 버전에서는 업데이트를 확인할 수 없습니다.",
+    "unsupported": "이 설치 방식에서는 업데이트 확인을 지원하지 않습니다.",
+    "failed": "버전 정보를 가져올 수 없습니다. 네트워크 연결을 확인한 후 다시 시도해 주세요.",
+    "download": "업데이트를 다운로드할 수 없습니다. 나중에 다시 시도해 주세요.",
+    "open": "브라우저에서 다운로드를 시작할 수 없습니다. 나중에 다시 시도해 주세요.",
+    "ok": "확인",
+    "manual": "브라우저에서 설치 파일을 다운로드하여 직접 업데이트하세요.",
+    "downloadButtons": [
+      "업데이트 다운로드",
+      "나중에",
+      "이 버전 건너뛰기"
+    ],
+    "automatic": "종료 시 자동으로 업데이트됩니다. 지금 다시 시작하려면 알림을 클릭하세요.",
+    "restart": "지금 다시 시작",
+    "later": "나중에를 선택하면 종료 시 자동으로 업데이트됩니다.",
+    "skipVersion": "이 버전 건너뛰기",
+    "deferred": "지금 다시 시작하는 경우에만 이 버전을 설치합니다.",
+    "deferFailed": "선택을 저장할 수 없습니다. 이번 실행 중에만 이 버전을 건너뜁니다.",
+    "restartButtons": [
+      "지금 다시 시작",
+      "나중에"
+    ]
+  }
+}

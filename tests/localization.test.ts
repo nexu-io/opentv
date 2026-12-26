@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import updatePromptStrings from '../desktop/src/i18n/update-prompts.json' with { type: 'json' };
 import { nativeStrings } from '../desktop/src/i18n.ts';
 import { storageText } from '../shared/storage.ts';
 import { languageNames, systemLanguageLabel, locales, systemLocale } from '../web/src/i18n/locale.ts';
@@ -17,6 +18,7 @@ function messageKeys(dictionary: object, prefix = ''): string[] {
 
 test('all desktop locales provide the same messages, formatters and button labels', () => {
   for (const locale of locales) {
+    assert.deepEqual(messageKeys(updatePromptStrings[locale]), messageKeys(updatePromptStrings['en-US']), locale);
     assert.deepEqual(messageKeys(nativeStrings[locale]), messageKeys(nativeStrings['en-US']), locale);
   }
 });
