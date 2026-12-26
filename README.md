@@ -311,6 +311,8 @@ Read assets/scripts/, cast distinct character voices, generate panels with gpt-i
 
 > OpenTV charges zero software subscription fees. Add your own keys under **Settings → Providers** (AtlasCloud, Fal, WaveSpeed, ImagineArt, OpenRouter, OpenAI-compatible) or sign in to **[OpenDesign Go](https://go.open-design.ai/?utm_source=github&utm_medium=referral&utm_campaign=opentv&utm_content=readme_en)**.
 
+For **direct ElevenLabs voiceovers**, add an OpenAI-compatible provider with `https://api.elevenlabs.io/v1` and a dedicated ElevenLabs key that can list models and synthesize speech. Refresh models and choose a speech model on a voiceover node. Enter a **Voice ID** from your ElevenLabs account and confirm it for that shot. Use a separate node per speaker. You can use an existing voice clone you have permission to use. OpenTV does not upload samples or create clones.
+
 For **OpenAI-compatible video**, enter the endpoint’s API base URL (including `/v1` if required) and key, then refresh the model list. Select a model on a video node. The endpoint must declare `type: "video"` or `modality: "video"` in `GET /models`, or you can supply an explicit model override. OpenTV submits `POST /videos`, polls `GET /videos/{id}` and downloads the MP4 from `GET /videos/{id}/content`.
 
 An ID alone can help group a model in the picker. It cannot establish support for the Videos API. Settings has no model-type selector. To override the type, include `customModels` in the provider configuration sent to `POST /api/providers`. Use the exact ID returned by the server, set `modality` to `"video"`, and keep any existing custom entries. For example, the following is a fragment of the provider payload:

@@ -8,7 +8,7 @@ export interface ModelOutputProfile {
 export const compatibleProtocols = [
   'chat-completions', 'images', 'ark-images', 'ark-video', 'speech', 'unsupported',
   'openai-images-edit', 'openai-images-edit-json', 'openai-videos', 'agnes-video', 'runway-video', 'openrouter-video-upscale', 'runway-video-upscale', 'sync-lipsync', 'runway-reference', 'openrouter-reference',
-  'elevenlabs-music', 'elevenlabs-sfx', 'openai-speech', 'openai-transcription',
+  'elevenlabs-music', 'elevenlabs-sfx', 'elevenlabs-speech', 'openai-speech', 'openai-transcription',
 ] as const;
 export type CompatibleProtocol = typeof compatibleProtocols[number];
 

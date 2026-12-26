@@ -1,8 +1,8 @@
 import { runwayUrl } from '../../shared/runway.ts';
 import { readBoundedResponse } from '../projects/prism-templates.ts';
+import { elevenLabsModelRows, elevenLabsModels } from './elevenlabs-speech.ts';
 import { isSyncHost, syncModelRows, syncModels } from './sync-catalog.ts';
-import { readSpeechResponse, validateSpeechInput } from './compatible-speech.ts';
-import { speechVoiceState } from '../../shared/speech-voices.ts';
+import { prepareSpeechRequest, readSpeechResponse, type CompatibleSpeechRequest } from './compatible-speech.ts';
 import { acceptedVideo, type VideoLookup, isSubmissionRejected, submitVideoOnce, type VideoSubmissions } from './video-submission.ts';
 import { currentGeneration, generationStep } from '../generation-tracking.ts';
 import { dispatcher, initializeCompatibleProxy, proxyOptions } from './compatible-proxy.ts';
@@ -16,7 +16,7 @@ import { resolveMediaBinaries, validateMp4Buffer } from '../media/ffmpeg.ts';
 import { validateProviderMediaInput } from '../media/validate-media.ts';
 import { readErrorBody } from './error-body.ts';
 import { compatibleApiBase } from '../../shared/video-references.ts';
-import { arkVideoModes, isArkProvider, isRunwayEndpoint } from '../../shared/compatible-provider.ts';
+import { arkVideoModes, isArkProvider, isElevenLabsHost, isRunwayEndpoint } from '../../shared/compatible-provider.ts';
 import { readCompatibleCatalog } from '../../shared/compatible-capabilities.ts';
 import { customGptSize } from '../../shared/image-ratios.ts';
 import { sendSizedImage } from './compatible-image-size.ts';
@@ -116,11 +116,13 @@ function readCatalog(key: string, opts: CatalogRequest): CatalogFlight | undefin
       (url.protocol !== 'https:' || url.username || url.password || /[?#]/.test(url.href))) {
     throw new Error('Invalid compatible catalog endpoint.');
   }
-  const direct = isSyncHost(opts.baseUrl);
-  const request = (direct ? syncModels(opts, signal, compatibleFetch) :
+  const sync = isSyncHost(opts.baseUrl);
+  const elevenLabs = isElevenLabsHost(opts.baseUrl);
+  const request = (elevenLabs ? elevenLabsModels(opts, signal, compatibleFetch) :
+    sync ? syncModels(opts, signal, compatibleFetch) :
     requestCompatibleApi({ ...opts, signal }, opts.videoCatalog ? '/videos/models' : '/models')).then(async res => {
     if (!res.ok) {
-      if (opts.videoCatalog || !flight.wantErrorCode) void res.body?.cancel().catch(() => {});
+      if (elevenLabs || opts.videoCatalog || !flight.wantErrorCode) void res.body?.cancel().catch(() => {});
       else {
         const body = await readErrorBody(res) as { error?: { code?: unknown } } | undefined;
         const code = body?.error?.code;
@@ -131,10 +133,15 @@ function readCatalog(key: string, opts: CatalogRequest): CatalogFlight | undefin
       }
       throw new Error(`Catalog HTTP ${res.status}`);
     }
-    const json = opts.videoCatalog
-      ? JSON.parse((await readBoundedResponse(res, 4 * 1024 * 1024)).toString())
-      : await res.json().catch(() => null);
-    const data = direct && Array.isArray(json) ? syncModelRows(json) : Array.isArray(json?.data) ? json.data : undefined;
+    let data: CatalogResponse['data'];
+    if (elevenLabs) {
+      data = await elevenLabsModelRows(res);
+    } else {
+      const json = opts.videoCatalog
+        ? JSON.parse((await readBoundedResponse(res, 4 * 1024 * 1024)).toString())
+        : await res.json().catch(() => null);
+      data = sync && Array.isArray(json) ? syncModelRows(json) : Array.isArray(json?.data) ? json.data : undefined;
+    }
     controller.signal.throwIfAborted();
     success = !!data;
     return { data };
@@ -757,35 +764,19 @@ export function generateCompatibleSfx(baseUrl: string, apiKey: string | undefine
   return sendCompatibleSfx(compatibleFetch, cleanBaseUrl(baseUrl), apiKey, model, req);
 }
 
-export async function generateCompatibleSpeech(opts: {
-  baseUrl: string;
-  apiKey?: string;
-  model: ModelDescriptor;
-  input: string;
-  voice?: string;
-  responseFormat?: string;
-  beforeDispatch?: () => Promise<void>;
-  signal?: AbortSignal;
-}): Promise<{ buffer: Buffer; mimeType: string }> {
+export async function generateCompatibleSpeech(opts: CompatibleSpeechRequest): Promise<{ buffer: Buffer; mimeType: string }> {
   const baseUrl = cleanBaseUrl(opts.baseUrl);
-  const { model } = opts;
-  if (isArkProvider(model.providerId, baseUrl)) {
-    throw new Error(`Provider "${model.providerId}" does not support compatible TTS for "${model.id}".`);
-  }
-  validateSpeechInput(model, opts.input);
-  const { voice, blocked } = speechVoiceState(model, { voiceId: opts.voice });
-  if (blocked) throw new Error(`Invalid TTS voice for ${model.id}.`);
+  const { voice, native, format } = prepareSpeechRequest(opts, baseUrl);
   opts.signal?.throwIfAborted();
   await opts.beforeDispatch?.();
   opts.signal?.throwIfAborted();
   const timeout = AbortSignal.timeout(120_000);
   const signal = opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout;
-  const format = opts.responseFormat?.trim() || 'mp3';
-  const res = await compatibleFetch(`${baseUrl}/audio/speech`, {
+  const res = await compatibleFetch(native?.url ?? `${baseUrl}/audio/speech`, {
     method: 'POST',
-    headers: compatHeaders(opts.apiKey, { 'Content-Type': 'application/json' }),
-    body: JSON.stringify({
-      model: model.id,
+    headers: native?.headers ?? compatHeaders(opts.apiKey, { 'Content-Type': 'application/json' }),
+    body: native?.body ?? JSON.stringify({
+      model: opts.model.id,
       input: opts.input,
       voice,
       response_format: format,
