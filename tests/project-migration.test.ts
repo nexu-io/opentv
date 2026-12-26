@@ -25,7 +25,7 @@ function snapshot(dir: string) {
 }
 
 function fixture(t: TestContext) {
-  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), '迁移 copy ')));
+  const home = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), '迁移 copy ')));
   const profile = path.join(home, '.opentv');
   const file = path.join(profile, 'projects-location.json');
   const source = path.join(home, 'OpenTVProjects');
@@ -82,6 +82,11 @@ function fixture(t: TestContext) {
 
 test('copy, verify, restart through a real sidecar and retain the source and external project', t => {
   const { source, target, linked, run, read } = fixture(t);
+  const marked = path.join(source, 'a/assets/x');
+  if (process.platform === 'win32') fs.writeFileSync(marked + ':Zone.Identifier', '[ZoneTransfer]\r\nZoneId=3\r\n');
+  if (process.platform === 'darwin') spawnSync('/usr/bin/xattr', ['-w', 'com.apple.quarantine', '0081;0;test;', marked]);
+  // Restoring an older mtime also moves the creation time on macOS.
+  for (const name of ['a', 'a/assets/x']) fs.utimesSync(path.join(source, name), 1e9, 1e9);
   const before = snapshot(source);
   const external = snapshot(linked);
   const { plan, result } = run('start');
@@ -179,6 +184,13 @@ test('plan lists unsupported entries, newer schemas, missing media and malformed
   for (const rel of ['alias', 'hard', 'a/canvases/two.canvas.json', 'b/assets-index.json', 'a/assets-index.json']) {
     assert.ok(files.includes(rel), JSON.stringify(plan.problems));
   }
+});
+
+test('plan refuses files whose content is offline', { skip: process.platform !== 'win32' }, t => {
+  const { source, run } = fixture(t);
+  const out = spawnSync(path.join(rawProcessEnv().SystemRoot!, 'System32', 'attrib.exe'), ['+O', path.join(source, 'a/assets/x')]);
+  assert.equal(out.status, 0, String(out.stderr));
+  assert.deepEqual(run('plan').plan.problems, [{ code: 'attributes', file: path.join('a', 'assets', 'x') }]);
 });
 
 for (const fault of ['unplug', 'corrupt', 'extra']) {

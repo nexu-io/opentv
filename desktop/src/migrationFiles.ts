@@ -9,8 +9,10 @@ import { parseProjectFile } from '../../server/projects/schema.ts';
 import { sameProjectRoot } from '../../server/projects/location.ts';
 import { stop, type Operation } from './migrationTypes.ts';
 
+// Creation time distinguishes a reused inode. macOS moves it back when restoring an
+// older mtime, and APFS does not reuse inodes, so it is left out there.
 export function identity(s: BigIntStats) {
-  return [s.dev, s.ino, s.birthtimeNs].join(':');
+  return process.platform === 'darwin' ? [s.dev, s.ino].join(':') : [s.dev, s.ino, s.birthtimeNs].join(':');
 }
 
 export function version(s: BigIntStats) {
