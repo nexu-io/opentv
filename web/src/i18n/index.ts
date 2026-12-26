@@ -6,14 +6,16 @@ import { scriptShots } from './script-shots.ts';
 import { mediaRetryCopy } from './media-retry.ts';
 import { scultaSetup } from './sculta-setup.ts';
 import referenceLinkCopy from '../../../shared/reference-link-copy.json' with { type: 'json' };
-import { transcriptionEn, transcriptionZh, transcriptionJa, transcriptionKo } from './file-transcription.ts';
+import { transcriptionEn, transcriptionZh, transcriptionJa, transcriptionKo, transcriptionEs } from './file-transcription.ts';
 import { jaStageActors, koStageActors } from './stage3d.ts';
+import { es as esBase } from './es.ts';
 import { en as enBase } from './en.ts';
 import { zh as zhBase } from './zh.ts';
-import { enCanvasDraft, zhCanvasDraft } from './canvas-draft.ts';
+import { enCanvasDraft, zhCanvasDraft, esCanvasDraft } from './canvas-draft.ts';
 import { openskydiveJa, voiceCompanionKo, voiceCompanionJa, openskydiveKo } from './openskydive.ts';
 import {
   enSeedanceBanner,
+  esSeedanceBanner,
   jaSeedanceBanner,
   koSeedanceBanner,
   zhSeedanceBanner,
@@ -23,7 +25,37 @@ export type { Locale } from './locale.ts';
 
 const en = { creationFailure: creationFailure['en-US'], missingVideoNodes: 'Connected · Missing video nodes', videoNodeHelp: videoWarning['en-US'], projectList: projectListCopy['en-US'], mediaRetry: mediaRetryCopy['en-US'], fileSeparator: ', ', skillCatalog: { overwrite: 'Overwrite and update', warning: 'OpenTV will back up the current folder first. Updating replaces all files in the active folder and discards your local edits.', keep: 'Keep local version', backup: 'Backup saved to', local: 'Chat uses your installed copy, including local edits. The files below preview the catalog version.', community: 'Community', install: 'Install', offline: 'Included with OpenTV. You can review and install this skill offline.', preserved: 'An update is available. Your local changes have been preserved.', available: 'Update available' }, ...enBase, fileTranscription: transcriptionEn, canvasDraft: enCanvasDraft, seedanceBanner: enSeedanceBanner };
 const zh = { creationFailure: creationFailure['zh-CN'], missingVideoNodes: '已连接 · 缺少视频节点', videoNodeHelp: videoWarning['zh-CN'], projectList: projectListCopy['zh-CN'], mediaRetry: mediaRetryCopy['zh-CN'], fileSeparator: '、', skillCatalog: { overwrite: '覆盖并更新', warning: 'OpenTV 会先备份当前目录，再替换其中的全部文件。更新后，使用中的版本将丢失本地修改。', keep: '保留本机版本', backup: '备份已保存至', local: '对话使用本机安装的版本，包含你的修改。下方预览的是目录中的版本。', community: '社区投稿', install: '安装', offline: '内容随 OpenTV 提供，离线也可查看和安装。', preserved: '有新版本，已保留你的本地修改。', available: '有新版本' }, ...zhBase, fileTranscription: transcriptionZh, canvasDraft: zhCanvasDraft, seedanceBanner: zhSeedanceBanner };
-export type TranslationDict = typeof zh;
+// Keep the key structure and formatter arguments without requiring Chinese string literals.
+type Messages<T> = T extends string ? string
+  : T extends (...args: infer Args) => string ? (...args: Args) => string
+  : { [K in keyof T]: Messages<T[K]> };
+
+export type TranslationDict = Messages<typeof zh>;
+
+const es = {
+  creationFailure: creationFailure['es-ES'],
+  missingVideoNodes: 'Conectado · Faltan nodos de video',
+  videoNodeHelp: videoWarning['es-ES'],
+  projectList: projectListCopy['es-ES'],
+  mediaRetry: mediaRetryCopy['es-ES'],
+  fileSeparator: ', ',
+  skillCatalog: {
+    overwrite: 'Sobrescribir y actualizar',
+    warning: 'OpenTV hará una copia de seguridad de la carpeta actual. La actualización sustituirá todos los archivos de la carpeta activa y descartará tus cambios locales.',
+    keep: 'Conservar versión local',
+    backup: 'Copia de seguridad guardada en',
+    local: 'El chat usa la copia instalada con tus cambios locales. Los archivos de abajo muestran la versión del catálogo.',
+    community: 'Comunidad',
+    install: 'Instalar',
+    offline: 'Incluida en OpenTV. Puedes revisar e instalar esta habilidad sin conexión.',
+    preserved: 'Hay una actualización disponible. Se han conservado tus cambios locales.',
+    available: 'Actualización disponible',
+  },
+  ...esBase,
+  fileTranscription: transcriptionEs,
+  canvasDraft: esCanvasDraft,
+  seedanceBanner: esSeedanceBanner,
+};
 
 const jaNavigation = {
   cloudBalanceLabel: 'クラウド残高', apiBalanceLabel: 'API 残高',
@@ -191,8 +223,8 @@ const ko = { ...en, creationFailure: creationFailure['ko-KR'], missingVideoNodes
   nativeAudioSilent: '이 모델은 무음 동영상만 생성합니다',
   ...koNavigation,
 } };
-const dictionaries = { 'zh-CN': zh, 'en-US': en, 'ja-JP': ja, 'ko-KR': ko };
+const dictionaries = { 'zh-CN': zh, 'en-US': en, 'ja-JP': ja, 'ko-KR': ko, 'es-ES': es } satisfies Record<Locale, TranslationDict>;
 export function getTranslations(locale: Locale): TranslationDict {
-  return dictionaries[locale] as unknown as TranslationDict;
+  return dictionaries[locale];
 }
 export { zh, en };

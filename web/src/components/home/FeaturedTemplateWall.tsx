@@ -384,9 +384,7 @@ export function FeaturedTemplateWall({
               void navigate('/featured');
             }}
           >
-            {zh
-              ? (featuredItems.length > 8 ? `全部模板 (${featuredItems.length})` : '全部模板')
-              : (featuredItems.length > 8 ? `All templates (${featuredItems.length})` : 'All templates')}
+            {t.community.allTemplates}{featuredItems.length > 8 && ` (${featuredItems.length})`}
             <RiArrowRightLine size={13} aria-hidden="true" />
           </Button>
         </div>
@@ -405,7 +403,7 @@ export function FeaturedTemplateWall({
                 trackUiClick('featured_wall', 'filter_category', { option_value: tab.id });
               }}
             >
-              {zh ? tab.zh : tab.en}
+              {t.community.categoryNames[tab.id]}
             </Button>
           ))}
         </div>

@@ -144,14 +144,14 @@ export async function openMacPrivacySettings(
   }
 }
 
-export type GuideLocale = 'zh-CN' | 'en-US' | 'ja-JP' | 'ko-KR';
+export type GuideLocale = 'zh-CN' | 'en-US' | 'ja-JP' | 'ko-KR' | 'es-ES';
 
 // The renderer passes its UI locale. Keep the old defaults (missing -> Chinese,
 // any other text -> English copy) but never echo the raw value into the page.
 export function normalizeGuideLocale(raw: unknown): GuideLocale {
   if (typeof raw !== 'string' || !raw.trim()) return 'zh-CN';
   const base = raw.trim().toLowerCase().split(/[-_]/)[0];
-  return base === 'zh' ? 'zh-CN' : base === 'ja' ? 'ja-JP' : base === 'ko' ? 'ko-KR' : 'en-US';
+  return base === 'zh' ? 'zh-CN' : base === 'ja' ? 'ja-JP' : base === 'ko' ? 'ko-KR' : base === 'es' ? 'es-ES' : 'en-US';
 }
 
 const normalizePane = (pane: unknown): PermissionPane => (pane === 'screen' ? 'screen' : 'accessibility');

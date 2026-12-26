@@ -40,6 +40,8 @@ const VALIDATION_LOCALE_TABLE: Record<string, NodeValidationLocale> = {
   'ja-jp': 'ja-JP',
   ko: 'ko-KR',
   'ko-kr': 'ko-KR',
+  es: 'es-ES',
+  'es-es': 'es-ES',
 };
 
 function resolveValidationLocale(locale?: string): NodeValidationLocale {

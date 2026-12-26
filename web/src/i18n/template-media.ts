@@ -39,6 +39,13 @@ const messages = {
     large: '템플릿 미디어 파일은 각각 256MB 이하여야 합니다.',
     download: '템플릿 미디어를 다운로드하거나 저장하지 못했습니다. 링크, 네트워크 연결, 디스크 공간을 확인한 후 다시 시도하세요.',
   },
+  'es-ES': {
+    source: 'No se encontró el recurso original.',
+    upload: 'El archivo está vacío o supera el límite de 50 MB.',
+    ...templateMediaErrors, missing: 'No se encontró la plantilla. Actualiza y vuelve a intentarlo.',
+    builtIn: 'No se pueden eliminar las plantillas integradas.', name: 'La plantilla debe tener un nombre.',
+    archive: 'El archivo contiene varias carpetas de proyectos. Importa un proyecto cada vez.',
+  },
 };
 
 const zhFallbacks: Array<[RegExp, string]> = [

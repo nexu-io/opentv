@@ -14,5 +14,13 @@
     "account": "When you run, assets go to {name}. Your OpenDesign workspace is billed.",
     "provider": "When you run, assets go to {name}, which handles billing.",
     "select": "Switch model"
+  },
+  "es-ES": {
+    "editing_unsupported": "Este proveedor no admite la edición de imágenes de referencia.",
+    "separator": " ",
+    "suggestion": "Prueba {model} de {name}.",
+    "account": "Al ejecutar, los recursos se enviarán a {name}. El coste se cargará a tu espacio de trabajo de OpenDesign.",
+    "provider": "Al ejecutar, los recursos se enviarán a {name}, que gestionará la facturación.",
+    "select": "Cambiar de modelo"
   }
 }

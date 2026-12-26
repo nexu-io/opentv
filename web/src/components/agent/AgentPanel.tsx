@@ -1260,56 +1260,6 @@ export const AgentPanel: React.FC<{ dock: 'sidebar' | 'floating' }> = ({ dock })
   const sessionScopeLabel =
     currentAgentId === 'opentv-native' ? (isZh ? '本地' : 'Local') : engineLabel;
 
-  const starterPrompts = useMemo(
-    () =>
-      isZh
-        ? [
-            {
-              title: '从一句话策划分镜脚本',
-              prompt:
-                '策划一部 16:9 赛博古风短片《赛博长安》，先和我分步确认视觉风格、镜头节奏和配音方案，再搭建剧本、角色设定、分镜画面、动态视频与成片剪辑工作流。',
-            },
-            {
-              title: '创建角色与场景视觉设定',
-              prompt:
-                '分析当前项目中的人物与场景，提取核心外观与氛围描述为角色与场景设定卡，确保多镜头画面一致。',
-            },
-            {
-              title: '补全画布并批量生成镜头',
-              prompt:
-                '检查当前画布缺失的下游分镜与画面提示词，列出清晰步骤并逐步补全画面、视频与配音链路。',
-            },
-            {
-              title: '读取本地剧本与素材目录',
-              prompt:
-                '整理当前项目目录中的剧本、参考图与音视频素材，梳理可用资产并给出下一步制作方案。',
-            },
-          ]
-        : [
-            {
-              title: 'Plan a storyboard from one idea',
-              prompt:
-                'Plan a 16:9 short film workflow — confirm visual style, pacing, and voiceover choices with me first, then build the script, character sheets, keyframes, video clips, and final cut.',
-            },
-            {
-              title: 'Create character & scene sheets',
-              prompt:
-                'Review the project and create reusable character and scene visual cards for consistent multi-shot generation.',
-            },
-            {
-              title: 'Complete canvas & generate shots',
-              prompt:
-                'Inspect current canvas nodes, outline a clear step-by-step plan, and wire missing image, video, and audio steps.',
-            },
-            {
-              title: 'Import local scripts & media',
-              prompt:
-                'Inspect local project scripts, reference images, and media assets, then recommend a production workflow.',
-            },
-          ],
-    [isZh],
-  );
-
   return (
     <aside
       className={panelClass}
@@ -1378,7 +1328,7 @@ export const AgentPanel: React.FC<{ dock: 'sidebar' | 'floating' }> = ({ dock })
               <span className="otv-state-dot is-waiting" />
             ) : null}
             <span className="otv-truncate">
-              {activeSession?.title || (isZh ? '新对话' : 'New Chat')}
+              {activeSession?.title || t.agentWelcome.newChat}
             </span>
             <span className="otv-session-scope-pill">{sessionScopeLabel}</span>
             {unreadCount > 0 && !isRunning && !hasPendingApproval && (
@@ -1533,10 +1483,10 @@ export const AgentPanel: React.FC<{ dock: 'sidebar' | 'floating' }> = ({ dock })
               <RiSparkling2Line size={18} />
             </div>
             <div className="otv-agent-empty-title">
-              {isZh ? '让创作 Agent 帮你完成影视全流程' : 'Create films end-to-end with your AI Director'}
+              {t.agentWelcome.title}
             </div>
             <div className="otv-agent-starter-list">
-              {starterPrompts.map((p, idx) => (
+              {t.agentWelcome.prompts.map((p, idx) => (
                 <Button
                   variant="plain"
                   key={idx}
@@ -2314,15 +2264,7 @@ export const AgentPanel: React.FC<{ dock: 'sidebar' | 'floating' }> = ({ dock })
                 }
               }
             }}
-            placeholder={
-              hasPendingApproval
-                ? isZh
-                  ? '等待确认上方步骤…'
-                  : 'Waiting for step confirmation above…'
-                : isZh
-                  ? '描述你的需求，支持拖放或粘贴文件…'
-                  : 'Message Agent, or drop / paste files…'
-            }
+            placeholder={hasPendingApproval ? t.agentWelcome.waiting : t.agentWelcome.message}
           />
 
           <div className="otv-agent-composer-toolbar" data-testid="agent-composer-toolbar">

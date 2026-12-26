@@ -784,7 +784,7 @@ export function HomeView() {
               {isImportDragOver ? t.home.importFilesDropHint : (
                 <>
                   <span className="otv-hero-long-title">{t.home.importFilesTitle}</span>
-                  <span className="otv-hero-short-title">{isZh ? '导入文件' : 'Import'}</span>
+                  <span className="otv-hero-short-title">{t.home.importShort}</span>
                 </>
               )}
             </span>

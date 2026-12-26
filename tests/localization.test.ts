@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import updatePromptStrings from '../desktop/src/i18n/update-prompts.json' with { type: 'json' };
-import { nativeStrings } from '../desktop/src/i18n.ts';
+import { creationNames } from '../server/projects/default-names.ts';
+import { turnLanguage } from '../server/agents/turn-language.ts';
+import { extractPersistedUiPreferences } from '../shared/ui-preferences.ts';
+import { nativeStrings, resolveNativeLocale } from '../desktop/src/i18n.ts';
 import { storageText } from '../shared/storage.ts';
 import { languageNames, systemLanguageLabel, locales, systemLocale } from '../web/src/i18n/locale.ts';
 import { createTestViteModuleLoader } from './helpers/vite-loader.ts';
@@ -63,4 +66,29 @@ test('all web locales resolve every translation key and retain localized navigat
       assert.equal(app[key], navigationOverrides[locale][key]);
     }
   }
+});
+
+test('Spanish regional preferences survive system detection, persistence and project creation', async t => {
+  t.mock.getter(navigator, 'languages', () => ['es-419', 'en-US']);
+  assert.equal(systemLocale(), 'es-ES');
+  assert.equal(languageNames['es-ES'], 'Español');
+  for (const tag of ['es', 'es-ES', 'es-MX', 'es-419', 'ES_ar']) {
+    assert.deepEqual(extractPersistedUiPreferences({ locale: tag }), { locale: 'es-ES' });
+    assert.equal(resolveNativeLocale('system', () => tag), 'es-ES');
+    assert.equal((await creationNames(tag, async () => 'en-US')).canvas, 'Lienzo');
+  }
+  assert.equal(nativeStrings['es-ES'].newProject, 'Nuevo proyecto');
+  assert.match(turnLanguage('es-ES').instruction, /Spanish \(es-ES\)/);
+});
+
+test('Spanish Studio includes navigation, shots, staging, adaptation and pricing units', async t => {
+  const server = await createTestViteModuleLoader(t);
+  const { getTranslations } = await server.ssrLoadModule('/src/i18n/index.ts');
+  const { localizedSpec } = await server.ssrLoadModule('/src/i18n/pricing.ts');
+  const es = getTranslations('es-ES');
+  assert.equal(es.app.newProject, 'Nuevo proyecto');
+  assert.equal(es.scriptShots.append, 'Añadir plano');
+  assert.equal(es.stageActors.limit(4), 'Máximo de 4 actores en escena');
+  assert.equal(es.remake.studio.title, 'Adaptación de series');
+  assert.equal(localizedSpec('native audio · 10s', 'es-ES'), 'audio nativo · 10 s');
 });

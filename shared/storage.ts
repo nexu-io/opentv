@@ -51,4 +51,13 @@ export const storageText = {
     hint: '로컬 프로젝트 폴더만 집계합니다. 링크와 식별되지 않은 파일은 삭제하지 않습니다.',
     warning: '이 작업은 취소할 수 없습니다.', modelWarning: '로컬 MiniMax H3 및 OpenSkydive 모델 파일을 삭제합니다. 다시 사용하려면 다시 다운로드해야 합니다. 연결된 폴더와 사용자 지정 폴더는 유지됩니다.',
   },
+  'es-ES': {
+    ...updateCacheText['es-ES'],
+    title: 'Almacenamiento y caché', projects: 'Proyectos y archivos multimedia', models: 'Pesos locales de MiniMax H3 y OpenSkydive', templates: 'Paquetes de plantillas',
+    vision: 'Caché de detección facial', logs: 'Registros de la aplicación y de H3', crashes: 'Volcados de memoria',
+    refresh: 'Actualizar', open: 'Abrir carpeta', cancel: 'Cancelar', clean: 'Borrar', remove: 'Eliminar pesos', scanning: 'Calculando el espacio ocupado…',
+    partial: 'Algunos archivos están protegidos o no se pueden leer', failure: 'Operación incompleta. Detén las tareas de los modelos locales, actualiza y vuelve a intentarlo.',
+    hint: 'Solo se cuenta la carpeta de proyectos locales. La limpieza omite los enlaces y los archivos desconocidos.',
+    warning: 'Esta acción es irreversible.', modelWarning: 'Se eliminarán los archivos de los modelos locales MiniMax H3 y OpenSkydive. Para volver a usarlos tendrás que descargarlos de nuevo. Se conservarán las carpetas de modelos vinculadas y personalizadas.',
+  },
 };

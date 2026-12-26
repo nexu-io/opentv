@@ -1,37 +1,45 @@
 {
   "firstLastModeRequired": {
     "zh-CN": "请切换到首尾帧模式，并为当前模型提供首帧和尾帧图片。",
-    "en-US": "Select first-last-frame mode and provide both images for this model."
+    "en-US": "Select first-last-frame mode and provide both images for this model.",
+    "es-ES": "Selecciona el modo de fotograma inicial y final y proporciona ambas imágenes para este modelo."
   },
   "videoSubmissionRefused": {
     "zh-CN": "视频请求已被拒绝，未重新下单。",
     "en-US": "The video request was rejected. No new order was placed.",
     "ja-JP": "動画のリクエストが拒否されました。新たな注文は行われていません。",
-    "ko-KR": "동영상 요청이 거부되었습니다. 새 주문은 접수되지 않았습니다."
+    "ko-KR": "동영상 요청이 거부되었습니다. 새 주문은 접수되지 않았습니다.",
+    "es-ES": "Se rechazó la solicitud de video. No se realizó ningún pedido nuevo."
   },
   "videoDownloadFailed": {
     "zh-CN": "视频已生成但下载失败，可恢复或重试",
-    "en-US": "The video was generated, but downloading failed. Recover or retry."
+    "en-US": "The video was generated, but downloading failed. Recover or retry.",
+    "es-ES": "Se generó el video, pero la descarga falló. Recupéralo o vuelve a intentarlo."
   },
   "videoDownloadAdaptRecovery": {
     "zh-CN": "视频已成片但下载失败，可取回原视频",
-    "en-US": "The video was generated but downloading failed. Open the task queue to retrieve the original video."
+    "en-US": "The video was generated but downloading failed. Open the task queue to retrieve the original video.",
+    "es-ES": "Se generó el video, pero la descarga falló. Abre la cola de tareas para recuperar el video original."
   },
   "videoDownloadAuthExpired": {
     "zh-CN": "OpenDesign 登录已过期，当前画布与提示词已保留",
-    "en-US": "OpenDesign session expired (canvas and prompt preserved)"
+    "en-US": "OpenDesign session expired (canvas and prompt preserved)",
+    "es-ES": "La sesión de OpenDesign ha caducado (se conservan el lienzo y las instrucciones)"
   },
   "video_ref_unsupported": {
     "zh-CN": "当前模型暂未支持这种音视频参考组合。可切换模型，或移除不支持的参考素材。",
-    "en-US": "This model does not support this combination of references. Change models or remove unsupported media."
+    "en-US": "This model does not support this combination of references. Change models or remove unsupported media.",
+    "es-ES": "Este modelo no admite esta combinación de referencias. Cambia de modelo o quita los archivos no compatibles."
   },
   "video_ref_invalid": {
     "zh-CN": "请检查参考素材的类型、大小和时长。每类音视频总长最多 15 秒，Runway 本地文件编码后每个最多 5 MB。",
-    "en-US": "Check reference types, sizes and durations. Video and audio each allow 15 seconds total. Each local Runway file must fit in 5 MB after encoding."
+    "en-US": "Check reference types, sizes and durations. Video and audio each allow 15 seconds total. Each local Runway file must fit in 5 MB after encoding.",
+    "es-ES": "Revisa los tipos, tamaños y duraciones de las referencias. Se admiten hasta 15 segundos de video y 15 de audio en total. Cada archivo local de Runway debe ocupar como máximo 5 MB tras la codificación."
   },
   "video_ref_role": {
     "zh-CN": "请切回全能参考，或先移除不符合当前模式的参考素材。",
-    "en-US": "Return to Reference mode or remove references that do not match this mode."
+    "en-US": "Return to Reference mode or remove references that do not match this mode.",
+    "es-ES": "Vuelve al modo de referencia o quita las referencias incompatibles con este modo."
   },
   "upscale": {
     "video_upscale_url": {

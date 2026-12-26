@@ -3,30 +3,35 @@
     "zh-CN": "本地音视频会编码后发送给该渠道，每个最多 5 MB；也可以填写公网 HTTPS 链接。",
     "en-US": "Local clips are encoded and sent to this channel, up to 5 MB each. You can also use public HTTPS links.",
     "ja-JP": "ローカルの動画と音声はエンコード後にこのチャンネルに送信されます。1 ファイルあたり最大 5 MB です。公開 HTTPS リンクも使用できます。",
-    "ko-KR": "로컬 동영상과 오디오는 인코딩 후 이 채널로 전송됩니다. 파일당 최대 5 MB이며 공개 HTTPS 링크도 사용할 수 있습니다."
+    "ko-KR": "로컬 동영상과 오디오는 인코딩 후 이 채널로 전송됩니다. 파일당 최대 5 MB이며 공개 HTTPS 링크도 사용할 수 있습니다.",
+    "es-ES": "Los clips locales se codifican y se envían a este canal, hasta 5 MB cada uno. También puedes usar enlaces HTTPS públicos."
   },
   "video_ref_https": {
     "zh-CN": "该渠道需要可访问的 HTTPS 素材链接，本地文件尚未上传。",
     "en-US": "This channel requires accessible HTTPS links. Local media has not been uploaded.",
     "ja-JP": "このチャンネルにはアクセス可能な HTTPS リンクが必要です。ローカルファイルはアップロードされていません。",
-    "ko-KR": "이 채널에는 접근 가능한 HTTPS 링크가 필요합니다. 로컬 파일은 업로드되지 않았습니다."
+    "ko-KR": "이 채널에는 접근 가능한 HTTPS 링크가 필요합니다. 로컬 파일은 업로드되지 않았습니다.",
+    "es-ES": "Este canal requiere enlaces HTTPS accesibles. Los archivos locales no se han subido."
   },
   "FFMPEG_UNAVAILABLE": {
     "zh-CN": "视频工具不可用，请检查 FFmpeg 和 FFprobe。",
     "en-US": "Video tools unavailable. Check FFmpeg and FFprobe.",
     "ja-JP": "動画ツールを利用できません。FFmpeg と FFprobe を確認してください。",
-    "ko-KR": "동영상 도구를 사용할 수 없습니다. FFmpeg와 FFprobe를 확인하세요."
+    "ko-KR": "동영상 도구를 사용할 수 없습니다. FFmpeg와 FFprobe를 확인하세요.",
+    "es-ES": "Las herramientas de video no están disponibles. Comprueba FFmpeg y FFprobe."
   },
   "UNSAFE_URL": {
     "zh-CN": "请使用公开的 HTTPS 素材链接。",
     "en-US": "Provide a public HTTPS media URL.",
     "ja-JP": "公開 HTTPS メディアリンクを使用してください。",
-    "ko-KR": "공개 HTTPS 미디어 링크를 사용하세요."
+    "ko-KR": "공개 HTTPS 미디어 링크를 사용하세요.",
+    "es-ES": "Introduce una URL HTTPS pública del archivo multimedia."
   },
   "DOWNLOAD_FAILED": {
     "zh-CN": "无法读取素材，请检查链接是否可公开播放。",
     "en-US": "Could not read the media. Check that it plays publicly.",
     "ja-JP": "メディアを読み込めません。リンクが公開再生できるか確認してください。",
-    "ko-KR": "미디어를 읽을 수 없습니다. 링크에서 공개 재생이 가능한지 확인하세요."
+    "ko-KR": "미디어를 읽을 수 없습니다. 링크에서 공개 재생이 가능한지 확인하세요.",
+    "es-ES": "No se pudo leer el archivo. Comprueba que se pueda reproducir públicamente."
   }
 }

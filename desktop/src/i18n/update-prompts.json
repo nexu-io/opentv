@@ -122,5 +122,36 @@
       "지금 다시 시작",
       "나중에"
     ]
+  },
+  "es-ES": {
+    "waiting": "Esperando a que terminen las tareas. Puedes revisarlas o cancelarlas en el lienzo.",
+    "paused": "El servicio local no está disponible. Reinicio en pausa. Puedes volver a intentarlo o salir.",
+    "unsupportedVersion": "Esta versión ya no recibe soporte. El lienzo se guardará antes de reiniciar.",
+    "retryRequired": "Esta versión ya no recibe soporte. Vuelve a intentar la actualización o descarga el instalador manualmente.",
+    "saveRestart": "Guardar y reiniciar",
+    "recheck": "Volver a comprobar",
+    "downloadManually": "Descargar manualmente",
+    "development": "Las versiones de desarrollo no pueden buscar actualizaciones.",
+    "unsupported": "Esta instalación no permite buscar actualizaciones.",
+    "failed": "No se pudo obtener la información de la versión. Comprueba tu conexión e inténtalo de nuevo.",
+    "download": "No se pudo descargar la actualización. Inténtalo más tarde.",
+    "open": "No se pudo iniciar la descarga en el navegador. Inténtalo más tarde.",
+    "ok": "Aceptar",
+    "manual": "Descarga el instalador en el navegador para actualizar manualmente.",
+    "downloadButtons": [
+      "Descargar actualización",
+      "Más tarde",
+      "Omitir esta versión"
+    ],
+    "automatic": "Se actualizará automáticamente al salir. Pulsa para reiniciar ahora.",
+    "restart": "Reiniciar ahora",
+    "later": "Elige Más tarde para actualizar automáticamente al salir.",
+    "skipVersion": "Omitir esta versión",
+    "deferred": "Esta versión solo se instalará si reinicias ahora.",
+    "deferFailed": "No se pudo guardar tu elección. Esta versión solo se omitirá durante la sesión actual.",
+    "restartButtons": [
+      "Reiniciar ahora",
+      "Más tarde"
+    ]
   }
 }

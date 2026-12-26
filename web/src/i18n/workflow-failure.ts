@@ -6,6 +6,8 @@ const summary: Record<Locale, (failed: string, skipped: string) => string> = {
     `${failed} ${failed === '1' ? 'node' : 'nodes'} failed. ${skipped} dependent ${skipped === '1' ? 'node' : 'nodes'} skipped. Retry `,
   'ja-JP': (failed, skipped) => `${failed} 個のノードが失敗し、依存する ${skipped} 個のノードをスキップしました。再試行してください：`,
   'ko-KR': (failed, skipped) => `노드 ${failed}개가 실패하여 종속 노드 ${skipped}개를 건너뛰었습니다. 다시 시도하세요: `,
+  'es-ES': (failed, skipped) =>
+    `${failed === '1' ? 'Falló' : 'Fallaron'} ${failed} ${failed === '1' ? 'nodo' : 'nodos'}. Se ${skipped === '1' ? 'omitió' : 'omitieron'} ${skipped} ${skipped === '1' ? 'nodo dependiente' : 'nodos dependientes'}. Reintentar `,
 };
 
 // Persisted workflow failures have a server-generated prefix followed by a user-defined node label.
@@ -47,6 +49,14 @@ export const failureGuide = {
     other: '기타 오류 · 노드에서 세부 정보 확인', locate: '노드로 이동', close: '닫기',
     timeout: '생성 시간 초과', upstream: '상위 노드가 완료되지 않아 건너뛰었습니다. 실패한 상위 노드를 먼저 다시 시도하세요.',
     batch: (n: number) => n === 1 ? '다시 실행하면 1개가 생성되고 비용이 다시 청구됩니다.' : `다시 실행하면 ${n}개 모두 다시 생성되고 전체 비용이 다시 청구됩니다. 이미 성공한 항목도 차감되지 않습니다.`,
+  },
+  'es-ES': {
+    network: 'Error de red o tiempo de espera agotado · Comprueba tu conexión', policy: 'Contenido bloqueado · Sustituye la imagen o cambia las instrucciones',
+    balance: 'Saldo insuficiente · Recargar', input: 'Falta una entrada · Añade un archivo multimedia o instrucciones',
+    order: 'Posible cargo · Comprueba primero el pedido original', skipped: 'Omitido · Corrige primero el error del nodo anterior',
+    other: 'Otro error · Consulta los detalles en el nodo', locate: 'Localizar nodo', close: 'Cerrar',
+    timeout: 'Se agotó el tiempo de generación', upstream: 'Se omitió porque un nodo anterior no terminó. Vuelve a ejecutar primero el nodo que falló.',
+    batch: (n: number) => n === 1 ? 'Si lo vuelves a ejecutar, se generará un elemento y se te cobrará de nuevo.' : `Si lo vuelves a ejecutar, se generarán y cobrarán de nuevo los ${n} elementos. No se descontarán los que ya se hayan completado.`,
   },
 };
 

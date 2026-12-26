@@ -21,6 +21,30 @@ const en = {
   days: (n: number) => n + 'd', off: (n: number) => n + '% off', concurrent: (n: number) => n + ' at a time',
   promo: (percent: number, days: number) => percent + '% off for ' + days + ' days across all settings',
 };
+
+const es = {
+  text: 'Texto', image: 'Imagen', video: 'Video', audio: 'Audio',
+  plans: 'Suscripción', wallet: 'Pago por consumo', yearly: 'Anual', monthly: 'Mensual', period: 'Ciclo de facturación',
+  month: '/mes', due: 'Primer año', renew: 'Renovación por', perYear: '/año', credit: 'Créditos multimedia mensuales',
+  status: { active: 'Activa', expired: 'Caducada', canceled: 'Cancelada', past_due: 'Pago pendiente', trialing: 'Prueba' },
+  current: 'Plan actual', choose: 'Suscribirme',
+  ends: 'La inscripción termina en', until: 'hasta', remaining: 'Saldo de la suscripción', available: 'Ventajas activas',
+  fast: 'Cola rápida', standard: 'Cola estándar', unlimited: 'Ilimitado',
+  unavailable: 'Los detalles del plan no están disponibles temporalmente.', refresh: 'Actualizar', new: 'Nuevo',
+  access: 'Consultar el plan en la nube', price: 'Precio de API / s', member: 'Suscriptor / s', cost: 'Cargo estimado', costEach: 'Estimación por tarea',
+  withReference: 'Video de referencia', prices: 'Precios de generación por modelo', perImage: '/imagen', specs: 'Ver especificaciones', promoRate: 'Precio de lanzamiento',
+  capacity: 'Producción mensual', budget: 'Créditos multimedia mensuales · Tarifas habituales', imgs: ' imágenes',
+  videoClips: (s: number) => 'Video · ' + s + 's por clip',
+  clips: (n: number) => n.toLocaleString() + (n === 1 ? ' video' : ' videos'),
+  perkCount: (n: number) => n + ' sin límite', more: (n: number) => 'Ver ' + n + ' modelos más',
+  less: 'Ver menos', useAll: 'Usando todos los créditos multimedia del mes',
+  firstYear: 'primer año con facturación anual', firstMonth: 'primer mes', from: 'Desde', bannerSecond: '/s', second: '/s',
+  noVideo: 'Sin entrada de video', saveUpTo: (n: number) => 'Ahorra hasta un ' + n + '%',
+  save: (n: number) => 'Ahorra un ' + n + '% sobre la tarifa habitual',
+  effective: 'Coste efectivo / s', note: 'Se calcula usando todos los créditos multimedia mensuales durante la oferta. Excluye las generaciones ilimitadas.',
+  days: (n: number) => n + 'd', off: (n: number) => n + '% de descuento', concurrent: (n: number) => n + ' a la vez',
+  promo: (percent: number, days: number) => percent + '% de descuento durante ' + days + ' días en todas las configuraciones',
+};
 const zh = {
   text: '文本', image: '图片', video: '视频', audio: '音频',
   plans: '会员方案', wallet: '按量充值', yearly: '年付', monthly: '月付', period: '付费周期',
@@ -44,4 +68,4 @@ const zh = {
   days: (n: number) => n + ' 天', off: (n: number) => (100 - n) / 10 + ' 折', concurrent: (n: number) => '并发 ' + n,
   promo: (percent: number, days: number) => '享 ' + days + ' 天' + (percent === 50 ? '五折' : ' ' + (100 - percent) / 10 + ' 折') + '，适用全部参数',
 };
-export const tvMembership = { 'zh-CN': zh, 'en-US': en, 'ja-JP': en, 'ko-KR': en };
+export const tvMembership = { 'zh-CN': zh, 'en-US': en, 'ja-JP': en, 'ko-KR': en, 'es-ES': es };

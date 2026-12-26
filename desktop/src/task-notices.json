@@ -19,5 +19,11 @@
     "completed": "작업 완료",
     "error": "작업 실패",
     "partial": "워크플로 일부 실패 (노드 {count}개 실패)"
+  },
+  "es-ES": {
+    "completed": "Tarea completada",
+    "error": "Error en la tarea",
+    "partialOne": "Error parcial en el flujo (falló 1 nodo)",
+    "partial": "Error parcial en el flujo (fallaron {count} nodos)"
   }
 }

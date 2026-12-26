@@ -58,5 +58,20 @@
       "초안을 유지하고 나가기",
       "초안을 영구 삭제하고 나가기"
     ]
+  },
+  "es-ES": {
+    "unknownTasks": "No se pudo comprobar si hay tareas en curso. Al salir podrías interrumpirlas.",
+    "stopRestart": "Detener y reiniciar",
+    "leaveWarning": "No se pudo verificar ningún borrador de recuperación. Los cambios sin guardar se perderán de forma irreversible.",
+    "leaveButtons": [
+      "Quedarme",
+      "Salir sin guardar"
+    ],
+    "draftWarning": "Hay un borrador de recuperación. Puede que no incluya tus últimos cambios. Si lo descartas, no podrás recuperarlo.",
+    "draftButtons": [
+      "Quedarme",
+      "Conservar borrador y salir",
+      "Descartar definitivamente y salir"
+    ]
   }
 }

@@ -34,4 +34,12 @@ export const scultaSetup = {
     version: '모델링 도구 버전이 호환되지 않습니다. 데스크톱 앱을 다시 설치한 후 다시 시도하세요.',
     runtime: '모델링 도구를 시작할 수 없습니다. 보안 소프트웨어를 확인하고 데스크톱 앱을 복구한 후 다시 시도하세요.',
   },
+  'es-ES': {
+    storage: 'No se puede escribir en el proyecto. Comprueba los permisos de la carpeta y el espacio libre en el disco y vuelve a intentarlo.',
+    ready: 'Modelado sin conexión listo',
+    files: 'Faltan archivos de modelado o están dañados. Repara la instalación de escritorio y vuelve a intentarlo.',
+    blocked: 'Revisa los permisos de los archivos y comprueba si el software de seguridad bloquea las herramientas de modelado. Luego vuelve a intentarlo.',
+    version: 'La versión de la herramienta de modelado no es compatible. Reinstala la aplicación de escritorio e inténtalo de nuevo.',
+    runtime: 'No se pudo iniciar la herramienta de modelado. Revisa el software de seguridad, repara la instalación de escritorio y vuelve a intentarlo.',
+  },
 } satisfies Record<Locale, Record<NonNullable<ScultaStatus['issue']> | 'ready', string>>;

@@ -47,3 +47,28 @@ export const zhExportTask = {
   emptyCanvas: '画布中还没有可导出的图片或视频',
   unavailable: '导出结果已失效，请重新导出。',
 };
+
+export const esExportTask = {
+  preparing: 'Preparando la exportación…',
+  queued: 'En cola',
+  packing: 'Empaquetando',
+  encoding: 'Procesando clips',
+  combining: 'Combinando video y audio',
+  captions: 'Procesando subtítulos',
+  finalizing: 'Escribiendo el video',
+  background: 'Continuar en segundo plano',
+  cancel: 'Cancelar tarea',
+  retry: 'Reintentar con los ajustes originales',
+  bundle: 'Descargar paquete',
+  video: 'Descargar video',
+  locate: 'Localizar nodo',
+  unfinished: 'Nodos sin terminar',
+  finishOrConnect: 'Completa los nodos indicados o conecta un video o una imagen que se pueda usar.',
+  skipUnfinished: 'La exportación local omitirá los siguientes nodos sin terminar.',
+  connect: 'Conecta un video o una imagen a este editor.',
+  timeline: 'Añade un video o una imagen a la línea de tiempo.',
+  incomplete: 'Termina o desconecta los planos indicados antes de unirlos.',
+  noVisuals: 'No hay clips de video ni imágenes disponibles para esta exportación.',
+  emptyCanvas: 'Este lienzo aún no tiene imágenes ni videos para exportar',
+  unavailable: 'La exportación ha caducado. Inicia una nueva.',
+};
