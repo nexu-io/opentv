@@ -141,9 +141,11 @@ export async function runCli(
         }
         if (binding) {
           const existing = await readProjectBinding(cwd);
-          const library = client.library;
-          if (existing) checkBindingLibrary(existing.binding, library);
-          binding = { ...binding, library };
+          if (existing) {
+            const [command, sub] = parsed.positionals;
+            await checkBindingLibrary(existing.binding, client, command === 'project' && (sub === 'use' || sub === 'unuse'));
+          }
+          binding = { ...binding, library: client.library };
           binding.assertCurrent?.();
         }
         if (localLibrary) {

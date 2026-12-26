@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { LibraryError } from '../server/projects/library-lock.ts';
 import { BRAND } from '../shared/brand.ts';
 import { isStudioEndpoint, liveRuntimeSession } from '../server/mcp/session.ts';
@@ -83,6 +84,29 @@ export function ignoreNonLibraryError(error: unknown) {
   return null;
 }
 
+// GET /api/health includes both media probes. Only hosted servers omit
+// projectsDir. Authenticated sidecars have a separate, redacted response.
+const studioHealth = z.strictObject({
+  ok: z.literal(true),
+  version: z.string().trim().min(1),
+  projectsDir: z.string().refine(dir => path.posix.isAbsolute(dir) || path.win32.isAbsolute(dir)).optional(),
+  pid: z.int().positive().optional(),
+  mediaBatches: z.literal(true).optional(),
+  ffmpegAvailable: z.boolean(),
+  ffprobeAvailable: z.boolean(),
+  ffmpegPath: z.string().min(1).optional(),
+  ffprobePath: z.string().min(1).optional(),
+}).refine(h => h.ffmpegAvailable === !!h.ffmpegPath && h.ffprobeAvailable === !!h.ffprobePath);
+
+async function probeJson(response: Response) {
+  try {
+    return await response.json();
+  } catch (error) {
+    if (error instanceof SyntaxError) return null;
+    throw error;
+  }
+}
+
 async function readOriginHealth(
   origin: string, timeoutMs = 1_500, projectsRoot?: string,
   onUnhealthy: (response: Response) => Promise<void> = unhealthyStudio,
@@ -98,25 +122,24 @@ async function readOriginHealth(
   }
   if (res.status !== 200 || res.headers.get('X-OpenTV-Auth') === 'required') return null;
   if (res.headers.get('Content-Type')?.toLowerCase().startsWith('text/html')) return null;
-  const text = await res.text();
-  if (text === 'ok') return projectsRoot ? null : {};
-  let health: { ok?: unknown; projectsDir?: string; version?: unknown; pid?: number; code?: unknown };
-  try {
-    health = JSON.parse(text);
-  } catch (error) {
-    if (error instanceof SyntaxError) return null;
-    throw error;
-  }
-  checkLibraryFailure(health);
-  if (!health || typeof health !== 'object' || Array.isArray(health)) return null;
-  const dir = health.projectsDir;
-  if (dir !== undefined && (typeof dir !== 'string' || !(path.posix.isAbsolute(dir) || path.win32.isAbsolute(dir)))) return null;
-  // Legacy servers may report only the directory, or just {"ok":true}.
-  const minimal = Object.keys(health).length === 1;
-  if (health.ok !== true && !(minimal && dir)) return null;
-  if (!minimal && !dir && typeof health.version !== 'string' && !Number.isSafeInteger(health.pid)) return null;
-  if (projectsRoot && !sameProjectRoot(dir, projectsRoot)) return null;
-  return { projectsDir: dir, pid: health.pid };
+  const body = await probeJson(res);
+  checkLibraryFailure(body);
+  const health = studioHealth.safeParse(body);
+  if (!health.success || (projectsRoot && !sameProjectRoot(health.data.projectsDir, projectsRoot))) return null;
+  return health.data;
+}
+
+// A live PID can be reused. Confirm the listener without sending credentials,
+// a project ID or any archive bytes when health identifies neither process nor library.
+async function hasStudioConfig(origin: string) {
+  const response = await loopbackFetch(origin + standaloneApiPrefix + '/runtime-config', {
+    signal: AbortSignal.timeout(1_500), redirect: 'error',
+  }).catch(ignoreNonLibraryError);
+  if (!response) return false;
+  await checkLibraryResponse(response);
+  const config = response.ok && await probeJson(response);
+  return Array.isArray(config?.notices) && typeof config.featureFlags?.hostedSkillsCatalogEnabled === 'boolean' &&
+    typeof config.featureFlags.pricingPageEnabled === 'boolean';
 }
 
 function runtimeAlive(runtime: OpenTvRuntimeState) {
@@ -135,7 +158,9 @@ async function runtimeHealth(runtime: OpenTvRuntimeState, onUnhealthy: typeof ch
   }
   if (!runtimeAlive(runtime)) return null;
   const health = await readOriginHealth(runtime.origin, undefined, undefined, onUnhealthy);
-  if (!health || !runtimeAlive(runtime) || (health.pid !== undefined && health.pid !== runtime.pid)) return null;
+  if (!health || (health.pid !== undefined && health.pid !== runtime.pid)) return null;
+  if (!health.pid && !health.projectsDir && !await hasStudioConfig(runtime.origin)) return null;
+  if (!runtimeAlive(runtime)) return null;
   if (health.projectsDir && !sameProjectRoot(health.projectsDir, runtime.projectsDir)) return null;
   return { projectsDir: runtime.projectsDir };
 }
@@ -231,13 +256,17 @@ export class CliClient {
     return new CliClient('local', null, null, options, studio?.localProjectsDir);
   }
 
+  get serverId() {
+    if (!this.origin) return undefined;
+    const url = new URL(this.origin);
+    return createHash('sha256').update(url.origin + url.pathname).digest('hex');
+  }
+
   get library() {
     if (!this.origin) return { projectsDir: this.getLocalDeps().projectStore.projectsRoot };
     if (this.localProjectsDir) return { projectsDir: this.localProjectsDir };
     // Keep remote paths separate from local ones. Never persist URL credentials.
-    const url = new URL(this.origin);
-    const serverId = createHash('sha256').update(url.origin + url.pathname).digest('hex');
-    return { projectsDir: this.reportedDir, serverId };
+    return { projectsDir: this.reportedDir, serverId: this.serverId };
   }
 
   // Preferences can change between discovery and the first local tool call.
@@ -530,15 +559,27 @@ export class CliClient {
     return deps.projectStore.library.run(() => importProjectZip(deps.projectStore, bytes, { name }));
   }
 
-  async resolveProjectRootDir(projectId: string): Promise<string | undefined> {
-    if (this.mode === 'http' && this.origin) {
-      const res = await this.request(`${this.origin}/api/projects/${encodeURIComponent(projectId)}`).catch(ignoreNonLibraryError);
-      if (res?.ok) {
-        const data = (await res.json().catch(() => null)) as { project?: { rootDir?: string } } | null;
-        if (typeof data?.project?.rootDir === 'string' && data.project.rootDir) {
-          return data.project.rootDir;
-        }
+  // Binding checks must distinguish an absent project from a failed lookup.
+  async bindingRoot(projectId: string): Promise<string | undefined> {
+    if (!this.origin) {
+      try {
+        return await this.getLocalDeps().projectStore.resolveProjectRoot(projectId);
+      } catch (error) {
+        if (error instanceof Error && error.message === `Project not found: ${projectId}`) return undefined;
+        throw error;
       }
+    }
+    const response = await this.request(`${this.origin}${standaloneApiPrefix}/projects/${encodeURIComponent(projectId)}`);
+    if (response.status === 404) return undefined;
+    const root = response.ok && (await response.json())?.project?.rootDir;
+    if (typeof root !== 'string' || !root) throw new CliError('PROJECT_LOOKUP_FAILED', 'Cannot verify the bound project root.');
+    return root;
+  }
+
+  async resolveProjectRootDir(projectId: string): Promise<string | undefined> {
+    if (this.origin) {
+      const root = await this.bindingRoot(projectId).catch(ignoreNonLibraryError);
+      if (root) return root;
     }
     const listed = await this.callTool<{ projects?: Array<{ id: string; rootDir?: string }> }>('opentv_list_projects', {
       limit: 200,

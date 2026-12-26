@@ -69,7 +69,8 @@ export async function liveRuntimeSession(
       if (error instanceof SyntaxError) return;
       throw error;
     }
-    if (health?.ok !== true || (health.pid !== undefined && health.pid !== runtime.pid)) return;
+    if (health?.ok !== true || health.pid !== runtime.pid || typeof health.version !== 'string' ||
+        !health.version.trim() || Object.keys(health).length !== 3) return;
   }
   return session;
 }

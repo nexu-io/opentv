@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
+import { mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { createServer, request } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -11,6 +11,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import JSZip from 'jszip';
 import { ProjectStore } from '../server/projects/store.ts';
 import { rawProcessEnv } from '../server/providers/store.ts';
+
+const hostedHealth = { ok: true, version: '0.1.13', ffmpegAvailable: false, ffprobeAvailable: false };
 
 async function fixture(t: TestContext) {
   const home = await realpath(await mkdtemp(path.join(os.tmpdir(), 'cli library ')));
@@ -136,7 +138,7 @@ test('a killed server and a reused port never receive a project upload', async t
     for await (const chunk of req) bytes += chunk.length;
     if (firstHealthy) {
       firstHealthy = false;
-      res.end('ok');
+      res.end(JSON.stringify({ ...hostedHealth, projectsDir: record.projectsDir }));
       return;
     }
     res.writeHead(response.status, { 'Content-Type': response.type }).end(response.body);
@@ -149,6 +151,11 @@ test('a killed server and a reused port never receive a project upload', async t
     { status: 200, body: '<html>Unrelated</html>', type: 'text/html' },
     { status: 200, body: '{"status":"UP","service":"other"}', type: 'application/json' },
     { status: 200, body: '{"ok":true,"service":"other"}', type: 'application/json' },
+    { status: 200, body: '{"ok":true,"service":"image-resizer","version":"1.2.3"}', type: 'application/json' },
+    { status: 200, body: JSON.stringify({ ...hostedHealth, projectsDir: record.projectsDir, service: 'other' }), type: 'application/json' },
+    { status: 200, body: '{"ok":true,"version":"1.2.3"}', type: 'application/json' },
+    { status: 200, body: '{"ok":true}', type: 'application/json' },
+    { status: 200, body: 'ok', type: 'text/plain' },
     { status: 200, body: 'ok from another service', type: 'text/plain' },
     { status: 404, body: 'Not found', type: 'text/plain' },
   ]) {
@@ -196,7 +203,7 @@ test('old bindings remain usable without silently adopting a different same-ID p
 
 test('remote and legacy servers bind without a local PID or a local library', async t => {
   const { binding, local, cli, cleanup } = await fixture(t);
-  let health = 'ok';
+  let health = '';
   let requests = 0;
   const server = createServer((req, res) => {
     req.resume();
@@ -212,7 +219,8 @@ test('remote and legacy servers bind without a local PID or a local library', as
   // A path-prefixed URL follows the remote transport, even on a local fixture.
   const origin = 'http://127.0.0.1:' + address.port + '/studio';
   const remote = (...args: string[]) => cli(...args, '--server-url', origin);
-  for (health of ['ok', '{"ok":true}', JSON.stringify({ ok: true, projectsDir: local })]) {
+  for (health of [JSON.stringify(hostedHealth), JSON.stringify({ ...hostedHealth, mediaBatches: true }),
+    JSON.stringify({ ...hostedHealth, projectsDir: local })]) {
     assert.equal((await remote('project', 'use', 'same')).exit, 0);
     const original = await readFile(binding, 'utf8');
     assert.equal(typeof JSON.parse(original).serverId, 'string');
@@ -224,5 +232,101 @@ test('remote and legacy servers bind without a local PID or a local library', as
     assert.equal(await readFile(binding, 'utf8'), original);
     assert.equal((await remote('project', 'unuse')).exit, 0);
     assert.equal(existsSync(local), false);
+  }
+});
+
+test('a live runtime PID and directory-free health require an OpenTV identity response before upload', async t => {
+  const { runtime, out, cli, start, cleanup } = await fixture(t);
+  const { record, stop, unchanged } = await start();
+  await stop('SIGKILL');
+  await writeFile(runtime, JSON.stringify({ ...record, pid: process.pid }));
+  const requests: string[] = [];
+  let bytes = 0;
+  let identified = false;
+  const listener = createServer(async (req, res) => {
+    requests.push(req.method + ' ' + req.url);
+    for await (const chunk of req) bytes += chunk.length;
+    if (req.url === '/api/runtime-config' && identified) {
+      identified = false;
+      return res.end(JSON.stringify({ featureFlags: { hostedSkillsCatalogEnabled: true, pricingPageEnabled: true }, notices: [] }));
+    }
+    res.end(JSON.stringify(hostedHealth));
+  });
+  listener.listen(record.port, '127.0.0.1');
+  await once(listener, 'listening');
+  cleanup.push(() => new Promise<void>(resolve => listener.close(() => resolve())));
+  const upload = () => cli('project', 'import', out, '--use');
+  assert.equal((await upload()).error?.code, 'library_stale');
+  const pair = ['GET /api/health', 'GET /api/runtime-config'];
+  assert.deepEqual(requests.splice(0), pair);
+  identified = true;
+  assert.equal((await upload()).error?.code, 'STUDIO_INSTANCE_CHANGED');
+  assert.deepEqual(requests, [...pair, ...pair]);
+  assert.equal(bytes, 0);
+  await unchanged();
+});
+
+test('a root-only binding checks linked projects after Studio stops', async t => {
+  const { home, local, binding, cli, out, start } = await fixture(t);
+  const { original, stop } = await start();
+  await stop('SIGTERM');
+  const backup = path.join(home, 'external backup');
+  await rename(path.join(local, 'same'), backup);
+  await new ProjectStore(local).linkFolder(backup);
+  const legacy = JSON.parse(original.toString());
+  delete legacy.projectsDir;
+  const bytes = JSON.stringify(legacy);
+  await writeFile(binding, bytes);
+  const archive = await readFile(out);
+  for (const args of [['export', '--out', out], ['use', 'same'], ['unuse']]) {
+    const result = await cli('project', ...args);
+    assert.equal(result.error?.code, 'library_stale');
+    assert.match(result.error.message, /--projects-dir/);
+    assert.equal(await readFile(binding, 'utf8'), bytes);
+    assert.deepEqual(await readFile(out), archive);
+  }
+  await writeFile(binding, JSON.stringify({ ...legacy, rootDir: backup }));
+  assert.equal((await cli('canvas', 'list')).exit, 0);
+  const missing = JSON.stringify({ ...legacy, projectId: 'missing' });
+  await writeFile(binding, missing);
+  assert.equal((await cli('project', 'create', 'New', '--use')).error?.code, 'library_stale');
+  assert.equal(await readFile(binding, 'utf8'), missing);
+  assert.equal((await cli('project', 'use', 'same')).exit, 0);
+  await writeFile(binding, missing);
+  assert.equal((await cli('project', 'unuse')).exit, 0);
+});
+
+test('a binding survives the same local or remote endpoint starting to advertise its library', async t => {
+  const { binding, cli, start, cleanup, active } = await fixture(t);
+  const { record } = await start();
+  await rm(binding);
+  let hidden = true;
+  const proxy = createServer((req, res) => {
+    const route = req.url?.replace(/^\/studio/, '');
+    if (hidden && route === '/api/health') return res.end(JSON.stringify(hostedHealth));
+    const upstream = request(record.origin + route, { method: req.method, headers: { ...req.headers, host: new URL(record.origin).host } },
+      response => response.pipe(res.writeHead(response.statusCode!, response.headers)));
+    req.pipe(upstream);
+  });
+  proxy.listen(0, '127.0.0.1');
+  await once(proxy, 'listening');
+  cleanup.push(() => new Promise<void>(resolve => proxy.close(() => resolve())));
+  const address = proxy.address();
+  assert.ok(address && typeof address === 'object');
+  for (const prefix of ['', '/studio']) {
+    const url: string = 'http://127.0.0.1:' + address.port + prefix;
+    const run = (...args: string[]) => cli(...args, '--server-url', url);
+    hidden = true;
+    assert.equal((await run('project', 'use', 'same')).exit, 0);
+    const bytes = await readFile(binding);
+    assert.equal(JSON.parse(bytes.toString()).projectsDir, undefined);
+    hidden = false;
+    assert.equal((await run('canvas', 'list')).exit, 0);
+    assert.deepEqual(await readFile(binding), bytes);
+    assert.equal((await run('project', 'use', 'same')).exit, 0);
+    assert.equal(JSON.parse(await readFile(binding, 'utf8')).projectsDir, active);
+    await writeFile(binding, bytes);
+    assert.equal((await run('project', 'unuse')).exit, 0);
+    assert.equal(existsSync(binding), false);
   }
 });

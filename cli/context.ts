@@ -106,20 +106,21 @@ export function pinBinding(filePath: string) {
 
 export type BindingTarget = { filePath: string; assertCurrent?: () => void; library?: BindingLibrary };
 
-export function checkBindingLibrary(binding: ProjectBinding, active: BindingLibrary) {
-  const { projectsDir, serverId } = binding;
-  if (projectsDir !== undefined || serverId !== undefined) {
-    if (serverId === active.serverId && (serverId ? projectsDir === active.projectsDir
-      : active.projectsDir && sameProjectRoot(projectsDir, active.projectsDir))) return;
+export async function checkBindingLibrary(binding: ProjectBinding, client: CliClient, rebind = false) {
+  const { projectsDir, serverId, rootDir } = binding;
+  const active = client.library;
+  if (serverId !== undefined) {
+    // An endpoint-only binding predates the first advertised directory.
+    if (serverId === client.serverId && (projectsDir === undefined || projectsDir === active.projectsDir)) return;
+  } else if (projectsDir !== undefined) {
+    if (!active.serverId && active.projectsDir && sameProjectRoot(projectsDir, active.projectsDir)) return;
   } else {
-    // Older bindings may still identify a managed project by its root. Linked
-    // projects can live anywhere, so only compare against a real same-ID copy.
-    if (!binding.rootDir || active.serverId || !active.projectsDir || path.basename(binding.projectId) !== binding.projectId) return;
-    const candidate = path.join(active.projectsDir, binding.projectId);
-    if (sameProjectRoot(binding.rootDir, candidate) || !existsSync(path.join(candidate, 'project.json'))) return;
+    if (!rootDir) return;
+    const root = await client.bindingRoot(binding.projectId);
+    if (root ? root === rootDir || sameProjectRoot(rootDir, root) : rebind) return;
   }
   throw new CliError('library_stale',
-    'This directory binding belongs to a different project library. Reconnect to that Studio or select its library with --projects-dir.');
+    'This directory binding belongs to a different project library. Reconnect to the original Studio or use --local --projects-dir <original-path> project unuse, then rebind with project use.');
 }
 
 export async function writeProjectBinding(
@@ -164,7 +165,7 @@ export async function resolveProjectCanvas(
   const discovered = await readProjectBinding(cwd);
   const projectId = flagProject || discovered?.binding.projectId;
   const sameAsBound = !flagProject || flagProject === discovered?.binding.projectId;
-  if (sameAsBound && discovered && !options.preview) checkBindingLibrary(discovered.binding, client.library);
+  if (sameAsBound && discovered && !options.preview) await checkBindingLibrary(discovered.binding, client);
   const canvasId = flagCanvas || (sameAsBound ? discovered?.binding.canvasId : undefined);
 
   if (options.required && !projectId) {

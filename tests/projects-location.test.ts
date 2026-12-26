@@ -557,10 +557,12 @@ for (const command of ['image', 'project use']) {
   }
 }
 
-test('CLI keeps HTTP transport for older servers without projectsDir', async t => {
+const hostedHealth = { ok: true, version: '0.1.13', ffmpegAvailable: false, ffprobeAvailable: false };
+
+test('CLI keeps HTTP transport for hosted servers without projectsDir', async t => {
   const { env, home } = await fixture(t);
   const origin = 'https://legacy.example.invalid';
-  for (const response of [Response.json({ ok: true }), new Response('ok')]) {
+  for (const response of [Response.json(hostedHealth), Response.json({ ...hostedHealth, mediaBatches: true })]) {
     const mock = t.mock.method(globalThis, 'fetch', async () => response.clone());
     const server = await detectLiveRuntime({ serverUrl: origin, env });
     assert.equal(server?.origin, origin);
@@ -820,9 +822,9 @@ for (const args of [['project', 'use', 'same'], ['project', 'create', 'New', '--
   });
 }
 
-test('CLI calls legacy servers with plain-text or minimal JSON health', async t => {
+test('CLI calls servers with the original and desktop health responses', async t => {
   const { env, home, beforeRemove } = await fixture(t);
-  let health = 'ok';
+  let health = '';
   const server = createHttpServer((req, res) => {
     req.resume();
     if (req.url === '/api/health') return res.end(health);
@@ -832,7 +834,8 @@ test('CLI calls legacy servers with plain-text or minimal JSON health', async t 
   beforeRemove(() => new Promise<void>(resolve => server.close(() => resolve())));
   const address = server.address();
   assert.ok(address && typeof address === 'object');
-  for (health of ['ok', '{"ok":true}']) {
+  const original = { ...hostedHealth, version: '0.1.0', projectsDir: path.join(home, 'studio') };
+  for (health of [JSON.stringify(original), JSON.stringify({ ...original, version: '0.1.3', pid: process.pid })]) {
     const result = await cliChild(home, env, 'project', 'list', '--server-url', 'http://127.0.0.1:' + address.port);
     assert.equal(result.exit, 0);
     assert.equal(result.data?.projects[0].name, 'Legacy');
