@@ -1,14 +1,17 @@
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { copyFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
-import { launchBrowser, resolveChromeBinary } from './helpers/browser.ts';
+import { browserTestConfig, launchBrowser, resolveChromeBinary } from './helpers/browser.ts';
 import { VALID_MP4_BUFFER } from './fixtures/media.ts';
 import { thumbnailServer } from './fixtures/thumbnail-server.ts';
 
+const configured = browserTestConfig.executablePath;
+const executablePath = configured && statSync(configured, { throwIfNoEntry: false })?.isFile()
+  ? configured : resolveChromeBinary();
+
 test('a large gallery and canvas allocate players only on demand and cull offscreen nodes', async t => {
-  const executablePath = process.env.CHROME_PATH;
   if (!executablePath || !existsSync('web/dist/index.html')) return t.skip('Requires npm run build and CHROME_PATH');
   const { store, project, canvas, listen } = await thumbnailServer(t);
   const assets = await Promise.all(Array.from({ length: 30 }, async (_, i) => {
@@ -77,7 +80,6 @@ test('a large gallery and canvas allocate players only on demand and cull offscr
 });
 
 test('storyboard shows HTTPS and blob frames lazily, and canvas detects broken video before play', async t => {
-  const executablePath = process.env.CHROME_PATH;
   if (!executablePath || !existsSync('web/dist/index.html')) return t.skip('Requires npm run build and CHROME_PATH');
   const { store, project, canvas, listen } = await thumbnailServer(t);
   const { url } = await listen(0, '127.0.0.1');
@@ -142,7 +144,6 @@ test('storyboard shows HTTPS and blob frames lazily, and canvas detects broken v
 });
 
 test('OPEND-7216: drawer previews the original and keeps browser download and insertion separate', async t => {
-  const executablePath = resolveChromeBinary();
   if (!executablePath || !existsSync('web/dist/index.html')) return t.skip('Requires npm run build and CHROME_PATH');
   const { project, canvas, listen } = await thumbnailServer(t);
   const browser = await launchBrowser(t, { executablePath, args: ['--no-sandbox', '--disable-gpu'] });
