@@ -402,7 +402,7 @@ export interface CanvasNodeData extends Record<string, unknown> {
   };
   adaptFrameReview?: { key: string; frameId: string; status: 'clear' | 'hold' | 'unavailable'; correction?: string };
   inputAssets?: AssetRef[];
-  imageMask?: import('./image-mask.ts').ImageMask;
+  imageMask?: import('./image-mask.ts').ImageMask; imageExpand?: import('./image-expand.ts').ImageExpand;
   outputAssets?: AssetRef[];
   outputText?: string;
   lastJobId?: string;

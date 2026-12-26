@@ -5,10 +5,12 @@ import RiArrowRightSLine from 'open-design-ui/icons/arrow-right-s-line';
 import RiImageLine from 'open-design-ui/icons/image-line';
 import { Button } from 'open-design-ui/button';
 import { normalizeImageMode } from '@shared/node-validation';
+import { isExternalAssetUrl } from '@shared/asset-urls';
 import type { CanvasNodeData } from '@shared/types';
 import { GenerationModeIcon } from '../GenerationModeIcon';
 import { resolveNodeModeSwitchPatch } from '@/components/canvas/nodeModeSelection';
 import { useAppStore } from '@/store/useAppStore';
+import { trackUiClick } from '@/tracking/tracert';
 import {
   formatShortModelName,
   getEmptyMediaNodeLayout,
@@ -29,6 +31,7 @@ export const ImageNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const defaultModels = useAppStore((s) => s.userSettings.defaultModels);
   const updateNode = useAppStore((s) => s.updateNode);
   const selectNode = useAppStore((s) => s.selectNode);
+  const openModal = useAppStore((s) => s.openModal);
   const isZh = locale === 'zh-CN';
 
   const imgRef = useRef<HTMLImageElement | null>(null);
@@ -80,6 +83,11 @@ export const ImageNode: React.FC<NodeProps> = ({ id, data, selected }) => {
     openMediaLightbox({ kind: 'image', url: imgUrl, title: nodeData.label, subtitle: previewSubtitle });
   };
 
+  const expand = () => {
+    trackUiClick('overlay', 'open_modal', { modal_kind: 'expand-image' });
+    openModal('expand-image', id);
+  };
+
   const applyQuickMode = (mode: 'image-to-image' | 'upscale') => {
     const state = useAppStore.getState();
     const project = state.getActiveProject();
@@ -120,6 +128,7 @@ export const ImageNode: React.FC<NodeProps> = ({ id, data, selected }) => {
       data={nodeData}
       selected={selected}
       onPreview={imgUrl ? preview : undefined}
+      onExpand={output && !isExternalAssetUrl(output.url) ? expand : undefined}
       mediaFrameless
       widthOverride={width}
       eyebrowRight={eyebrowRight}
