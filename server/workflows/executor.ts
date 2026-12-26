@@ -1191,7 +1191,7 @@ export class WorkflowExecutor {
         return a.edge.id.localeCompare(b.edge.id);
       });
 
-    const promptParts = upstreamTextParts(incomingEntries, plannedUpstreamNodeIds);
+    const promptParts = upstreamTextParts(incomingEntries, plannedUpstreamNodeIds, node.type);
     const connectedShots: ScriptShot[] = [];
     const imageEntries: Array<{ ref: AssetRef; targetHandle?: string; orderIdx: number }> = [];
     let missingImageInput = false;
