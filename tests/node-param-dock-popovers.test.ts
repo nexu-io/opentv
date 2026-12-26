@@ -591,16 +591,16 @@ describe('NodeParamDock popover positioning & dismissal regressions (OPEND-7065,
       const stage = document.querySelector('.react-flow')!.getBoundingClientRect();
       return Math.abs(card.left + card.right - stage.left - stage.right) < 0.001 && card.top < stage.top + 80;
     });
-    const stage = await page.$eval('.react-flow', el => {
-      const { left, top } = el.getBoundingClientRect();
-      return { left, top };
-    });
+    const stage = await page.$eval('.react-flow', el => el.getBoundingClientRect().toJSON());
     const top = await page.$eval('.react-flow__node.selected', el => el.getBoundingClientRect().top);
     const startY = stage.top + 140;
     const deltaY = 200 - (top - stage.top);
     await page.mouse.move(stage.left + 12, startY);
     await page.mouse.down({ button: 'middle' });
-    await page.mouse.move(stage.left + 12, startY + deltaY, { steps: 8 });
+    // Pausing longer than the correction delay must not reset an unfinished pan.
+    await page.mouse.move(stage.left + 12, startY + deltaY - 38, { steps: 6 });
+    await new Promise(resolve => setTimeout(resolve, 300));
+    await page.mouse.move(stage.left + 12, startY + deltaY, { steps: 2 });
     await page.mouse.up({ button: 'middle' });
     await page.waitForSelector('.otv-param-dock-wrap[data-placement="top"]', { timeout: 5000 });
     await page.locator('[data-testid="stage3d-ai-prompt-input"]').fill('test');
