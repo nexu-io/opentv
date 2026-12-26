@@ -1,7 +1,8 @@
 // Loaded by the main process from the staged server graph, which already
 // contains the managed installer. No HTTP route or renderer path parameter.
 import { createHash, randomUUID } from 'node:crypto';
-import { lstat, readdir, statfs } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { access, lstat, readdir, statfs } from 'node:fs/promises';
 import path from 'node:path';
 import type { LibraryPlan, LibraryResult } from '../../shared/library-contract.ts';
 import { libraryCommand } from '../../shared/library-contract.ts';
@@ -10,6 +11,8 @@ import { readPreference, sameProjectRoot, type ProjectsLocation } from '../../se
 import { readRegistry } from '../../server/projects/listing.ts';
 import { readProjectFile } from '../../server/projects/schema.ts';
 import { checkDisk, diskType, overlaps, probe, problem } from './libraryDisk.ts';
+import { copyResult, ticketFile } from './migrationStatus.ts';
+import { issue, type Issue } from './migrationTypes.ts';
 import { commitProjectsLocation, recoverLocation } from './projectsLocation.ts';
 
 type Root = ReturnType<typeof identifyLibrary>;
@@ -39,7 +42,7 @@ export function failure(error: unknown): LibraryResult {
   return { error: e.problem ?? 'failed' };
 }
 
-function systemMetadata(entry: import('node:fs').Dirent) {
+export function systemMetadata(entry: import('node:fs').Dirent) {
   return entry.isFile() && /^(\.DS_Store|desktop\.ini|Thumbs\.db)$/i.test(entry.name);
 }
 
@@ -222,6 +225,7 @@ export async function repair(file: string, env: NodeJS.ProcessEnv, mode: 'back' 
   return recoverLocation(saved, target, file, env, async () => {
     const list = await inventory(dir);
     if (saved.pendingList?.startsWith('copy:') && action !== 'back') {
+      await probe(dir);
       return (await loadMigration()).restartDigest(saved, dir, list.digest, 'reopen');
     }
     if (!saved.pendingList?.startsWith('copy:')) await probe(dir);
@@ -237,7 +241,7 @@ export async function prepareLibrary(file: string, env: NodeJS.ProcessEnv) {
       await repair(file, env, 'prepare');
     } catch (error) {
       if (!saved.pendingList.startsWith('copy:')) throw error;
-      await rollbackLaunch(saved, saved.pendingList, env);
+      await rollbackLaunch(saved, saved.pendingList, env, issue(error));
       const restored = readPreference(file);
       if (!restored?.ok) throw error;
       verifyLibrary(restored);
@@ -245,42 +249,94 @@ export async function prepareLibrary(file: string, env: NodeJS.ProcessEnv) {
     }
   }
   verifyLibrary(saved, true);
+  if (!saved.pendingList) {
+    // The preference can be durable before either cleanup unlink completes.
+    // Keep the copy engine off normal startup even for a migrated library.
+    try {
+      const last = await copyResult(saved);
+      if (last?.result === 'completed' && (await lstat(ticketFile(saved, last.copy))).isFile()) {
+        await (await loadMigration()).pendingCopies(saved);
+      }
+    } catch (error) {
+      if (issue(error).code !== 'ENOENT') console.warn('Could not check for completed library copy records');
+    }
+  }
   return saved;
+}
+
+// Do not write a probe to the source or inside the final observation interval.
+async function checkWritable(dir: string) {
+  try {
+    await access(dir, constants.W_OK);
+    const { bavail, bsize } = await statfs(dir);
+    if (!(bavail * bsize > 0)) problem('writable');
+  } catch {
+    problem('writable');
+  }
 }
 
 // Only the listening child can trigger this transition. The atomic preference
 // replacement both opens admission and permanently invalidates rollback.
 export async function confirmLibrary(location: ProjectsLocation, env: NodeJS.ProcessEnv) {
   if (location.pendingList === undefined) problem('replaced');
-  const target = identifyLibrary(location.dir);
-  await recoverLocation(location, target, location.configPath, env, async () => {
-    verifyLibrary(location, true);
-    const list = await inventory(location.dir);
-    return location.pendingList?.startsWith('copy:') ?
-      (await loadMigration()).restartDigest(location, location.dir, list.digest, 'check') : list.digest;
-  }, 'finish');
-  if (location.pendingList.startsWith('copy:')) {
+  const copy = location.pendingList.startsWith('copy:');
+  let guard: Awaited<ReturnType<typeof import('./migrationGuard.ts').guardCopy>> | undefined;
+  try {
+    const target = identifyLibrary(location.dir);
+    await recoverLocation(location, target, location.configPath, env, async () => {
+      verifyLibrary(location, true);
+      if (copy) {
+        const previous = location.knownRoots.at(-1);
+        if (!previous?.id || !previous.volumeId || !matches(identifyLibrary(previous.path), previous)) problem('replaced');
+        await probe(location.dir);
+        guard = await (await import('./migrationGuard.ts')).guardCopy([previous.path, location.dir]);
+      }
+      const list = await inventory(location.dir);
+      return copy ? (await loadMigration()).restartDigest(location, location.dir, list.digest, 'check') : list.digest;
+    }, 'finish', copy ? {
+      async beforeRename() {
+        await checkWritable(location.dir);
+        await guard!.beforeRename();
+      },
+    } : undefined);
+  } catch (error) {
+    if (copy) await rollbackLaunch(location, location.pendingList, env, issue(error));
+    throw error;
+  } finally { guard?.close(); }
+  if (copy) {
     try { await (await loadMigration()).finished(location); }
     catch { console.warn('Could not retire the completed library copy journal'); }
   }
 }
 
-// Only an unready first boot may roll back, never a later disconnect. Both
-// identities and the just-verified list must still match under the gates.
-export async function rollbackLaunch(location: ProjectsLocation, digest: string, env: NodeJS.ProcessEnv) {
+// A failed confirmation must reject the child handshake even after rollback.
+// The desktop's failed-start handler may then observe the same rollback again.
+export async function rollbackLaunch(location: ProjectsLocation, digest: string, env: NodeJS.ProcessEnv,
+  reason: Issue = { code: 'startup' }) {
   const previous = location.knownRoots.at(-1);
   if (!previous?.id || !previous.volumeId || location.manualRecovery || location.pendingList !== digest) problem('replaced');
   const target = identifyLibrary(previous.path);
   if (!sameProjectRoot(previous.path, target.path)) problem('replaced');
-  return recoverLocation(location, target, location.configPath, env, async () => {
-    if (!digest.startsWith('copy:')) {
-      verifyLibrary(location, true);
-      if ((await inventory(location.dir)).digest !== digest) problem('replaced');
-      await probe(target.path);
+  const state: { reason: Issue; sourceWarning?: Issue } = { reason };
+  const copy = digest.startsWith('copy:');
+  if (copy) {
+    const current = readPreference(location.configPath);
+    if (current?.ok && current.revision === location.revision + 1 && sameProjectRoot(current.dir, target.path)) {
+      const last = await copyResult(current);
+      if (last?.copy === digest.split(':')[1] && last.result === 'rolledBack') return;
     }
-    const list = await inventory(target.path);
-    return list.digest;
-  }, 'rollback');
+  }
+  return recoverLocation(location, target, location.configPath, env, async () => {
+    if (copy) {
+      // The old library is authoritative even if it has changed or is full.
+      try { await checkWritable(target.path); } catch (error) { state.sourceWarning = issue(error); }
+      return '';
+    }
+    verifyLibrary(location, true);
+    if ((await inventory(location.dir)).digest !== digest) problem('replaced');
+    await probe(target.path);
+    return (await inventory(target.path)).digest;
+  }, 'rollback', state);
 }
 
 export function loadMigration() {

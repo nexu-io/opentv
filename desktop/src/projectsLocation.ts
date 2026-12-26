@@ -5,6 +5,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { identifyLibrary, LibraryError, reservationPath, verifyLibrary, withLibraryMaintenance } from '../../server/projects/library-lock.ts';
 import { readPreference, sameProjectRoot, type ProjectsLocation, type ProjectsLocationConfig } from '../../server/projects/location.ts';
 import { renameWithRetry } from '../../server/rename-with-retry.ts';
+import type { Issue } from './migrationTypes.ts';
 import type { DesktopMaintenance } from './maintenance.ts';
 import type { DesktopSidecarManager } from './sidecar.ts';
 
@@ -17,7 +18,7 @@ function checkRoot(expected: Root) {
   }
 }
 
-async function replace(file: string, data: Buffer, check: () => void) {
+async function replace(file: string, data: Buffer, check: () => void, beforeRename?: () => Promise<void>) {
   const temp = file + '.' + randomUUID() + '.tmp';
   const handle = await open(temp, 'wx', 0o600);
   try {
@@ -27,7 +28,7 @@ async function replace(file: string, data: Buffer, check: () => void) {
     } finally {
       await handle.close();
     }
-    await renameWithRetry(temp, file, { assertLocked: check });
+    await renameWithRetry(temp, file, { assertLocked: check, beforeRename });
     if (process.platform !== 'win32') {
       const dir = await open(path.dirname(file), 'r');
       try { await dir.sync(); } finally { await dir.close(); }
@@ -164,6 +165,7 @@ export function commitProjectsLocation(current: ProjectsLocation, target: Root, 
 export async function recoverLocation(
   saved: ProjectsLocation, target: Root, configPath: string, env: NodeJS.ProcessEnv,
   validate: () => Promise<string>, mode: 'prepare' | 'finish' | 'back' | 'locate' | 'rollback',
+  copyState?: { beforeRename?: () => Promise<void>; reason?: Issue; sourceWarning?: Issue },
 ) {
   const active = { id: saved.activeId, volumeId: saved.volumeId, path: saved.dir };
   const returning = mode === 'back' || mode === 'rollback';
@@ -180,6 +182,10 @@ export async function recoverLocation(
         (fromBackup && readPreference(configPath, true)?.ok)) throw new LibraryError('library_stale');
   };
   const roots = active.id && active.volumeId ? [active as Root, target] : [target];
+  const previous = saved.knownRoots.at(-1);
+  if (mode === 'finish' && saved.pendingList?.startsWith('copy:') && previous?.id && previous.volumeId) {
+    roots.push(previous as Root);
+  }
   return withLibraryMaintenance(roots, { recoveryConfig: configPath }, async () => {
     check();
     const list = await validate();
@@ -198,13 +204,14 @@ export async function recoverLocation(
       for (const root of roots) await replace(reservationPath(root), Buffer.from(configPath), check);
     }
     const config: ProjectsLocationConfig = {
-      ...(copy && { lastStatus: { copy, result: returning ? 'rolledBack' : 'completed' } }),
+      ...(copy && { lastStatus: { copy, result: returning ? 'rolledBack' : 'completed',
+        reason: copyState?.reason, sourceWarning: copyState?.sourceWarning } }),
       ...(manual && { lastStatus: { pendingList: list, manualRecovery: true } }),
       schemaVersion: 1, revision: saved.revision + (mode === 'finish' ? 0 : 1),
       active: { ...target, updatedAt: new Date().toISOString() }, knownRoots,
     };
     if (!fromBackup && !saved.pendingList) await replace(configPath + '.previous', await readFile(configPath), check);
-    await replace(configPath, Buffer.from(JSON.stringify(config) + '\n'), check);
+    await replace(configPath, Buffer.from(JSON.stringify(config) + '\n'), check, copyState?.beforeRename);
     return config;
   });
 }

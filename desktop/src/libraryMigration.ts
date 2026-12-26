@@ -1,19 +1,26 @@
 import { randomUUID } from 'node:crypto';
-import { lstat, mkdir, open, opendir, readFile, unlink } from 'node:fs/promises';
+import { lstat, mkdir, open, opendir, readFile, rename, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
-import { identifyLibrary, withLibraryMaintenance } from '../../server/projects/library-lock.ts';
+import { identifyLibrary, verifyLibrary, withLibraryMaintenance } from '../../server/projects/library-lock.ts';
 import { sameProjectRoot, type ProjectsLocation } from '../../server/projects/location.ts';
 import { overlaps, probe } from './libraryDisk.ts';
-import { checkDestination, inventory, type Options } from './libraryService.ts';
+import { checkDestination, inventory, systemMetadata, type Options } from './libraryService.ts';
 import { commitProjectsLocation } from './projectsLocation.ts';
+import { copyResult, ticketFile } from './migrationStatus.ts';
+export { copyResult } from './migrationStatus.ts';
 import { checkAttributes } from './migrationAttributes.ts';
-import { identity, syncDirectory } from './migrationFiles.ts';
+import { identity, regular, syncDirectory, version } from './migrationFiles.ts';
 import { issue, stop, type Issue, type Operation, type Plan, type Progress, type Report, type Root, type Run } from './migrationTypes.ts';
 
 type Context = Omit<Options, 'pick'> & { progress?(value: Progress): void };
 type Ticket = Operation & { journalId: string };
-type Result = { status: 'pendingRestart' | 'abandoned' | 'cancelled' | 'failed'; problems: Issue[]; reused?: number };
+type Action = 'resume' | 'abandon' | 'forget';
+type Pending = { id: string; from?: string; to?: string; actions: Action[]; problem?: Issue };
+type Result = {
+  status: 'pendingRestart' | 'abandoned' | 'forgotten' | 'cancelled' | 'failed';
+  problems: Issue[]; reused?: number; retained?: boolean;
+};
 
 async function worker(action: Run['action'], op: Operation, context?: Pick<Context, 'signal' | 'progress'>, journal?: string) {
   const cancelled = new Int32Array(new SharedArrayBuffer(4));
@@ -43,10 +50,6 @@ async function worker(action: Run['action'], op: Operation, context?: Pick<Conte
   } finally { context?.signal?.removeEventListener('abort', cancel); }
 }
 
-function ticketFile(location: ProjectsLocation, id: string) {
-  if (!/^[a-f0-9-]{36}$/.test(id)) stop('invalid');
-  return location.configPath + '.copy-' + id;
-}
 function manifest(op: Operation) {
   return path.join(path.dirname(op.target.path), '.opentv-copy-' + op.id + '.sqlite');
 }
@@ -59,12 +62,15 @@ async function createTicket(location: ProjectsLocation, op: Operation) {
     const ticket: Ticket = { ...op, journalId: identity(await journal.stat({ bigint: true })) };
     await journal.sync();
     syncDirectory(path.dirname(manifest(op)));
-    const handle = await open(file, 'wx', 0o600);
+    // Publish a complete ticket before the worker can create any library entries.
+    const temp = file + '.tmp';
+    const handle = await open(temp, 'wx', 0o600);
     try {
       await handle.writeFile(JSON.stringify(ticket));
       await handle.sync();
-      syncDirectory(path.dirname(file));
     } finally { await handle.close(); }
+    await rename(temp, file);
+    syncDirectory(path.dirname(file));
     return ticket;
   } finally { await journal.close(); }
 }
@@ -73,7 +79,9 @@ async function readTicket(location: ProjectsLocation, id: string) {
   const file = ticketFile(location, id);
   if (!(await lstat(file)).isFile()) stop('invalid');
   const op: Ticket = JSON.parse(await readFile(file, 'utf8'));
-  if (op.id !== id) stop('invalid');
+  if (op?.id !== id || !op.source?.id || !op.target?.id || !op.journalId ||
+      typeof op.source.path !== 'string' || typeof op.target.path !== 'string' ||
+      !path.isAbsolute(op.source.path) || !path.isAbsolute(op.target.path)) stop('invalid');
   return op;
 }
 
@@ -84,7 +92,8 @@ async function checkJournal(op: Ticket) {
 }
 
 async function cleanup(location: ProjectsLocation, op: Ticket) {
-  await unlink(await checkJournal(op));
+  try { await unlink(await checkJournal(op)); }
+  catch (error) { if (issue(error).code !== 'ENOENT') throw error; }
   await unlink(ticketFile(location, op.id));
 }
 
@@ -98,11 +107,16 @@ async function destination(location: ProjectsLocation, dir: string, context: Con
   const { source, target, known } = await checkDestination(location, dir, context);
   if (!sameProjectRoot(source.path, location.dir)) stop('unsupported');
   if (known || overlaps(source.path, target.path) || overlaps(source.path, location.configPath)) stop('nested');
+  const metadata: Record<string, string> = {};
   if (empty) {
-    const folder = await opendir(dir);
-    try { if (await folder.read()) stop('nonempty'); } finally { await folder.close(); }
+    for await (const entry of await opendir(dir)) {
+      if (!systemMetadata(entry)) stop('nonempty');
+      const stat = await lstat(path.join(dir, entry.name), { bigint: true });
+      regular(stat, target.volumeId);
+      metadata[entry.name] = version(stat);
+    }
   }
-  return { source, target };
+  return { source, target, metadata };
 }
 
 export function migration(location: ProjectsLocation, context: Context) {
@@ -129,35 +143,89 @@ export function migration(location: ProjectsLocation, context: Context) {
       return result.plan;
     } catch (error) {
       return { id, from: location.dir, to: dir, projects: 0, links: 0, files: 0, bytes: 0,
-        required: 0, free: 0, problems: [issue(error)] };
+        required: 0, free: 0, conflicts: [], problems: [issue(error)] };
     }
   }
-  async function execute(action: 'start' | 'resume' | 'abandon', id: string): Promise<Result> {
+  async function checkRevision(op: Operation) {
+    if (location.revision === op.revision) return;
+    const previous = await copyResult(location);
+    if (previous?.copy !== op.id || previous.result !== 'rolledBack') stop('stale');
+  }
+
+  async function validate(op: Operation, action: 'start' | 'resume' | 'abandon') {
+    const { source, target } = await destination(location, op.target.path, context, action === 'start');
+    match(op.target, target);
+    if (action !== 'abandon') match(op.source, source);
+    const current = await inventory(source.path);
+    if (current.records.some(r => overlaps(r.rootDir, target.path))) stop('nested');
+    if (action === 'abandon' && !sameProjectRoot(source.path, op.source.path)) {
+      match(op.source, identifyLibrary(op.source.path));
+      if (overlaps(op.source.path, target.path) ||
+          (await inventory(op.source.path)).records.some(r => overlaps(r.rootDir, target.path))) stop('nested');
+    }
+    return current;
+  }
+
+  async function status() {
+    if (!context.trusted()) stop('invalid');
+    const last = await copyResult(location, true);
+    const pending: Pending[] = [];
+    for (const id of await pendingCopies(location)) {
+      const item: Pending = { id, actions: ['forget'] };
+      pending.push(item);
+      try {
+        const op = await readTicket(location, id);
+        item.from = op.source.path;
+        item.to = op.target.path;
+        await validate(op, 'abandon');
+        await checkJournal(op);
+        item.actions.unshift('abandon');
+        await checkRevision(op);
+        match(op.source, identifyLibrary(location.dir));
+        check();
+        item.actions.unshift('resume');
+      } catch (error) { item.problem = issue(error); }
+    }
+    return { last, pending };
+  }
+
+  async function forget(id: string): Promise<Result> {
+    const file = ticketFile(location, id);
+    const remove = async () => {
+      if (!context.trusted() || !['config', 'default'].includes(location.source)) stop('invalid');
+      verifyLibrary(location);
+      if (!(await lstat(file)).isFile()) stop('invalid');
+      await unlink(file);
+      return { status: 'forgotten' as const, retained: true, problems: [] };
+    };
+    let op: Ticket;
+    try { op = await readTicket(location, id); }
+    catch (error) {
+      // Legacy torn tickets cannot identify a volume. Only remove the local record.
+      if (!(error instanceof SyntaxError) && issue(error).code !== 'invalid') throw error;
+      return remove();
+    }
+    return withLibraryMaintenance([op.target], {}, remove);
+  }
+
+  async function execute(action: 'start' | Action, id: string): Promise<Result> {
     try {
+      if (!context.trusted()) stop('invalid');
+      if (action === 'forget') return await context.maintenance.run(() => forget(id));
       const op = action === 'start' ? selected : await readTicket(location, id);
       if (!op || op.id !== id) stop('stale');
-      if (location.revision !== op.revision) {
-        const previous = await copyResult(location);
-        if (previous?.copy !== id || previous.result !== 'rolledBack') stop('stale');
-      }
       selected = undefined;
-      async function validate(operation: Operation) {
-        const { source, target } = await destination(location, operation.target.path, context, action === 'start');
-        match(operation.source, source);
-        match(operation.target, target);
-        const current = await inventory(source.path);
-        if (current.records.some(r => overlaps(r.rootDir, target.path))) stop('nested');
-        return current;
-      }
       if (action === 'abandon') {
         return await context.maintenance.run(() => withLibraryMaintenance([op.target], {}, async () => {
-          await validate(op);
           const ticket = await readTicket(location, id);
-          const { plan } = await worker('abandon', op, context, await checkJournal(ticket));
+          match(op.target, ticket.target);
+          await validate(ticket, 'abandon');
+          const { plan } = await worker('abandon', ticket, context, await checkJournal(ticket));
           await cleanup(location, ticket);
-          return { status: 'abandoned' as const, problems: plan.problems };
+          return { status: 'abandoned' as const, retained: plan.problems.length > 0, problems: plan.problems };
         }));
       }
+      await checkRevision(op);
       check();
       let reused: number | undefined;
       await context.save(async () => {
@@ -167,7 +235,7 @@ export function migration(location: ProjectsLocation, context: Context) {
           restart: {
             check,
             async validate() {
-              const current = await validate(op);
+              const current = await validate(op, action);
               await checkAttributes(op.source.path, context.env, context.signal);
               const ticket = action === 'start' ? await createTicket(location, op) : await readTicket(location, id);
               const result = await worker('copy', op, context, await checkJournal(ticket));
@@ -194,16 +262,7 @@ export function migration(location: ProjectsLocation, context: Context) {
       return { status: 'failed', problems: [issue(error)] };
     }
   }
-  return { plan, execute };
-}
-
-export async function copyResult(location: ProjectsLocation) {
-  if (location.source !== 'config' || location.pendingList) return;
-  const { revision, lastStatus } = JSON.parse(await readFile(location.configPath, 'utf8'));
-  if (revision === location.revision && typeof lastStatus?.copy === 'string' &&
-      (lastStatus.result === 'rolledBack' || lastStatus.result === 'completed')) {
-    return { copy: lastStatus.copy as string, result: lastStatus.result as 'completed' | 'rolledBack' };
-  }
+  return { plan, execute, status };
 }
 
 export async function pendingCopies(location: ProjectsLocation) {
@@ -214,8 +273,21 @@ export async function pendingCopies(location: ProjectsLocation) {
   if (!files) return [];
   const prefix = path.basename(location.configPath) + '.copy-';
   const result: string[] = [];
+  const last = await copyResult(location);
   for await (const file of files) {
-    if (file.isFile() && file.name.startsWith(prefix)) result.push(file.name.slice(prefix.length));
+    if (!file.isFile() || !file.name.startsWith(prefix)) continue;
+    const id = file.name.slice(prefix.length);
+    if (!/^[a-f0-9-]{36}$/.test(id)) continue;
+    if (last?.result === 'completed' && last.copy === id) {
+      // A crash after the preference rename can leave either or both receipts.
+      try {
+        const ticket = await readTicket(location, id);
+        match(ticket.target, identifyLibrary(location.dir));
+        await cleanup(location, ticket);
+        continue;
+      } catch { console.warn('Could not retire the completed library copy journal'); }
+    }
+    result.push(id);
   }
   return result;
 }

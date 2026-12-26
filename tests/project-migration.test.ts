@@ -63,6 +63,9 @@ function fixture(t: TestContext) {
   fs.mkdirSync(path.join(source, '.empty'));
   function run(action: string, fault = '', killed = false) {
     const args = ['--experimental-strip-types'];
+    if (['addProject', 'editTarget', 'unwatched', 'tight', 'noSpace', 'cleanup'].includes(fault)) {
+      args.push('--import', new URL('./fixtures/migration-race.mjs', import.meta.url).href);
+    }
     if (fault === 'full') args.push('--import', new URL('./fixtures/migration-full.mjs', import.meta.url).href);
     if (fault === 'midfile') args.push('--import', new URL('./fixtures/migration-interrupt.mjs', import.meta.url).href);
     args.push(fileURLToPath(new URL('./fixtures/migration-process.ts', import.meta.url)), action, fault, target);
@@ -302,3 +305,173 @@ for (const edit of [false, true]) {
     assert.equal(snapshot(source), before);
   });
 }
+
+for (const fault of ['addProject', 'editTarget', 'unwatched']) {
+  test('confirmation rolls back and records why on ' + fault, t => {
+    const { run, source, target } = fixture(t);
+    const before = snapshot(source);
+    assert.equal(run('start').result.status, 'pendingRestart');
+    assert.equal(run('prepare').dir, target);
+    const { failure, dir } = run('confirm', fault);
+    assert.equal(dir, source);
+    assert.equal(failure.code, fault === 'unwatched' ? 'watch' : 'changed');
+    if (fault === 'addProject') fs.renameSync(path.join(source, 'new'), source + '-import');
+    if (fault === 'editTarget') assert.equal(fs.readFileSync(path.join(target, 'b/assets/x'), 'utf8'), 'changed');
+    assert.equal(snapshot(source), before);
+    const { last } = run('status');
+    assert.equal(last.result, 'rolledBack');
+    assert.equal(last.reason.code, fault === 'unwatched' ? 'watch' : 'changed');
+  });
+}
+
+test('a matched template clip needs no local media but an unmatched clip names its missing file', t => {
+  const { run, write } = fixture(t);
+  const ref = { relativePath: 'remote/v.mp4', url: 'https://files.tapnow.media/v.mp4', kind: 'video' };
+  const clip = { kind: 'video', sourceNodeId: 'v', assetPath: ref.relativePath };
+  const file = 'a/canvases/one.canvas.json';
+  const doc = { id: 'one', nodes: [{ id: 'v', data: { outputAssets: [ref] } },
+    { data: { editorTimeline: { clips: [clip] } } }], edges: [] };
+  write(file, doc);
+  assert.deepEqual(run('plan').plan.problems, []);
+  clip.sourceNodeId = 'unmatched';
+  write(file, doc);
+  assert.deepEqual(run('plan').plan.problems, [{ code: 'asset', file, missing: 'a/remote/v.mp4' }]);
+});
+
+test('deleted covers are optional while required index and canvas assets report their paths', t => {
+  const { run, source, write } = fixture(t);
+  const file = 'a/project.json';
+  write(file, { ...JSON.parse(fs.readFileSync(path.join(source, file), 'utf8')), coverAssetPath: 'deleted.png' });
+  assert.deepEqual(run('plan').plan.problems, []);
+  fs.unlinkSync(path.join(source, 'a/assets/x'));
+  const problems = run('plan').plan.problems;
+  for (const file of ['a/assets-index.json', 'b/canvases/one.canvas.json']) {
+    assert.ok(problems.some((p: { file: string; missing: string }) => p.file === file && p.missing === 'a/assets/x'));
+  }
+});
+
+for (const back of [true, false]) {
+  test('abandon survives a normal switch' + (back ? ' and return' : ''), t => {
+    const { run, target, source } = fixture(t);
+    const before = snapshot(source);
+    run('start', 'switching', true);
+    run('choose');
+    if (back) run('back');
+    assert.equal(run('resume').result.problems[0].code, 'stale');
+    fs.writeFileSync(path.join(target, 'b/assets/x'), 'keep');
+    assert.equal(run('abandon').result.status, 'abandoned');
+    assert.equal(fs.existsSync(path.join(target, 'a')), false);
+    assert.equal(fs.readFileSync(path.join(target, 'b/assets/x'), 'utf8'), 'keep');
+    assert.equal(snapshot(source), before);
+    assert.deepEqual(run('status').pending, []);
+  });
+}
+
+test('pending actions track the revision and target identity, and forgetting never removes files', t => {
+  const { run, target, source } = fixture(t);
+  run('start', 'switching', true);
+  const before = snapshot(target);
+  const [pending] = run('status').pending;
+  assert.equal(pending.from, source);
+  assert.equal(pending.to, target);
+  assert.deepEqual(pending.actions, ['resume', 'abandon', 'forget']);
+  run('choose');
+  assert.deepEqual(run('status').pending[0].actions, ['abandon', 'forget']);
+  fs.renameSync(target, target + '-gone');
+  assert.deepEqual(run('status').pending[0].actions, ['forget']);
+  fs.mkdirSync(target);
+  fs.writeFileSync(path.join(target, 'keep'), 'unrelated');
+  assert.deepEqual(run('status').pending[0].actions, ['forget']);
+  assert.equal(run('abandon').result.status, 'failed');
+  assert.deepEqual(run('forget').result, { status: 'forgotten', retained: true, problems: [] });
+  assert.deepEqual(run('status').pending, []);
+  assert.equal(snapshot(target + '-gone'), before);
+  assert.equal(fs.readFileSync(path.join(target, 'keep'), 'utf8'), 'unrelated');
+});
+
+test('resume can reclaim its partial file on a tight disk', t => {
+  const { run, source } = fixture(t);
+  fs.writeFileSync(path.join(source, 'large.mp4'), Buffer.alloc(2 * 1024 * 1024, 9));
+  const before = snapshot(source);
+  run('start', 'midfile', true);
+  assert.equal(run('resume', 'tight').result.status, 'pendingRestart');
+  assert.equal(snapshot(source), before);
+});
+
+test('system files in a new target survive conflicts, abandon, resume and restart', t => {
+  const { run, source, target } = fixture(t);
+  const metadata = ['.DS_Store', 'Desktop.ini', 'Thumbs.db'];
+  for (const name of metadata) fs.writeFileSync(path.join(target, name), 'original');
+  fs.writeFileSync(path.join(source, 'desktop.ini'), 'source');
+  const before = snapshot(source);
+  const { plan } = run('plan');
+  assert.deepEqual(plan.problems, []);
+  assert.deepEqual(plan.conflicts, ['desktop.ini']);
+  run('start', 'switching', true);
+  assert.equal(run('abandon').result.status, 'abandoned');
+  assert.deepEqual(fs.readdirSync(target).sort(), metadata);
+  run('start', 'switching', true);
+  assert.equal(run('resume').result.status, 'pendingRestart');
+  assert.equal(run('restart').dir, target);
+  for (const name of metadata) assert.equal(fs.readFileSync(path.join(target, name), 'utf8'), 'original');
+  assert.equal(snapshot(source), before);
+});
+
+test('the archive and migration agree on masks, last renders and external camera captures', t => {
+  const { run, write } = fixture(t);
+  const file = 'a/canvases/one.canvas.json';
+  const canvas = (data: object) => write(file, { id: 'one', nodes: [{ data }], edges: [] });
+  for (const data of [{ imageMask: { relativePath: 'assets/missing' } },
+    { editorTimeline: { lastRenderedAssetPath: 'assets/missing' } }]) {
+    canvas(data);
+    assert.deepEqual(run('plan').plan.problems, [{ code: 'asset', file, missing: 'a/assets/missing' }]);
+  }
+  canvas({ stage3d: { cameras: [{ lastCapturePath: 'assets/missing', lastCaptureUrl: 'https://example.invalid/a' }] },
+    editorTimeline: { lastRenderedAssetPath: 'assets/old' }, outputAssets: [{ relativePath: 'assets/x' }] });
+  assert.deepEqual(run('plan').plan.problems, []);
+});
+
+for (const action of ['prepare', 'confirm']) {
+  test(action + ' refuses a full target but returns to a full source with a warning', t => {
+    const { run, source, target } = fixture(t);
+    const before = snapshot(source);
+    const rootTime = fs.statSync(source, { bigint: true }).mtimeNs;
+    assert.equal(run('start').result.status, 'pendingRestart');
+    if (action === 'confirm') assert.equal(run('prepare').dir, target);
+    assert.equal(run(action, 'noSpace').dir, source);
+    const { last } = run('status');
+    assert.equal(last.reason.code, 'writable');
+    assert.equal(last.sourceWarning.code, 'writable');
+    assert.equal(snapshot(source), before);
+    assert.equal(fs.statSync(source, { bigint: true }).mtimeNs, rootTime);
+  });
+}
+
+test('a torn ticket can be forgotten without touching the target', t => {
+  const { run, file, target } = fixture(t);
+  run('start', 'switching', true);
+  const before = snapshot(target);
+  const ticket = fs.readdirSync(path.dirname(file)).find(f => f.startsWith(path.basename(file) + '.copy-'))!;
+  fs.writeFileSync(path.join(path.dirname(file), ticket), '{');
+  assert.deepEqual(run('status').pending[0].actions, ['forget']);
+  assert.equal(run('forget').result.status, 'forgotten');
+  assert.deepEqual(run('status').pending, []);
+  assert.equal(snapshot(target), before);
+});
+
+test('discovery retries interrupted ticket cleanup without touching completed projects', t => {
+  const { run, file, target } = fixture(t);
+  const { plan } = run('start');
+  assert.equal(run('prepare').dir, target);
+  run('confirm', 'cleanup', true);
+  const before = snapshot(target);
+  assert.ok(fs.existsSync(file + '.copy-' + plan.id));
+  assert.equal(run('prepare').dir, target);
+  assert.ok(!fs.existsSync(file + '.copy-' + plan.id));
+  const { last, pending } = run('status');
+  assert.equal(last.result, 'completed');
+  assert.deepEqual(pending, []);
+  assert.ok(!fs.existsSync(file + '.copy-' + plan.id));
+  assert.ok(!fs.existsSync(path.join(path.dirname(target), '.opentv-copy-' + plan.id + '.sqlite')));
+  assert.equal(snapshot(target), before);
+});

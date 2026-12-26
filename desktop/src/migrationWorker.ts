@@ -13,7 +13,10 @@ import { issue, stop, type Phase, type Plan, type Root, type Run } from './migra
 const { action, op, journal, cancelled } = workerData as Run;
 const { source, target } = op;
 const plan: Plan = { id: op.id, from: source.path, to: target.path, bytes: 0, files: 0,
-  required: 0, free: 0, projects: 0, links: 0, problems: [] };
+  required: 0, free: 0, projects: 0, links: 0, conflicts: [], problems: [] };
+// Root metadata already present at selection belongs to the destination, never to this job.
+const preserved = new Map(Object.entries(op.metadata ?? {}));
+const reserved = new Set([...preserved.keys()].map(name => name.toLowerCase()));
 let phase: Phase = 'planning';
 let bytes = 0;
 let reused = 0;
@@ -57,6 +60,7 @@ function inspect(rel: string, work: () => void) {
 
 function walk(root: Root, visit: (rel: string, s: fs.BigIntStats) => void, dir = '') {
   checkRoot(root);
+  let skipped = 0;
   const handle = fs.opendirSync(path.join(root.path, dir));
   try {
     for (let entry; (entry = handle.readSync());) {
@@ -65,11 +69,17 @@ function walk(root: Root, visit: (rel: string, s: fs.BigIntStats) => void, dir =
         safeName(entry.name, path.join(target.path, rel));
         const s = fs.lstatSync(path.join(root.path, rel), { bigint: true });
         regular(s, root.volumeId);
+        if (root === target && preserved.has(rel)) {
+          if (!s.isFile() || version(s) !== preserved.get(rel)) stop('changed');
+          skipped++;
+          return;
+        }
         visit(rel, s);
         if (s.isDirectory()) walk(root, visit, rel);
       });
     }
   } finally { handle.closeSync(); }
+  if (root === target && !dir && skipped !== preserved.size) stop('changed');
 }
 
 function digest(rows: Iterable<Record<string, unknown>>) {
@@ -97,6 +107,11 @@ async function scan(db: DatabaseSync) {
     const folded = rel.normalize().toLowerCase();
     if (collision.get(folded)) stop('nameCollision');
     add.run(rel, Number(s.isDirectory()), version(s), size, folded);
+    if (reserved.has(folded)) {
+      if (!s.isFile()) stop('nameCollision');
+      plan.conflicts.push(rel);
+      return;
+    }
     plan.required += Math.max(1, Math.ceil(size / bsize)) * bsize + 1024;
     if (!s.isDirectory()) {
       if (path.basename(rel) === '.opentv.json') rewrite(op, rel);
@@ -148,6 +163,15 @@ function checkPartial(rel: string, size: number) {
   if (stream(path.join(target.path, rel), check) !== expected) stop('changed');
 }
 
+function removeOwned(ownership: StatementSync, rel: string, before: fs.BigIntStats) {
+  parentOwned(ownership, rel);
+  const dest = path.join(target.path, rel);
+  const current = fs.lstatSync(dest, { bigint: true });
+  assertOwned(ownership, rel, current);
+  if (version(before) !== version(current)) stop('changed');
+  fs.unlinkSync(dest);
+}
+
 function abandon(db: DatabaseSync) {
   const ownership = db.prepare('SELECT * FROM owned WHERE rel=?');
   progress(0, 'abandoning');
@@ -163,7 +187,7 @@ function abandon(db: DatabaseSync) {
       else {
         if (row.hash && stream(dest, check) !== row.hash) stop('changed');
         if (!row.hash) checkPartial(rel, Number(s.size));
-        fs.unlinkSync(dest);
+        removeOwned(ownership, rel, s);
       }
     } catch (error) {
       if (issue(error).code !== 'ENOENT') report(error, rel);
@@ -178,13 +202,22 @@ function copy(db: DatabaseSync) {
   let remaining = plan.required;
   walk(target, (rel, stat) => {
     const receipt = assertOwned(ownership, rel, stat);
-    if (receipt.hash || receipt.dir) remaining -= Math.max(1, Math.ceil(Number(stat.size) / bsize)) * bsize + 1024;
+    if (receipt.hash || receipt.dir) {
+      const size = receipt.dir ? 0 : Number(stat.size);
+      remaining -= Math.max(1, Math.ceil(size / bsize)) * bsize + 1024;
+    } else {
+      // Release only an owned, byte-matching prefix. Measure actual free space
+      // afterwards, since a sparse file may release less than its logical size.
+      checkPartial(rel, Number(stat.size));
+      removeOwned(ownership, rel, stat);
+    }
   });
-  if (remaining > plan.free) stop('ENOSPC');
+  if (remaining > fs.statfsSync(target.path).bavail * bsize) stop('ENOSPC');
   const claim = db.prepare('INSERT OR REPLACE INTO owned(rel,dir,owner) VALUES (?,?,?)');
   const done = db.prepare('UPDATE owned SET original=?, hash=?, owner=? WHERE rel=?');
   for (const row of db.prepare('SELECT * FROM files ORDER BY rel').iterate()) {
     const rel = String(row.rel);
+    if (plan.conflicts.includes(rel)) continue;
     inspect(rel, () => {
       checkRoot(source);
       const file = path.join(source.path, rel);
@@ -202,8 +235,7 @@ function copy(db: DatabaseSync) {
           progress(Number(s.size));
           return;
         }
-        checkPartial(rel, Number(existing.size));
-        fs.unlinkSync(dest);
+        stop('changed');
       }
       if (row.dir) {
         fs.mkdirSync(dest, { mode: 0o700 });
@@ -242,7 +274,7 @@ function copy(db: DatabaseSync) {
 function verify(db: DatabaseSync) {
   const ownership = db.prepare('SELECT * FROM owned WHERE rel=?');
   progress(0, 'verifying');
-  const lookup = db.prepare('SELECT * FROM files JOIN owned USING(rel) WHERE rel=?');
+  const lookup = db.prepare('SELECT * FROM files LEFT JOIN owned USING(rel) WHERE rel=?');
   const total = db.prepare('SELECT count(*) AS n FROM files').get()!.n;
   db.exec('CREATE TEMP TABLE checked(rel TEXT PRIMARY KEY, stamp TEXT)');
   const record = db.prepare('INSERT INTO checked VALUES (?,?)');
@@ -255,13 +287,13 @@ function verify(db: DatabaseSync) {
     record.run(rel, version(stat));
     seen++;
   });
-  if (seen !== total) stop('missing');
+  if (seen + plan.conflicts.length !== total) stop('missing');
   seen = 0;
   walk(source, (rel, stat) => {
     const row = lookup.get(rel);
     if (!row || row.stamp !== version(stat)) stop('changed');
     const file = path.join(source.path, rel);
-    if (!stat.isDirectory() && action === 'copy' && stream(file, check, undefined, progress) !== row.original) stop('changed');
+    if (!plan.conflicts.includes(rel) && !stat.isDirectory() && action === 'copy' && stream(file, check, undefined, progress) !== row.original) stop('changed');
     if (version(fs.lstatSync(file, { bigint: true })) !== row.stamp) stop('changed');
     seen++;
   });

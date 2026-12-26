@@ -4,9 +4,10 @@ import { once } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { issue, type Progress } from '../../desktop/src/migrationTypes.ts';
 import { createMaintenance } from '../../desktop/src/maintenance.ts';
 import { desktopDrafts } from '../../desktop/src/canvasDrafts.ts';
-import { loadMigration, prepareLibrary, confirmLibrary } from '../../desktop/src/libraryService.ts';
+import { loadMigration, prepareLibrary, confirmLibrary, manageLibrary, type Options } from '../../desktop/src/libraryService.ts';
 import { quiesce, stopPaused } from '../../desktop/src/sidecarQuiesce.ts';
 import { waitForSidecar } from '../../desktop/src/sidecar-ipc.ts';
 import { LibraryWriter } from '../../server/projects/library-lock.ts';
@@ -78,6 +79,12 @@ async function run() {
     const ready = await prepareLibrary(file, env);
     return { dir: ready.dir, status: await copyResult(ready) };
   }
+  if (action === 'confirm') {
+    const pending = readPreference(file, true);
+    assert.ok(pending?.ok && pending.pendingList);
+    const failure = await confirmLibrary(pending, env).then(() => undefined, error => issue(error));
+    return { failure, dir: requireProjectsLocation(env).dir };
+  }
   const location = requireProjectsLocation(env);
   const controller = new AbortController();
   const db = desktopDrafts(path.dirname(file), 'test', location);
@@ -92,7 +99,8 @@ async function run() {
   }) : undefined;
   const closed = old && once(old, 'close');
   if (old) await waitForSidecar(old, '', 20000);
-  const engine = migration(location, {
+  const options: Options & { progress(value: Progress): void } = {
+    pick: async () => path.join(home, 'other'),
     env, signal: controller.signal, protectedDirs: [path.dirname(file)], maintenance: createMaintenance(),
     trusted: () => true, detect: async () => 'fixed', save: callback => callback(),
     checkDrafts() { if (db.hasDrafts()) throw Object.assign(new Error('Drafts'), { problem: 'drafts' }); },
@@ -119,15 +127,26 @@ async function run() {
         action: 'put', key: ['other', path.join(source, 'a'), 'a', 'page', 'writer'], payload: '{}', writeId: 'draft',
       });
     },
-  });
+  };
+  const engine = migration(location, options);
   try {
+    if (action === 'status') return await engine.status();
+    if (action === 'choose' || action === 'back') {
+      if (action === 'choose') fs.mkdirSync(path.join(home, 'other'));
+      const owner = {};
+      const { plan } = await manageLibrary(location, owner, { action }, options);
+      assert.ok(plan);
+      assert.deepEqual(await manageLibrary(location, owner, { action: 'commit', id: plan.id }, options), {});
+      await confirmLibrary(await prepareLibrary(file, env), env);
+      return requireProjectsLocation(env);
+    }
     const plan = action === 'start' || action === 'plan' ? await engine.plan(target) : undefined;
     if (action === 'plan' || plan?.problems.length) return { plan };
     const id = plan?.id ?? (await pendingCopies(location))[0];
-    if (action !== 'start' && action !== 'resume' && action !== 'abandon') throw new Error('Unexpected command');
+    if (action !== 'start' && action !== 'resume' && action !== 'abandon' && action !== 'forget') throw new Error('Unexpected command');
     const result = await engine.execute(action, id);
     if (stopped && result.status !== 'pendingRestart') assert.ok(restored);
-    if (result.status !== 'pendingRestart') assert.equal(requireProjectsLocation(env).dir, source);
+    if (result.status !== 'pendingRestart') assert.equal(requireProjectsLocation(env).dir, location.dir);
     return { plan, result, phases, rssKiB: process.resourceUsage().maxRSS };
   } finally {
     db.close();

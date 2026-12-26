@@ -4,6 +4,9 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { isSafeRelativeAssetPath, localAssetLocation, isExternalAssetUrl } from '../../shared/asset-urls.ts';
+import { timelineTemplateAsset } from '../../shared/media-refs.ts';
+import type { AssetRef } from '../../shared/types.ts';
+import { visitCanvasMedia } from '../../server/projects/canvas-assets.ts';
 import { hasValidProjectMetadata } from '../../shared/project-list.ts';
 import { parseProjectFile } from '../../server/projects/schema.ts';
 import { sameProjectRoot } from '../../server/projects/location.ts';
@@ -85,8 +88,11 @@ export function validateDocuments(db: DatabaseSync, op: Operation, inspect: (fil
   const external = db.prepare('SELECT 1 FROM links WHERE id=?');
   const exists = db.prepare('SELECT 1 FROM files WHERE rel=? AND dir=0');
   function asset(project: string, relative: string) {
-    if (!isSafeRelativeAssetPath(relative) || !/^[\w-]+$/.test(project) ||
-        !external.get(project) && (!exists.get(project + '/project.json') || !exists.get(project + '/' + relative))) stop('asset');
+    if (!isSafeRelativeAssetPath(relative) || !/^[\w-]+$/.test(project)) stop('asset');
+    const missing = project + '/' + relative;
+    if (!external.get(project) && (!exists.get(project + '/project.json') || !exists.get(missing))) {
+      stop('asset', undefined, missing);
+    }
   }
   db.exec('CREATE TEMP TABLE canvases(rel TEXT PRIMARY KEY, project TEXT, id TEXT)');
   const canvas = db.prepare('INSERT INTO canvases VALUES (?, ?, ?)');
@@ -98,7 +104,7 @@ export function validateDocuments(db: DatabaseSync, op: Operation, inspect: (fil
       const project = parseProjectFile('project', json(path.join(op.source.path, rel)));
       if (!hasValidProjectMetadata(project) || id !== project.id || !/^[\w-]+$/.test(id) ||
           !project.canvases?.length || (project.activeCanvasId && !project.canvases.some(c => c.id === project.activeCanvasId))) stop('project');
-      if (project.coverAssetPath) asset(id, project.coverAssetPath);
+      // A deleted cover can leave a stale preview path. Required media is checked below.
       const ids = new Set<string>();
       for (const ref of project.canvases) {
         if (!isSafeRelativeAssetPath(ref.file) || ids.has(ref.id) || !exists.get(id + '/' + ref.file)) stop('canvas');
@@ -117,26 +123,28 @@ export function validateDocuments(db: DatabaseSync, op: Operation, inspect: (fil
       if (rel === project + '/assets-index.json') {
         const assets = parseProjectFile('assets', raw);
         for (const [key, item] of Object.entries(assets)) {
-          if (!isSafeRelativeAssetPath(key) || !item || typeof item !== 'object' ||
-              !isSafeRelativeAssetPath(item.relativePath ?? key) || !exists.get(project + '/' + (item.relativePath ?? key))) stop('asset');
+          if (!isSafeRelativeAssetPath(key) || !item || typeof item !== 'object') stop('asset');
+          asset(project, item.relativePath ?? key);
         }
       } else if (row.id || rel.startsWith(project + '/canvases/')) {
         const doc = parseProjectFile('canvas', raw);
         if ((row.id && doc.id !== row.id) || !Array.isArray(doc.nodes) || !Array.isArray(doc.edges)) stop('canvas');
         for (const { data } of doc.nodes) {
-          for (const clip of data.editorTimeline?.clips ?? []) asset(clip.sourceProjectId ?? project, clip.assetPath);
-          const stage = data.stage3d;
-          for (const item of [stage?.glbRelativePath, stage?.backdropImagePath,
-            ...stage?.cameras?.map(c => c.lastCapturePath) ?? [], ...stage?.props?.map(p => p.glbRelativePath) ?? [],
-            ...stage?.snapshots?.map(s => s.assetPath) ?? []]) {
-            if (item) asset(project, item);
-          }
-          for (const ref of [...data.inputAssets ?? [], ...data.outputAssets ?? [],
-            ...data.takeHistory?.flatMap(t => t.outputAssets ?? []) ?? []]) {
-            if (isExternalAssetUrl(ref.url)) continue;
+          const checkPath = (rel?: string) => { if (rel) asset(project, rel); };
+          const checkRef = (ref: AssetRef) => {
+            if (isExternalAssetUrl(ref.url)) return;
             const { relativePath, sourceProjectId = project } = localAssetLocation(ref);
             asset(sourceProjectId, relativePath);
-          }
+          };
+          visitCanvasMedia(data, {
+            path: checkPath, ref: checkRef,
+            // The editor only uses the last render as a fallback for an absent output.
+            render(rel) { if (!data.outputAssets?.[0]) checkPath(rel); },
+            clip(clip) {
+              if (!timelineTemplateAsset(doc, clip)) asset(clip.sourceProjectId ?? project, clip.assetPath);
+            },
+          });
+          data.takeHistory?.forEach(take => take.outputAssets?.forEach(checkRef));
         }
       }
     });
