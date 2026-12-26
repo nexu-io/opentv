@@ -304,6 +304,10 @@ OpenTV 内置 **210+ 套一键复刻视频模板**（覆盖短剧、国风漫剧
 
 </details>
 
+如需使用 **Replicate**，在设置中单独添加 OpenAI 兼容供应商，地址填 `https://api.replicate.com/v1`，使用 Replicate 专用令牌。测试账号并刷新模型后，选择 `black-forest-labs/flux-schnell` 文生图、`bytedance/seedance-1-lite` 文生视频或首帧生视频（无声，4–12 秒，480p 或 720p），或 `sync/lipsync-2` 做唇形同步。发送前确认 MP4 视频和 WAV 配音的接收方，每份文件上限 100 MB，较长的素材会被裁到较短素材的时长。
+
+Replicate 按生成任务收费。首帧和唇形同步素材会上传到 Replicate。生成过程中收到任务结束状态后，OpenTV 会请求删除上传文件。未删除的[上传文件会在 24 小时后过期](https://replicate.com/docs/reference/http#files.create)。[生成结果链接有时效](https://replicate.com/docs/topics/predictions/output-files)，请及时下载。视频任务中断后，先查询已有订单，避免重复付费。
+
 > OpenTV 本地栈完全免费，支持在 **设置 → 模型供应商** 填入自有 Key（AtlasCloud、Fal、WaveSpeed、OpenRouter、OpenAI 兼容接口），或一键登录 **[OpenDesign Go](https://go.open-design.ai/?utm_source=github&utm_medium=referral&utm_campaign=opentv&utm_content=readme_zh)**。
 
 ### 3. 工程化自动化成片闭环

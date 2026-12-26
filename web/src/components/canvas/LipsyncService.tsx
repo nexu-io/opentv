@@ -35,7 +35,7 @@ export function LipsyncService({ node, currentModel, models, providers, disabled
           if (choice) onSelect(choice.model);
         }} />
       {selected?.destination ? (
-        <span>{selected.destination.host} · {t.storage} {t.trim}</span>
+        <span>{selected.destination.host} · {selected.destination.replicate ? t.replicateStorage : t.storage} {t.trim}</span>
       ) : !selected && <span>{t.unavailable}</span>}
     </div>
   );

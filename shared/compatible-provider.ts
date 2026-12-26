@@ -1,4 +1,5 @@
 import { videoUpscaleBase, videoUpscaleProtocol } from './video-upscale.ts';
+import { isReplicateHost, replicateBase, seedanceLite, syncLip } from './replicate.ts';
 import { isSyncHost, syncEndpoint } from './sync-lipsync.ts';
 import { compatibleApiBase, referenceBase, referenceProtocol } from './video-references.ts';
 import type { CompatibleProtocol, ModelDescriptor, ModelModality, ProviderConfig } from './types.ts';
@@ -26,6 +27,7 @@ export function isArkProvider(providerId: string, baseUrl: string): boolean {
 }
 
 export function requiresCompatibleKey(id: string, baseUrl = ''): boolean {
+  if (isReplicateHost(baseUrl)) return true;
   return KEY_REQUIRED_PRESETS.has(id) || isArkProvider(id, baseUrl) || isAgnesEndpoint(baseUrl) || isRunwayEndpoint(baseUrl) || isSyncHost(baseUrl);
 }
 
@@ -84,6 +86,12 @@ export function permitsOpenAIVideo(id: string, declared?: CompatibleProtocol) {
 
 // Dedicated hosts never fall through to the generic Videos API.
 export function compatibleVideoProtocol(providerId: string, baseUrl: string, model: string, declared?: CompatibleProtocol) {
+  if (isReplicateHost(baseUrl)) {
+    const protocol = model === seedanceLite ? 'replicate-video' : model === syncLip ? 'sync-lipsync' : 'unsupported';
+    if (!replicateBase(baseUrl) || (declared && declared !== protocol)) return 'unsupported';
+    return protocol;
+  }
+  if (declared === 'replicate-video' || declared === 'replicate-images') return 'unsupported';
   const direct = isSyncHost(baseUrl);
   if (direct || declared === 'sync-lipsync') {
     if (!syncEndpoint(baseUrl) || isArkProvider(providerId, baseUrl) || isAgnesEndpoint(baseUrl) ||

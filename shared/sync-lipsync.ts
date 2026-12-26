@@ -1,3 +1,4 @@
+import { isReplicateHost, replicateBase, syncLip } from './replicate.ts';
 import type { ModelDescriptor, ProviderConfig } from './types.ts';
 
 export function isSyncHost(baseUrl: string) {
@@ -21,10 +22,12 @@ export function syncDestination(provider?: ProviderConfig, model?: ModelDescript
       !(provider.hasApiKey || provider.apiKey?.trim()) || model?.providerId !== provider.id ||
       model.modality !== 'video' || model.available === false || model.compatible?.protocol !== 'sync-lipsync' ||
       !model.supportedModes?.includes('lipsync') || model.capabilities?.maxInputVideos !== 1) return;
-  const endpoint = syncEndpoint(provider.baseUrl);
+  const replicate = isReplicateHost(provider.baseUrl);
+  const endpoint = replicate
+    ? model.id === syncLip && replicateBase(provider.baseUrl) : syncEndpoint(provider.baseUrl);
   if (!endpoint) return;
   return {
-    host: new URL(endpoint).host,
+    host: new URL(endpoint).host, replicate,
     binding: JSON.stringify([provider.id, provider.name, provider.updatedAt, provider.baseUrl, model.compatible.protocol, model.id]),
   };
 }

@@ -1,3 +1,4 @@
+import { isReplicateHost } from '../../shared/replicate.ts';
 import { runwayProviderId, runwayUrl } from '../../shared/runway.ts';
 import { compatibleApiBase, referenceProtocol } from '../../shared/video-references.ts';
 import { createHash } from 'node:crypto';
@@ -291,6 +292,9 @@ export async function generateCompatibleVideo(opts: Options & { providerId: stri
     return (await import('./video-upscale.ts')).upscaleVideo({ ...opts, apiKey: opts.apiKey }, tasks);
   }
   if (opts.videoReview || opts.mode === 'upscale') throw new NodeValidationError(validationMessage('video_upscale_unsupported', 'en-US'), 'video_upscale_unsupported');
+  if (isReplicateHost(opts.baseUrl)) {
+    return (await import('./replicate-video.ts')).generateReplicateVideo({ ...opts, apiKey: opts.apiKey }, tasks);
+  }
   if (protocol === 'sync-lipsync') {
     const { generateSyncVideo } = await import('./lipsync.ts');
     return generateSyncVideo({ ...opts, apiKey: opts.apiKey }, tasks);
@@ -442,6 +446,9 @@ export async function recoverCompatibleVideo(
   };
   if (compatible.protocol === 'openrouter-video-upscale' || compatible.protocol === 'runway-video-upscale') {
     return (await import('./video-upscale.ts')).lookupUpscale(opts, taskId, take, compatible.source);
+  }
+  if (isReplicateHost(provider.baseUrl)) {
+    return (await import('./replicate-video.ts')).lookupReplicateVideo(opts, taskId, ffmpeg);
   }
   if (compatible.protocol === 'sync-lipsync') {
     const { lookupSyncVideo } = await import('./lipsync.ts');

@@ -55,6 +55,9 @@ for (const [scenario, model, mode] of [
       modality: 'video', costTier: 'standard', categories: [],
       compatible: { source: 'manual', protocol: 'sync-lipsync', declared: { protocol: 'sync-lipsync' } } }] });
   if (!implicit) await studio.providers.upsertProvider({ id: 'direct', name: 'Sync', baseUrl: 'https://api.sync.so', apiKey: 'fixture' });
+  if (scenario === 'Explicit') await studio.providers.upsertProvider({
+    id: 'replicate', name: 'Replicate', baseUrl: 'https://api.replicate.com/v1', apiKey: 'fixture',
+  });
   let posts = 0;
   t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
     if (init.method === 'POST') posts++;
@@ -129,6 +132,23 @@ for (const [scenario, model, mode] of [
   const updated = await answerAppConfirmation(page, 'cancel');
   assert.match(updated, /Sync · api.sync.so · sync-3/);
   assert.doesNotMatch(updated, /studio.invalid/);
+  assert.equal(posts, 0);
+  await page.click('[data-testid="lip-service-picker"]');
+  const replicate = '[data-testid="lip-service-picker-option-replicate"]';
+  await page.waitForSelector(replicate);
+  if (screenshots) await page.screenshot({ path: path.join(screenshots, locale + '-replicate-choice.png') });
+  await page.click(replicate);
+  await page.waitForFunction(() => document.querySelector('[data-testid="lip-service"]')?.textContent?.includes('api.replicate.com'));
+  const destination = await page.$eval('[data-testid="lip-service"]', el => el.textContent ?? '');
+  assert.match(destination, /MP4.*WAV.*24/);
+  assert.doesNotMatch(destination, /素材库|asset library/);
+  await page.click('[data-testid="dock-run-btn"]');
+  await page.waitForSelector('[data-testid="app-confirmation"]');
+  if (screenshots) await page.screenshot({ path: path.join(screenshots, locale + '-replicate-confirm.png') });
+  const consent = await answerAppConfirmation(page, 'cancel');
+  assert.match(consent, /Replicate · api.replicate.com · sync\/lipsync-2/);
+  assert.match(consent, /MP4.*WAV.*24/);
+  assert.ok(consent.includes(question));
   assert.equal(posts, 0);
   await page.setViewport({ width: 1280, height: 860 });
   await page.$eval('.react-flow__node[data-id="' + legacy.id + '"]', el => (el as HTMLElement).click());

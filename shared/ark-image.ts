@@ -1,3 +1,4 @@
+import { fluxRatios, fluxSchnell, isReplicateHost, replicateBase } from './replicate.ts';
 import { isArkProvider } from './compatible-provider.ts';
 import { canonicalizeImageMode } from './model-capabilities.ts';
 import type { CompatibleModelDeclaration, ModelDescriptor } from './types.ts';
@@ -107,6 +108,14 @@ export function compatibleImageSpec(
     if (descriptor && (descriptor.available === false || descriptor.modality !== 'image' ||
         descriptor.providerKind !== 'openai-compatible' || descriptor.providerId !== providerId)) {
       return { error: 'Image model unavailable on this endpoint.' };
+    }
+    if (isReplicateHost(baseUrl) || descriptor?.compatible?.protocol === 'replicate-images') {
+      if (!replicateBase(baseUrl) || model !== fluxSchnell || required !== 'text-to-image' ||
+          (descriptor && descriptor.compatible?.protocol !== 'replicate-images') || background === 'transparent' ||
+          (params.resolution && params.resolution.toUpperCase() !== '1K') || (ratio !== 'auto' && !fluxRatios.includes(ratio))) {
+        return { error: 'Choose a supported Replicate FLUX text-to-image configuration.' };
+      }
+      return {};
     }
     const fallback = standardImageFeatures(model);
     const modes = descriptor?.supportedModes ?? fallback.supportedModes;

@@ -1,3 +1,4 @@
+import { isReplicateHost } from '../../shared/replicate.ts';
 import { compatibleVideoModel } from '../../shared/media-model.ts';
 import { referenceProtocol } from '../../shared/video-references.ts';
 import { compatibleCatalog, mergeCatalogClaims, readCompatibleDeclaration } from '../../shared/compatible-capabilities.ts';
@@ -74,6 +75,11 @@ export function resolveModels(opts: Options & { providerId: string; defaultVideo
       if (model.available === false) continue;
       const video = model.modality === 'video';
       const protocol = model.compatible?.protocol;
+      if (isReplicateHost(opts.baseUrl)) {
+        model.available = false;
+        model.disabledReason = model.unavailableReason = 'Replicate requires an API token.';
+        continue;
+      }
       if (!video && protocol !== 'elevenlabs-sfx' && protocol !== 'elevenlabs-music') continue;
       model.available = false;
       model.disabledReason = model.unavailableReason = video ? 'Compatible videos require an API key.'

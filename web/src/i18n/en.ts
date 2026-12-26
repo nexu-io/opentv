@@ -25,6 +25,7 @@ export const en = {
   compatibleFailure: compatibleFailureCopy['en-US'],
   lipSync: {
     service: 'Lip-Sync service',
+    replicateStorage: 'Replicate receives the MP4 with original audio and the WAV voice track (100 MB each). Uploads expire after 24 hours.',
     storage: 'Sync will save 1 video (including its original audio) and 1 voice track in your organization’s asset library.',
     trim: 'If the durations differ, the longer clip will be trimmed to match the shorter one.',
     confirm: 'The service may charge for this task. Send both files for Lip-Sync?',

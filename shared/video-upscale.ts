@@ -12,7 +12,7 @@ export type UpscaleProtocol = NonNullable<ReturnType<typeof videoUpscaleProtocol
 
 export interface VideoChannelReceipt {
   providerId: string;
-  protocol: 'ark-video' | 'agnes-video' | 'openai-videos' | 'runway-video' | 'imagineart-video' | 'sync-lipsync' | UpscaleProtocol | import('./video-references.ts').ReferenceProtocol;
+  protocol: 'replicate-video' | 'ark-video' | 'agnes-video' | 'openai-videos' | 'runway-video' | 'imagineart-video' | 'sync-lipsync' | UpscaleProtocol | import('./video-references.ts').ReferenceProtocol;
   source?: { width: number; height: number; durationSec: number; fps?: number };
   upscaleNeedsReview?: true;
 }

@@ -85,7 +85,7 @@ export async function runNode(
       (lastOrder.status === 'pending' || lastOrder.status === 'succeeded')) return get().recoverVideoOrder(lastOrder.id);
   const protocol = lastOrder?.compatible?.protocol;
   if (!mediaChoice && lastOrder && !changed && (lastOrder.waitTimedOut || protocol?.endsWith('-upscale') ||
-      protocol === 'sync-lipsync' || referenceProtocol(protocol)) &&
+      protocol === 'sync-lipsync' || protocol === 'replicate-video' || referenceProtocol(protocol)) &&
       (lastOrder.status === 'pending' || lastOrder.status === 'succeeded')) {
     return get().recoverVideoOrder(lastOrder.id);
   }

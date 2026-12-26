@@ -64,6 +64,7 @@ const ja = { ...en, creationFailure: creationFailure['ja-JP'], missingVideoNodes
   },
   lipSync: {
     service: 'Lip-Sync サービス',
+    replicateStorage: '元の音声を含む MP4 動画と WAV 音声（各 100 MB まで）を Replicate に送信します。ファイルは 24 時間後に失効します。',
     storage: '動画1本（元の音声を含む）と吹き替え音声1本が、Sync の組織の素材ライブラリに保存されます。',
     trim: '長さが異なる場合は、短い方に合わせてトリミングします。',
     confirm: '料金がかかる場合があります。Lip-Sync のために両方のファイルを送信しますか？',
@@ -138,6 +139,7 @@ const ko = { ...en, creationFailure: creationFailure['ko-KR'], missingVideoNodes
   },
   lipSync: {
     service: 'Lip-Sync 서비스',
+    replicateStorage: '원음이 포함된 MP4 동영상과 WAV 더빙 음성(각 최대 100 MB)을 Replicate로 전송합니다. 업로드한 파일은 24시간 후에 만료됩니다.',
     storage: 'Sync가 원음이 포함된 동영상 1개와 더빙 음성 1개를 조직의 에셋 라이브러리에 저장합니다.',
     trim: '길이가 다르면 짧은 쪽에 맞춰 자릅니다.',
     confirm: '요금이 부과될 수 있습니다. Lip-Sync를 위해 두 파일을 전송할까요?',

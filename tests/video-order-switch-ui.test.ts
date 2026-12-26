@@ -142,15 +142,18 @@ test('a superseded original order no longer gates ordinary runs on the canvas', 
   assert.ok(runs.every(args => args[8] === undefined), 'no confirmation for the superseded order');
 });
 
-test('an unchanged Sync order is checked before preflight without another send confirmation', async t => {
+for (const [protocol, model, mode] of [
+  ['sync-lipsync', 'sync-3', 'lipsync'],
+  ['replicate-video', 'bytedance/seedance-1-lite', 'text-to-video'],
+] as const) test('an unchanged ' + protocol + ' order is checked before preflight without another send confirmation', async t => {
   const { store, api } = await loadUi(t);
-  const node = film('sync-3', { mode: 'lipsync', providerId: 'studio' });
+  const node = film(model, { mode, providerId: 'studio' });
   const calls: string[] = [];
   seed(store, node, calls);
   api.runNode = async () => { throw new Error('Unexpected generation'); };
   for (const status of ['pending', 'succeeded'] as const) {
     const prior = order({ status, waitTimedOut: undefined, inputKey: videoOrderInputKey(project, canvasOf(node), node),
-      compatible: { protocol: 'sync-lipsync', providerId: 'studio' } });
+      compatible: { protocol, providerId: 'studio' } });
     const [current] = store.getState().projects as ProjectMetadata[];
     store.setState({ projects: [{ ...current, videoOrders: [prior] }],
       recoverVideoOrder: async (id: string) => { calls.push(id); } });
@@ -219,7 +222,7 @@ test('an unresolved compatible edit precedes invalid draft checks in a node run'
 
 test('the replacement warning promises a separate version only for recognizable recoverable receipts', async t => {
   const { store } = await loadUi(t);
-  const protocols = ['openai-videos', 'ark-video', 'agnes-video', 'sync-lipsync', 'runway-video', 'runway-reference',
+  const protocols = ['replicate-video', 'openai-videos', 'ark-video', 'agnes-video', 'sync-lipsync', 'runway-video', 'runway-reference',
     'openrouter-reference', 'runway-video-upscale', 'openrouter-video-upscale'] as const;
   const cases = [order(), ...protocols.map(protocol => order({ compatible: { providerId: 'studio', protocol } }))];
   const invalid = [

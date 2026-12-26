@@ -342,6 +342,10 @@ For **first and last frames** on [Runway](https://docs.dev.runwayml.com/api), us
 
 Within a running server, retries with the same endpoint, account, idempotency key and payload reuse the accepted job ID. If submission was interrupted before an ID arrived, check the provider’s orders before creating a new job. Transient status lookup failures retry the same accepted job. The server does not automatically resubmit or switch providers. At 10,000 retained keys, new keyed orders are blocked to preserve existing receipts and unresolved submissions.
 
+For **Replicate**, add a separate OpenAI-compatible provider under Settings with `https://api.replicate.com/v1` and its own API token. Test the account and refresh models. Select `black-forest-labs/flux-schnell` for text-to-image, `bytedance/seedance-1-lite` for a silent 4–12 second video (text or first frame, 480p or 720p), or `sync/lipsync-2` for Lip-Sync. Confirm the MP4 and WAV destination before sending. The longer input is trimmed. Each file must be at most 100 MB.
+
+Replicate charges for predictions. Local first frames and lip-sync files are uploaded to Replicate. OpenTV requests deletion after observing a terminal result during generation. Otherwise [uploads expire after 24 hours](https://replicate.com/docs/reference/http#files.create). Retrieve the result promptly because [output URLs expire](https://replicate.com/docs/topics/predictions/output-files). For an interrupted video, check the existing order before paying for another run.
+
 For **Agnes text-to-video**, add an OpenAI-compatible provider with the base URL for your key
 ([China](https://agnes-ai.cn/zh-Hans/docs/agnes-video-25) `https://api.agnes-ai.cn/v1` or
 [international](https://agnes-ai.com/en/docs/agnes-video-25) `https://apihub.agnes-ai.com/v1`).

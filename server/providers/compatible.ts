@@ -25,6 +25,7 @@ import type { ModelDescriptor, ProviderTestResult } from '../../shared/types.ts'
 import { buildProviderConnectionFailure } from '../../shared/provider-errors.ts';
 import { NodeValidationError, normalizeVideoMode } from '../../shared/node-validation.ts';
 import type { AtlasTextResponse, ChatMessage, ChatToolCall, ChatToolDefinition } from './atlascloud.ts';
+import { isReplicateHost } from '../../shared/replicate.ts';
 import { toAtlasMediaInput } from './atlascloud.ts';
 import { sendCompatibleMusic } from './compatible-music.ts';
 import { sendCompatibleSfx } from './compatible-sfx.ts';
@@ -183,18 +184,16 @@ export async function testCompatibleConnection(opts: CatalogRequest): Promise<Pr
   const startedAt = Date.now();
   try {
     opts = { ...opts, baseUrl: compatibleApiBase(opts.baseUrl) };
+    if (isReplicateHost(opts.baseUrl)) {
+      await (await import('./replicate.ts')).testReplicate(opts);
+      return { ok: true, message: 'Connected to Replicate', latencyMs: Date.now() - startedAt };
+    }
     if (isRunwayEndpoint(opts.baseUrl)) {
       await (await import('./runway.ts')).testRunway(runwayUrl, opts.apiKey);
       return { ok: true, message: 'Connected to Runway', latencyMs: Date.now() - startedAt };
     }
     const res = await catalogResponse({ ...opts, preview: true });
-    if (!res.data) {
-      return {
-        ok: false,
-        message: 'Invalid model catalog.',
-        latencyMs: Date.now() - startedAt,
-      };
-    }
+    if (!res.data) return { ok: false, message: 'Invalid model catalog.', latencyMs: Date.now() - startedAt };
     const count = res.data.length;
     return {
       ok: true,
@@ -251,8 +250,8 @@ export async function listCompatibleModels(opts: CatalogRequest & {
   onCatalogFailure?: (error?: unknown, retryAt?: () => number) => void;
 }): Promise<ModelDescriptor[]> {
   opts = { ...opts, baseUrl: compatibleApiBase(opts.baseUrl) };
-  // Runway has no OpenAI model discovery. Its manual catalog is complete.
-  if (isRunwayEndpoint(opts.baseUrl)) {
+  // These endpoints have no OpenAI model discovery. Resolve their supported models locally.
+  if (isRunwayEndpoint(opts.baseUrl) || isReplicateHost(opts.baseUrl)) {
     opts.signal?.throwIfAborted();
     const { resolveModels } = await import('./video-upscale-catalog.ts');
     opts.signal?.throwIfAborted();
@@ -580,6 +579,7 @@ export async function generateCompatibleImage(opts: ImageGenerationRequest & {
   const refs = opts.referenceImages ?? [];
   const { error, inputError, edit, ...output } = compatibleImageSpec(opts.providerId ?? '', baseUrl, opts.descriptor ?? opts.model, opts, refs.length);
   if (error || inputError) throw new Error(error ?? inputError);
+  if (isReplicateHost(baseUrl)) return (await import('./replicate.ts')).generateReplicateImage(opts);
   const optionalSize = output.size && !isArkProvider(opts.providerId ?? '', baseUrl) && !customGptSize(opts.descriptor?.id ?? opts.model);
   const prompt = refs.length && !opts.prompt.trim() ? 'Enhance details while preserving the original subject and composition.' : opts.prompt;
   if (opts.resolvedMask && (!edit || !refs.length || !opts.resolvedMask.path)) throw new Error('A mask requires an image edit.');

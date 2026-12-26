@@ -44,7 +44,7 @@ export async function confirmLipSync(state: AppState, nodes: CanvasNode[], specs
       return false;
     }
     specs[node.id].syncBinding = destination.binding;
-    summaries.push([provider.name, destination.host, model.id].join(' · ') + '\n' + t.storage);
+    summaries.push([provider.name, destination.host, model.id].join(' · ') + '\n' + (destination.replicate ? t.replicateStorage : t.storage));
   }
   return !summaries.length || state.requestConfirmation([...summaries, t.trim, t.confirm].join('\n\n'));
 }

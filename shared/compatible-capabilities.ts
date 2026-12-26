@@ -1,3 +1,4 @@
+import { isReplicateHost, replicateCatalog } from './replicate.ts';
 import { isSyncHost } from './sync-lipsync.ts';
 import { videoUpscaleCapabilities, videoUpscaleProtocol } from './video-upscale.ts';
 import { referenceProtocol } from './video-references.ts';
@@ -493,6 +494,7 @@ function resolveModel(
 }
 
 export function compatibleCatalog(channel: Channel, rows: ReadonlyMap<string, CompatibleModelDeclaration>): ModelDescriptor[] {
+  if (isReplicateHost(channel.baseUrl)) return replicateCatalog(channel);
   const custom = new Map<string, ModelDescriptor>();
   for (const model of channel.customModels ?? []) {
     const id = model.id?.trim();

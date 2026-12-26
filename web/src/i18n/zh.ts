@@ -25,6 +25,7 @@ export const zh = {
   compatibleFailure: compatibleFailureCopy['zh-CN'],
   lipSync: {
     service: '唇形同步服务',
+    replicateStorage: 'Replicate 会接收含原声的 MP4 视频和 WAV 配音（每份上限 100 MB）。上传文件 24 小时后过期。',
     storage: 'Sync 会将 1 段视频（含原声）和 1 段配音保存到你的 Sync 组织素材库。',
     trim: '时长不一致时，将按较短的一段裁剪。',
     confirm: '服务可能收费。确认发送这两份素材进行唇形同步？',

@@ -26,7 +26,7 @@ const formats = {
   '.wav': ['audio/wav', 'wav'], '.mp3': ['audio/mpeg', 'mp3'], '.m4a': ['audio/mp4', 'mov'],
 };
 
-async function inspect(bytes: Buffer, ext: keyof typeof formats, kind: 'video' | 'audio' | 'output',
+export async function inspectSyncMedia(bytes: Buffer, ext: keyof typeof formats, kind: 'video' | 'audio' | 'output',
   ffmpeg: string, signal: AbortSignal) {
   let dir: string | undefined;
   try {
@@ -50,20 +50,22 @@ async function inspect(bytes: Buffer, ext: keyof typeof formats, kind: 'video' |
   }
 }
 
-async function input(form: ReturnType<typeof videoForm>, kind: 'video' | 'audio', file: Options['video'], ffmpeg: string, signal: AbortSignal) {
+export async function syncInput(form: ReturnType<typeof videoForm>, kind: 'video' | 'audio', file: Options['video'],
+  ffmpeg: string, signal: AbortSignal, limit = maxBytes) {
   if (typeof file !== 'string' || !path.isAbsolute(file)) throw new Error('Sync requires local project files.');
   const ext = path.extname(file).toLowerCase() as keyof typeof formats;
-  const invalid = 'Use MP4/MOV video and WAV/MP3/M4A audio, up to 256 MiB per file.';
+  const invalid = limit === maxBytes ? 'Use MP4/MOV video and WAV/MP3/M4A audio, up to 256 MiB per file.'
+    : 'Use MP4 video and WAV audio, up to ' + (limit / 1_000_000) + ' MB per file.';
   if (!formats[ext]?.[0].startsWith(kind + '/')) throw new Error(invalid);
   const unreadable = (): never => {
     signal.throwIfAborted();
     throw new Error('Cannot read the Sync ' + kind + ' file.');
   };
   const info = await stat(file).catch(unreadable);
-  if (!info.isFile() || info.size > maxBytes) throw new Error(invalid);
+  if (!info.isFile() || info.size > limit) throw new Error(invalid);
   const bytes = await readFile(file, { signal }).catch(unreadable);
   if (bytes.length !== info.size) throw new Error('Sync input changed. Check the files again.');
-  const media = await inspect(bytes, ext, kind, ffmpeg, signal).catch(() => {
+  const media = await inspectSyncMedia(bytes, ext, kind, ffmpeg, signal).catch(() => {
     signal.throwIfAborted();
     throw new Error('Invalid Sync ' + kind + ' file. Check the tracks, duration and encoding.');
   });
@@ -121,8 +123,8 @@ export async function generateSyncVideo(opts: Options, tasks: VideoSubmissions) 
   const form = videoForm();
   form.append('model', model);
   form.append('options', JSON.stringify({ sync_mode: 'trim' }));
-  const video = await input(form, 'video', opts.video, ffmpeg, signal);
-  const audio = await input(form, 'audio', opts.audio, ffmpeg, signal);
+  const video = await syncInput(form, 'video', opts.video, ffmpeg, signal);
+  const audio = await syncInput(form, 'audio', opts.audio, ffmpeg, signal);
   const { body, identity } = form.payload();
   const durationSec = Math.min(video.duration, audio.duration);
   let initial: Awaited<ReturnType<typeof request>> | undefined;
@@ -192,7 +194,7 @@ async function download(raw: unknown, ffmpeg: string, duration: number | undefin
     if (typeof raw !== 'string' || !raw.startsWith('https://') || raw.includes('#')) throw new Error();
     const transfer = AbortSignal.any([signal, AbortSignal.timeout(120_000)]);
     const buffer = await downloadBytes(raw, transfer);
-    const media = await inspect(buffer, '.mp4', 'output', ffmpeg, transfer);
+    const media = await inspectSyncMedia(buffer, '.mp4', 'output', ffmpeg, transfer);
     // Frame alignment and AAC priming can shift the end of a trimmed clip.
     const tolerance = Math.max(0.5, 2 / (media.fps || 24) + 0.05);
     if (duration && Math.abs(media.duration - duration) > tolerance) {
