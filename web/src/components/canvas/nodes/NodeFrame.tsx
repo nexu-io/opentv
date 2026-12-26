@@ -289,7 +289,7 @@ export const NodeFrame: React.FC<NodeFrameProps> = ({
     if (handleDownRef.current?.side === side) return;
     const zoneEl = side === 'left' ? leftZoneRef.current : rightZoneRef.current;
     const handleEl = side === 'left' ? leftHandleRef.current : rightHandleRef.current;
-    const related = relatedTarget as Node | null;
+    const related = relatedTarget instanceof Node ? relatedTarget : null;
     if (related && (zoneEl?.contains(related) || handleEl?.contains(related))) {
       return;
     }
