@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, utimes, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -61,7 +61,9 @@ for (const event of ['source', 'nested', 'other probe', 'unnamed', 'write', 'rec
     }
     if (event === 'root stamp') {
       emit(target, name);
-      await writeFile(path.join(target, 'new-file'), 'user data');
+      // A new entry can share the original timestamp on a whole-second filesystem.
+      const earlier = new Date('2000-01-01T00:00:00Z');
+      await utimes(target, earlier, earlier);
     }
     await assert.rejects(guard.beforeRename(), { code: 'changed' });
   });
