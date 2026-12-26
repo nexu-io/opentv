@@ -105,7 +105,7 @@ export function renderMainHelp(): string {
     '  --human                         Output concise human-readable text',
     '  --schema                        Print underlying tool JSON schema and exit',
     '  --projects-dir <dir>            Use this projects directory for the command',
-    '  --local                         Bypass live Studio HTTP and execute locally',
+    '  --local                         Use the local library even with --server-url or OPENTV_SERVER_URL',
     '  -h, --help                      Show help',
     '  -v, --version                   Show version',
   ].join('\n');

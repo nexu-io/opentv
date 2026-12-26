@@ -33,6 +33,7 @@ export type CliTransportMode = 'http' | 'local';
 
 export interface CliClientOptions {
   forceLocal?: boolean;
+  previewOnly?: boolean;
   serverUrl?: string;
   projectsRoot?: string;
   configPath?: string;
@@ -65,18 +66,34 @@ async function unhealthyStudio(response: Response): Promise<never> {
   throw new CliError('STUDIO_UNHEALTHY', `Studio health check failed (HTTP ${response.status}).`);
 }
 
+// A crashed Studio may leave its port to a different HTTP service. Only
+// discovery can treat an unmarked, missing health route as an absent server.
+async function checkDiscoveredHealth(response: Response) {
+  if (response.status === 404 && !response.headers.has('X-OpenTV-Instance') && !response.headers.has('X-OpenTV-Auth')) {
+    await checkLibraryResponse(response);
+    return;
+  }
+  await unhealthyStudio(response);
+}
+
 export function ignoreNonLibraryError(error: unknown) {
   if (error instanceof LibraryError || (error instanceof CliError && error.code.startsWith('library_'))) throw error;
   return null;
 }
 
-async function readOriginHealth(origin: string, timeoutMs = 1_500, projectsRoot?: string) {
+async function readOriginHealth(
+  origin: string, timeoutMs = 1_500, projectsRoot?: string,
+  onUnhealthy: (response: Response) => Promise<void> = unhealthyStudio,
+) {
   const send = /^http:\/\/127\.0\.0\.1:\d+$/.test(origin) ? loopbackFetch : fetch;
   const res = await send(`${origin.replace(/\/+$/, '')}/api/health`, {
     signal: AbortSignal.timeout(timeoutMs), redirect: 'manual',
   }).catch(() => null);
   if (!res) return null;
-  if (!res.ok) return unhealthyStudio(res);
+  if (!res.ok) {
+    await onUnhealthy(res);
+    return null;
+  }
   if (res.headers.get('X-OpenTV-Auth') === 'required') return null;
   // Older servers can return plain text "ok". A requested root still needs a positive match.
   const health = await res.json().catch((error: unknown) => {
@@ -93,26 +110,50 @@ export async function probeOriginHealth(origin: string, timeoutMs = 1_500, proje
   return !!await readOriginHealth(origin, timeoutMs, projectsRoot);
 }
 
+function checkOfflineLibrary(reported: string | undefined, local: string) {
+  if (!sameProjectRoot(reported, local)) {
+    throw new CliError('library_stale',
+      'The last Studio library does not match the local library. Restart Studio or use --local to select the local library.');
+  }
+}
+
 export async function detectLiveRuntime(
   options: CliClientOptions = {},
+  purpose: 'probe' | 'connect' = 'probe',
 ): Promise<HealthProbeResult | null> {
   const env = options.env ?? process.env;
   const explicitUrl = options.serverUrl?.trim() || env.OPENTV_SERVER_URL?.trim();
   const runtime = await readRuntimeState(resolveRuntimeStatePath(env)).catch(() => null);
 
-  const origin = (explicitUrl || runtime?.origin)?.replace(/\/+$/, '');
-  if (!origin) return null;
+  if (!explicitUrl && !runtime) return null;
+  const origin = (explicitUrl || runtime?.origin || '').replace(/\/+$/, '');
+  const offline = () => {
+    if (purpose === 'probe') return null;
+    if (explicitUrl) {
+      throw new CliError('STUDIO_UNAVAILABLE',
+        'Cannot connect to the requested Studio. Check the server URL or use --local to select the local library.');
+    }
+    const localProjectsDir = requireProjectsLocation(env, options).dir;
+    checkOfflineLibrary(runtime?.projectsDir, localProjectsDir);
+    return { alive: false, origin, runtime: null, localProjectsDir };
+  };
+  if (!origin) return offline();
+
   const matching = runtime?.origin === origin ? runtime : null;
   const location = options.projectsRoot !== undefined || !explicitUrl ? requireProjectsLocation(env, options) : undefined;
   // With no preference, keep discovering servers started with their own workspace.
   const expected = location?.source === 'default' ? undefined : location?.dir;
-  if (expected && matching && !sameProjectRoot(matching.projectsDir, expected)) return null;
+  if (expected && matching && !sameProjectRoot(matching.projectsDir, expected)) {
+    // Embedded previews return a directory mismatch hint without opening a project.
+    return options.previewOnly ? null : offline();
+  }
+  const onUnhealthy = explicitUrl ? unhealthyStudio : checkDiscoveredHealth;
   let projectsDir = matching?.projectsDir;
   if (matching?.apiToken || matching?.mcpToken) {
-    if (!await liveRuntimeSession(matching, unhealthyStudio)) return null;
+    if (!await liveRuntimeSession(matching, onUnhealthy)) return offline();
   } else {
-    const health = await readOriginHealth(origin, undefined, expected);
-    if (!health) return null;
+    const health = await readOriginHealth(origin, undefined, expected, onUnhealthy);
+    if (!health) return offline();
     projectsDir = health.projectsDir ?? projectsDir;
   }
   // A remote server's filesystem is not the CLI's local filesystem.
@@ -147,13 +188,16 @@ export class CliClient {
   }
 
   static async connect(options: CliClientOptions = {}): Promise<CliClient> {
-    if (!options.forceLocal) {
-      const live = await detectLiveRuntime(options);
-      if (live) {
-        return new CliClient('http', live.origin, live.runtime, options, live.localProjectsDir);
-      }
+    const studio = options.forceLocal ? null : await detectLiveRuntime(options, 'connect');
+    if (studio?.alive) {
+      return new CliClient('http', studio.origin, studio.runtime, options, studio.localProjectsDir);
     }
-    return new CliClient('local', null, null, options);
+    return new CliClient('local', null, null, options, studio?.localProjectsDir);
+  }
+
+  // Preferences can change between discovery and the first local tool call.
+  checkLocalLibrary(dir: string) {
+    if (this.mode === 'local' && this.localProjectsDir) checkOfflineLibrary(this.localProjectsDir, dir);
   }
 
   private getLocalDeps(): McpDeps {
@@ -167,14 +211,16 @@ export class CliClient {
       sdkName: 'tracert-mcp-stdio',
       getUserId: getCachedAccountUserId,
     });
-    this.localDeps = createDefaultMcpDeps({
+    const deps = createDefaultMcpDeps({
       env: this.options.env,
       projectsRoot: this.options.projectsRoot,
       configPath: this.options.configPath,
       tracker: this.tracker,
       transport: 'stdio',
     });
-    return this.localDeps;
+    this.checkLocalLibrary(deps.projectStore.projectsRoot);
+    this.localDeps = deps;
+    return deps;
   }
 
   listToolCatalog(): McpToolCatalogEntry[] {

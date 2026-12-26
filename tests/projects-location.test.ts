@@ -1,3 +1,4 @@
+import JSZip from 'jszip';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { execFile, spawnSync } from 'node:child_process';
@@ -8,7 +9,7 @@ import { createServer as createHttpServer } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { detectLiveRuntime } from '../cli/client.ts';
+import { CliClient, detectLiveRuntime } from '../cli/client.ts';
 import { runCli } from '../cli/index.ts';
 import { integrationConfig, integrationPatch } from '../integrations/dsh/config.ts';
 import { resolveIsolatedDesktopHome } from '../server/config-path.ts';
@@ -571,13 +572,15 @@ test('CLI keeps HTTP transport for older servers without projectsDir', async t =
 });
 
 function cliChild(cwd: string, env: NodeJS.ProcessEnv, ...args: string[]) {
-  return new Promise<{ exit: number; code?: string; data?: { projects: { name: string }[] } }>((resolve, reject) => {
+  return new Promise<{ exit: number; code?: string; message?: string; data?: { projects: { name: string }[] } }>((resolve, reject) => {
     execFile(process.execPath, ['--experimental-strip-types', path.resolve('cli/index.ts'), ...args], {
       cwd, env: { ...env, SystemRoot: rawProcessEnv().SystemRoot }, timeout: 30_000,
     }, (error, stdout, stderr) => {
       try {
         const result = JSON.parse(stdout);
-        resolve({ exit: Number(error?.code ?? 0), code: result.error?.code, data: result.data });
+        resolve({
+          exit: Number(error?.code ?? 0), code: result.error?.code, message: result.error?.message, data: result.data,
+        });
       } catch {
         reject(error ?? new Error(stderr));
       }
@@ -651,7 +654,7 @@ for (const state of ['missing', 'replaced', 'busy']) {
   });
 }
 
-test('desktop session health preserves library errors before sending credentials', async t => {
+test('desktop session health preserves library errors and skips offline commands', async t => {
   const { env, home, active, old, beforeRemove } = await fixture(t);
   useEnvironment(t, { ...env, OPENTV_DESKTOP_APP: '1', OPENTV_AUTO_CONNECT_MCP: '0' });
   const server = await createServer({
@@ -663,14 +666,126 @@ test('desktop session health preserves library errors before sending credentials
   const list = () => cliChild(home, env, 'project', 'list');
   assert.equal((await list()).data?.projects[0].name, 'Desktop project');
   await rename(active, old);
-  assert.deepEqual(await list(), { exit: 1, code: 'library_missing', data: undefined });
+  const failure = await list();
+  assert.equal(failure.exit, 1);
+  assert.equal(failure.code, 'library_missing');
+  assert.equal(failure.data, undefined);
+  let requests = 0;
+  server.server.on('request', () => requests++);
+  for (const args of [
+    ...['image', 'video', 'audio'].map(kind => [kind, 'Preview', '--dry-run']),
+    ['project', 'use', '--schema'], ['tool', 'list'], ['tool', 'schema', 'opentv_list_projects'], ['skills', 'list'],
+  ]) {
+    const result = await cliChild(home, env, ...args);
+    assert.equal(result.exit, 0, args.join(' '));
+    assert.ok(result.data);
+  }
+  assert.equal(requests, 0);
   assert.equal(existsSync(active), false);
   assert.equal(existsSync(path.join(home, 'OpenTVProjects')), false);
 });
 
-test('CLI uses the local library when no server is listening', async t => {
+for (const source of ['flag', 'environment', 'runtime']) {
+  test('CLI preserves the current archive when Studio stops: ' + source, async t => {
+    const { home, env, profile, active } = await fixture(t);
+    useEnvironment(t, env);
+    const local = new ProjectStore(path.join(home, 'OpenTVProjects'));
+    await local.createProject({ id: 'same', name: 'Earlier cut' });
+    const server = await createServer({
+      projectsDir: active, configPath: env.OPENTV_CONFIG_PATH, enableWatcher: false, writeRuntimeState: false,
+    });
+    const { url, port } = await server.listen(0, '127.0.0.1');
+    const runtime = path.join(profile, 'runtime.json');
+    const environment = source === 'environment' ? { ...env, OPENTV_SERVER_URL: url } : env;
+    const selected = source === 'flag' ? ['--server-url', url] : [];
+    const out = path.join(home, 'final.opendesign-tv.zip');
+    const run = (...args: string[]) => cliChild(home, environment, 'project', ...args, ...selected);
+    const save = () => run('export', 'same', '--out', out);
+    try {
+      await server.store.createProject({ id: 'same', name: 'Current cut' });
+      if (source === 'runtime') {
+        await writeFile(runtime, JSON.stringify({ port, origin: url, mcpUrl: url + '/mcp', projectsDir: active }));
+      }
+      assert.equal((await save()).exit, 0);
+    } finally {
+      await server.close();
+    }
+    const good = await readFile(out);
+    const zip = await JSZip.loadAsync(good);
+    assert.equal(JSON.parse(await zip.file('current-cut/project.json')!.async('string')).name, 'Current cut');
+    const failed = await save();
+    assert.ok(good.equals(await readFile(out)), 'the older local project overwrote the archive');
+    assert.equal(failed.exit, 1);
+    assert.equal(failed.code, source === 'runtime' ? 'library_stale' : 'STUDIO_UNAVAILABLE');
+    assert.match(failed.message ?? '', /--local/);
+    assert.equal((await run('list', '--local')).data?.projects[0].name, 'Earlier cut');
+    if (source === 'runtime') {
+      assert.equal((await run('list', '--projects-dir', active)).data?.projects[0].name, 'Current cut');
+    }
+  });
+}
+
+test('offline execution rechecks the library when opening the local store', async t => {
+  const { home, profile, env, file, active, config } = await fixture(t);
+  useEnvironment(t, env);
+  const projectsDir = path.join(home, 'OpenTVProjects');
+  await new ProjectStore(projectsDir).createProject({ id: 'same', name: 'Current cut' });
+  await new ProjectStore(active).createProject({ id: 'same', name: 'Earlier cut' });
+  const origin = 'http://127.0.0.1:1';
+  await writeFile(path.join(profile, 'runtime.json'), JSON.stringify({ port: 1, origin, mcpUrl: origin + '/mcp', projectsDir }));
+  const client = await CliClient.connect({ env });
+  t.after(() => client.close());
+  assert.equal(client.mode, 'local');
+  config.active = identifyLibrary(active);
+  await writeFile(file, JSON.stringify(config));
+  const outputPath = path.join(home, 'final.opendesign-tv.zip');
+  await assert.rejects(client.callTool('opentv_export_project', { projectId: 'same', outputPath }), { code: 'library_stale' });
+  assert.equal(existsSync(outputPath), false);
+});
+
+test('CLI distinguishes a reused runtime port from Studio health failures', async t => {
+  const { env, home, profile, beforeRemove } = await fixture(t);
+  useEnvironment(t, env);
+  const projectsDir = path.join(home, 'OpenTVProjects');
+  await new ProjectStore(projectsDir).createProject({ name: 'Local copy' });
+  let status = 404;
+  let marked = false;
+  const server = createHttpServer((req, res) => {
+    req.resume();
+    if (!status) return;
+    if (marked) res.setHeader('X-OpenTV-Instance', 'studio');
+    res.writeHead(status).end('Not found');
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  beforeRemove(() => new Promise<void>(resolve => server.close(() => resolve())));
+  const address = server.address();
+  assert.ok(address && typeof address === 'object');
+  const origin = 'http://127.0.0.1:' + address.port;
+  const list = () => cliChild(home, env, 'project', 'list');
+  for (const session of [{}, {
+    managedBy: 'desktop-sidecar', host: '127.0.0.1', pid: process.pid, instance: 'studio', mcpToken: 'fixture',
+  }]) {
+    await writeFile(path.join(profile, 'runtime.json'), JSON.stringify({
+      port: address.port, origin, mcpUrl: origin + '/mcp', projectsDir, ...session,
+    }));
+    marked = false;
+    status = 404;
+    assert.equal((await list()).data?.projects[0].name, 'Local copy');
+    marked = true;
+    assert.equal((await list()).code, 'STUDIO_UNHEALTHY');
+    marked = false;
+    status = 503;
+    assert.equal((await list()).code, 'STUDIO_UNHEALTHY');
+  }
+  status = 0;
+  const timeout = await cliChild(home, env, 'project', 'list', '--server-url', origin);
+  assert.equal(timeout.exit, 1);
+  assert.match(timeout.message ?? '', /--local/);
+});
+
+test('CLI uses the local library when no server has been selected', async t => {
   const { env, home } = await fixture(t);
-  const result = await cliChild(home, env, 'project', 'list', '--server-url', 'http://127.0.0.1:1');
+  const result = await cliChild(home, env, 'project', 'list');
   assert.equal(result.exit, 0);
   assert.deepEqual(result.data?.projects, []);
   assert.ok(existsSync(path.join(home, 'OpenTVProjects')));
