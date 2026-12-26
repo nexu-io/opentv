@@ -2,9 +2,28 @@ import { canonicalizeVideoMode } from './model-capabilities.ts';
 import { getOrderedIncomingEntries } from './media-refs.ts';
 import type { AssetRef, CanvasDocument, CanvasNode, NodeType, StoryEntity } from './types.ts';
 
+function connectedText(source: CanvasNode, target?: NodeType) {
+  const { prompt, outputText, mode, scriptShots, takeHistory } = source.data;
+  const output = outputText?.trim();
+  const input = prompt?.trim();
+  if (target === 'image' && source.type === 'script' && mode === 'manual' && scriptShots?.length) {
+    // Caption edits rewrite outputText. Use the current visual brief unless
+    // the input is itself the serialized shot list copied by asset-drop.ts.
+    if (input) {
+      const imported = /^Shot \d+ \[.*?\] \(\d+(?:\.\d+)?s\):/.test(input);
+      return imported && output ? output : input;
+    }
+    // Clearing the brief must also suppress its cached copy from a manual run.
+    if (output && takeHistory?.some(take => take.mode === 'manual' &&
+        take.prompt?.trim() === output && take.textContent?.trim() === output)) return;
+  }
+  return output || input;
+}
+
 export function upstreamTextParts(
   entries: readonly { source: CanvasNode }[],
   planned?: ReadonlySet<string>,
+  target?: NodeType,
 ): string[] {
   const parts: string[] = [];
   const seen = new Set<string>();
@@ -12,7 +31,7 @@ export function upstreamTextParts(
     if (source.type !== 'text' && source.type !== 'script' && source.type !== 'director') continue;
     if (seen.has(source.id)) continue;
     seen.add(source.id);
-    const text = source.data.outputText?.trim() || source.data.prompt?.trim();
+    const text = connectedText(source, target);
     if (text) parts.push(text);
     else if (planned?.has(source.id)) parts.push(`__planned_text__:${source.id}`);
   }
