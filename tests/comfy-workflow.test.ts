@@ -99,6 +99,7 @@ test('numbered edit inputs follow canvas order and reuse uploads for repeated sl
     '1': { class_type: 'LoadImage', inputs: { image: '{{REF_IMAGE_2}}' } },
     '2': { class_type: 'LoadImage', inputs: { image: '{{REF_IMAGE_1}}' } },
     '3': { class_type: 'CustomEdit', inputs: { text: '{{PROMPT}}', refs: ['{{REF_IMAGE_1}}', '{{REF_IMAGE_2}}'] } },
+    '4': { class_type: 'SaveImage', inputs: { filename_prefix: 'scene-{{REF_IMAGE_2}}' } },
   };
   const referenceImages = [makeValidPng(255, 0, 0), makeValidPng(0, 0, 255)];
   await generateLocalImage({ ...options, referenceImages, prompt: 'literal {{REF_IMAGE_2}}' },
@@ -110,7 +111,24 @@ test('numbered edit inputs follow canvas order and reuse uploads for repeated sl
   assert.equal(submitted['1'].inputs.image, second);
   assert.equal(submitted['2'].inputs.image, first);
   assert.deepEqual(submitted['3'].inputs, { text: 'literal {{REF_IMAGE_2}}', refs: [first, second] });
+  assert.equal(submitted['4'].inputs.filename_prefix, 'scene-' + second);
 });
+
+for (const engine of ['comfyui', 'freevideo']) {
+  test(engine + ' rejects a filename-only image edit reference before either upload', async t => {
+    const { requests } = backend(t);
+    const beforeDispatch = t.mock.fn(async () => {});
+    const edit = {
+      '1': { class_type: 'CustomEdit', inputs: { text: '{{PROMPT}}', image: '{{REF_IMAGE_1}}' } },
+      '2': { class_type: 'SaveImage', inputs: { filename_prefix: '{{REF_IMAGE_2}}' } },
+    };
+    const env = { OPENTV_LOCAL_H3_IMAGE_EDIT_WORKFLOW: JSON.stringify(edit) };
+    await assert.rejects(generateLocalImage({ ...options, notes: 'engine=' + engine, beforeDispatch,
+      referenceImages: [makeValidPng(), makeValidPng(0, 0, 255)] }, env), /REF_IMAGE_2.*image input/i);
+    assert.equal(beforeDispatch.mock.callCount(), 0);
+    assert.deepEqual(requests, []);
+  });
+}
 
 test('missing, extra or non-contiguous image slots fail before dispatch or upload', async t => {
   const { requests } = backend(t);
