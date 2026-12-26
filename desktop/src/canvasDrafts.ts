@@ -60,7 +60,9 @@ export function openDrafts(filename: string, location?: ProjectsLocation) {
         const known = location.knownRoots.find(root => relative(root.path, folder) === '');
         const saved = row.library ?? null;
         const pathOnly = saved === null || saved === byPath(folder);
-        const owner = pathOnly ? identity(known?.id, known?.volumeId) ?? saved : String(saved);
+        // Drafts from builds without ownership still belong to a registered folder.
+        const other = identity(known?.id, known?.volumeId) ?? saved ?? (known ? byPath(folder) : null);
+        const owner = !pathOnly ? String(saved) : relative(location.dir, folder) === '' ? active : other;
         if (owner && owner !== active && owner !== byPath(location.dir)) {
           if (owner !== saved) bind.run(slot, owner, folder, -1);
           continue;

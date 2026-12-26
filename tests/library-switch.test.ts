@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { findActivation, parseOpenTargetArgs } from '../desktop/src/activation.ts';
 import { uploadBundle } from '../desktop/src/import-bundle.ts';
 import { decodeDraft, type DraftKey } from '../shared/canvas-drafts.ts';
-import { desktopDrafts } from '../desktop/src/canvasDrafts.ts';
+import { desktopDrafts, openDrafts } from '../desktop/src/canvasDrafts.ts';
 import * as libraryService from '../desktop/src/libraryService.ts';
 import { createMaintenance } from '../desktop/src/maintenance.ts';
 import { waitForSidecar } from '../desktop/src/sidecar-ipc.ts';
@@ -522,8 +522,9 @@ for (const moved of [false, true]) {
   });
 }
 
-for (const fields of [[], ['id']] as const) {
-  test('offline drafts of a preference with ' + (fields.length ? 'no volume' : 'only a path') + ' survive a return', async t => {
+for (const [fields, older] of [[[], false], [['id'], false], [[], true], [['id'], true]] as const) {
+  test('offline drafts of a preference with ' + (fields.length ? 'no volume' : 'only a path') +
+      (older ? ' from an earlier build' : '') + ' survive a return', async t => {
     const f = await fixture(t);
     const root = identifyLibrary(f.old);
     const active = { path: f.target, ...(fields.length ? { id: identifyLibrary(f.target).id } : {}) };
@@ -532,8 +533,10 @@ for (const fields of [[], ['id']] as const) {
     const open = () => desktopDrafts(f.profile, 'prod', requireProjectsLocation(f.env));
     const key: DraftKey = ['local', path.join(f.target, 'work'), 'work', 'canvas', 'writer'];
     const linked: DraftKey = ['local', path.join(f.home, 'linked'), 'linked', 'canvas', 'writer'];
-    const before = open();
-    for (const item of [key, linked]) before.run({ action: 'put', key: item, payload: '{}', writeId: 'edit' });
+    const before = older ? openDrafts(path.join(f.profile, 'canvas-drafts-prod.sqlite')) : open();
+    // Without an owner, a linked path outside the folder cannot be attributed.
+    const kept = older ? [key] : [key, linked];
+    for (const item of kept) before.run({ action: 'put', key: item, payload: '{}', writeId: 'edit' });
     before.close();
     await fs.rename(f.target, f.target + ' offline');
     await repair(f.file, f.env, 'back', undefined, f.options.detect);
@@ -550,10 +553,25 @@ for (const fields of [[], ['id']] as const) {
     await f.start();
     const restored = open();
     f.cleanup(restored.close);
-    assert.deepEqual(new Set(restored.run({ action: 'list', scope: 'local' }).keys?.map(item => item[1])), new Set([key[1], linked[1]]));
+    assert.deepEqual(new Set(restored.run({ action: 'list', scope: 'local' }).keys?.map(item => item[1])), new Set(kept.map(item => item[1])));
     assert.equal(restored.run({ action: 'read', key }).payload, '{}');
   });
 }
+
+test('a path-only active folder keeps its drafts when it is also a registered folder', async t => {
+  const f = await fixture(t);
+  const root = identifyLibrary(f.target);
+  await fs.writeFile(f.file, JSON.stringify({ schemaVersion: 1, revision: 2, active: { path: f.target },
+    knownRoots: [{ path: f.target, id: root.id, volumeId: root.volumeId }] }));
+  const key: DraftKey = ['local', path.join(f.target, 'work'), 'work', 'canvas', 'writer'];
+  for (let i = 0; i < 2; i++) {
+    const drafts = desktopDrafts(f.profile, 'prod', requireProjectsLocation(f.env));
+    f.cleanup(drafts.close);
+    if (!i) drafts.run({ action: 'put', key, payload: '{}', writeId: 'edit' });
+    assert.deepEqual(drafts.run({ action: 'list', scope: 'local' }).keys, [key]);
+    assert.equal(drafts.hasDrafts(), true);
+  }
+});
 
 test('legacy roots require the saved path and every available identity field', async t => {
   const f = await fixture(t);
