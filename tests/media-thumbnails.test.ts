@@ -1,15 +1,13 @@
 import assert from 'node:assert/strict';
-import { existsSync, statSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { copyFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
-import { browserTestConfig, launchBrowser, resolveChromeBinary } from './helpers/browser.ts';
+import { launchBrowser, resolveChromeBinary } from './helpers/browser.ts';
 import { VALID_MP4_BUFFER } from './fixtures/media.ts';
 import { thumbnailServer } from './fixtures/thumbnail-server.ts';
 
-const configured = browserTestConfig.executablePath;
-const executablePath = configured && statSync(configured, { throwIfNoEntry: false })?.isFile()
-  ? configured : resolveChromeBinary();
+const executablePath = resolveChromeBinary();
 
 test('a large gallery and canvas allocate players only on demand and cull offscreen nodes', async t => {
   if (!executablePath || !existsSync('web/dist/index.html')) return t.skip('Requires npm run build and CHROME_PATH');
