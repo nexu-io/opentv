@@ -342,6 +342,8 @@ For **first and last frames** on [Runway](https://docs.dev.runwayml.com/api), us
 
 Within a running server, retries with the same endpoint, account, idempotency key and payload reuse the accepted job ID. If submission was interrupted before an ID arrived, check the provider’s orders before creating a new job. Transient status lookup failures retry the same accepted job. The server does not automatically resubmit or switch providers. At 10,000 retained keys, new keyed orders are blocked to preserve existing receipts and unresolved submissions.
 
+For your own **RunPod Serverless** GPU endpoint, [bind a ComfyUI workflow](docs/runpod.md) and connect it with a dedicated key. The queue-based worker supports text-to-image and may incur GPU charges.
+
 For **Agnes text-to-video**, add an OpenAI-compatible provider with the base URL for your key
 ([China](https://agnes-ai.cn/zh-Hans/docs/agnes-video-25) `https://api.agnes-ai.cn/v1` or
 [international](https://agnes-ai.com/en/docs/agnes-video-25) `https://apihub.agnes-ai.com/v1`).
