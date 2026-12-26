@@ -145,6 +145,39 @@ test('rendered voiceovers follow cuts without moving background tracks or explic
   }
 });
 
+test('a saved template keeps captions and the second voice at its cut on a new canvas', async t => {
+  const { server, canvas, project, media } = await fixture(t, true);
+  const row = stitchCases.find(r => r.id === 'E3')!;
+  const { doc, body } = stitchCase(row, canvas, media);
+  const saved = await server.templateStore.saveTemplate({ name: 'Two cuts', nodes: doc.nodes, edges: doc.edges });
+  const copy = await server.templateStore.instantiateCanvas(server.store, project.id, saved.id);
+  const nodeId = copy.canvas.nodes.find(n => n.type === 'editor')!.id;
+  const actual = await renderCase(server, copy.canvas, { ...body, nodeId }, project.rootDir, row.clips);
+  assert.deepEqual(actual, { sub: 'A/B', voice: '-/B' });
+});
+
+test('a template project remaps surviving shot links without reassigning a removed panel by position', async t => {
+  const { server, canvas, media } = await fixture(t);
+  const { doc } = stitchCase({
+    id: 'partial', shots: 'Ad Bz C-', voices: 'A', clips: '', sub: '', voice: '',
+  }, canvas, media);
+  const saved = await server.templateStore.saveTemplate({ name: 'Panels', nodes: doc.nodes, edges: doc.edges });
+  const copy = await server.templateStore.instantiateProject(server.store, saved.id);
+  const nodes = copy.canvas.nodes;
+  const [first, missing, unbound] = nodes.find(n => n.type === 'script')!.data.scriptShots!;
+  assert.equal(first.imageNodeId, nodes.find(n => n.type === 'image')!.id);
+  assert.equal(first.audioNodeId, nodes.find(n => n.type === 'audio')!.id);
+  assert.equal(first.videoNodeId, undefined);
+  assert.equal(first.visualBindingDetached, undefined);
+  assert.equal(missing.imageNodeId, undefined);
+  assert.equal(missing.videoNodeId, undefined);
+  assert.equal(missing.audioNodeId, undefined);
+  assert.equal(missing.visualBindingDetached, true);
+  assert.equal(unbound.visualBindingDetached, undefined);
+  assert.deepEqual(copy.template.nodes.find(n => n.type === 'script')!.data.scriptShots,
+    doc.nodes.find(n => n.type === 'script')!.data.scriptShots);
+});
+
 test('comic template keeps positional captions and independent narration after offline generation', async t => {
   const { server, video, image } = await fixture(t, true);
   const { project, canvas } = await server.templateStore.instantiateProject(server.store, 'tpl-comic-changan-16x9');

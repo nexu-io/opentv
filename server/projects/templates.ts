@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { isWorkflowSource } from '../../shared/node-validation.ts';
 import { isInteractiveWorkflowTemplate } from '../../shared/interactive-cms.ts';
-import { ensureNonOverlappingLayout } from '../../shared/canvas-graph.ts';
+import { ensureNonOverlappingLayout, remapClonedShotBindings } from '../../shared/canvas-graph.ts';
 import type {
   AspectRatio,
   CanvasDocument,
@@ -478,9 +478,10 @@ async function cloneAndRemapTemplateGraph(template: WorkflowTemplate, director: 
     : undefined;
   const idMap = new Map<string, string>();
   const nodes: CanvasNode[] = template.nodes.map((node) => {
-    const newId = `node-${randomUUID().slice(0, 8)}`;
-    idMap.set(node.id, newId);
-    const clonedData = structuredClone(node.data);
+    const clone = structuredClone(node);
+    clone.id = `node-${randomUUID().slice(0, 8)}`;
+    idMap.set(node.id, clone.id);
+    const clonedData = clone.data;
     if (template.builtin && template.id === 'tpl-short-drama-9x16' && node.type === 'director') clonedData.label = director;
     if (!isWorkflowSource(template, node)) clonedData.status = 'idle';
     for (const key of ['imageMask', 'videoUpscaleUrl', 'referenceLinks', 'lastJobId', 'videoOrderCheck', 'errorMessage']) {
@@ -489,13 +490,10 @@ async function cloneAndRemapTemplateGraph(template: WorkflowTemplate, director: 
     // A/B comparisons need distinct video families even when only one alternative exists.
     const compare = template.id === 'tpl-ab-compare-h3-happywan' && node.type === 'video';
     routing?.bind(node.type, clonedData, !compare, !compare);
-    return {
-      ...structuredClone(node),
-      id: newId,
-      data: clonedData,
-    };
+    return clone;
   });
 
+  remapClonedShotBindings(nodes, idMap);
   const edges: CanvasEdge[] = template.edges
     .filter((e) => idMap.has(e.source) && idMap.has(e.target))
     .map((edge) => ({

@@ -147,6 +147,20 @@ export function computeQuickSpawnPosition(
   return { x: candidateX, y: candidateY };
 }
 
+// Call after all cloned nodes have IDs. A shot that lost its last visual
+// must stay detached so an unrelated clip cannot inherit its caption by position.
+export function remapClonedShotBindings(nodes: readonly CanvasNode[], idMap: ReadonlyMap<string, string>) {
+  for (const { data } of nodes) {
+    for (const shot of data.scriptShots ?? []) {
+      const hadVisual = shot.imageNodeId || shot.videoNodeId;
+      if (shot.imageNodeId) shot.imageNodeId = idMap.get(shot.imageNodeId);
+      if (shot.videoNodeId) shot.videoNodeId = idMap.get(shot.videoNodeId);
+      if (hadVisual && !shot.imageNodeId && !shot.videoNodeId) shot.visualBindingDetached = true;
+      if (shot.audioNodeId) shot.audioNodeId = idMap.get(shot.audioNodeId);
+    }
+  }
+}
+
 // Saved shot bindings identify the current version even after reload. Do not infer
 // ownership from translated labels, node order or the positions of earlier versions.
 export function getDirectorBranches(nodes: CanvasNode[], edges: CanvasEdge[]) {
