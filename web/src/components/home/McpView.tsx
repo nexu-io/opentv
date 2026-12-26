@@ -359,14 +359,6 @@ export function McpView() {
   };
 
   const endpointUrl = mcpConfig?.endpoint ?? DEFAULT_MCP_URL;
-  const endpointPort = useMemo(() => {
-    try {
-      const parsed = new URL(endpointUrl);
-      return parsed.port || (parsed.protocol === 'https:' ? '443' : '80');
-    } catch {
-      return String(DEFAULT_OPENTV_PORT);
-    }
-  }, [endpointUrl]);
   const stdioCmd = mcpConfig?.stdioCommand ?? 'npm run mcp --silent';
   const timeoutSec = mcpConfig?.recommendedTimeoutSec ?? 1200;
 
@@ -475,6 +467,13 @@ export function McpView() {
   }, [refreshMcpConfig, refreshAgents]);
 
   const activeClient = sortedClients.find((c) => c.id === activeClientId) ?? sortedClients[0];
+  const clientEndpoint = activeClient?.httpEndpoint ?? endpointUrl;
+  const endpointPort = useMemo(() => {
+    try {
+      const parsed = new URL(clientEndpoint);
+      return parsed.port || (parsed.protocol === 'https:' ? '443' : '80');
+    } catch { return String(DEFAULT_OPENTV_PORT); }
+  }, [clientEndpoint]);
   const activeConn = activeClient?.connection;
   const activeConnStatus = activeConn?.status ?? 'not_installed';
   const SetupIcon = activeConnStatus === 'outdated'
@@ -1340,7 +1339,7 @@ export function McpView() {
                       <div>
                         <div className="otv-mcp-field-label">{t.plugins.mcpEndpoint}</div>
                         <div className="otv-kv-copy">
-                          <code title={endpointUrl}>{endpointUrl}</code>
+                          <code title={clientEndpoint}>{clientEndpoint}</code>
                           <Button
                             type="button"
                             variant="outline"

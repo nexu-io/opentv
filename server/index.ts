@@ -3243,12 +3243,12 @@ export async function createServer(
     const { listMcpResourceCatalogAsync } = await import('./mcp/tools.ts');
     const { getClientConfigs } = await import('./mcp/http.ts');
     const resources = await listMcpResourceCatalogAsync(skillStore);
-    const baseConfig = getClientConfigs(origin, REPO_ROOT, resources, session());
     if (mcpToken) c.header('Cache-Control', 'no-store');
     const statusReport = await inspectMcpHostStatuses({
       ...mcpHostOptions(),
-      endpoint: baseConfig.endpoint,
+      endpoint: `${origin.replace(/\/+$/, '')}/mcp`,
     });
+    const baseConfig = getClientConfigs(origin, REPO_ROOT, resources, session(), statusReport);
     return c.json({
       ...baseConfig,
       translocated: statusReport.translocated,
@@ -3341,7 +3341,7 @@ export async function createServer(
         ...mcpHostOptions(),
         host,
         transport: body.transport ?? 'stdio',
-        endpoint: `${origin.replace(/\/+$/, '')}/mcp`,
+        studioEndpoint: `${origin.replace(/\/+$/, '')}/mcp`,
         installSkills: body.installSkills ?? true,
         dryRun: body.dryRun ?? false,
         force: body.force ?? false,
