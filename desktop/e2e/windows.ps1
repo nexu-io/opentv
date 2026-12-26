@@ -3,6 +3,7 @@ param(
   [string]$Action, [string]$Root, [string]$Installer, [string]$Report, [int]$Sidecar,
   [ValidateSet('HKCU','HKLM')][string]$Scope = 'HKCU',
   [ValidateSet('Clean','DeepLink','Update','MissingOwner')][string]$Fixture = 'Clean',
+  [ValidateSet('Transient','Persistent')][string]$ExecutableLock,
   [ValidateRange(0, 15000)][int]$CleanupTimeoutMs = 15000
 )
 $ErrorActionPreference = 'Stop'
@@ -199,6 +200,13 @@ if ($Action -in 'Window','Close') {
   return
 }
 
+if ($ExecutableLock) {
+  if ($Action -ne 'Uninstall' -or $env:OPENTV_DISPOSABLE_USER -ne '1') {
+    throw 'Executable lock tests require Uninstall on a disposable Windows user'
+  }
+  Assert-Installed
+  Assert-Protocols $exe HKCU
+}
 if ($Action -eq 'Rollback' -and $env:OPENTV_DISPOSABLE_USER -ne '1') {
   throw 'Rollback requires a disposable Windows user'
 }
@@ -238,16 +246,37 @@ try {
     if ($Action -eq 'Rollback') {
       $lock = [IO.File]::Open((Join-Path $Root 'resources/app.asar'), 'Open', 'Read', 'Read')
     }
-    $process = Start-Process -FilePath $Installer -ArgumentList $argsLine -Wait -PassThru
+    if ($ExecutableLock) {
+      # Allow cleanup-cli to run, but deny FILE_SHARE_DELETE. Start the hold
+      # interval on the first failed delete so slow startup cannot hide a bug.
+      $record.executableLock = $ExecutableLock
+      $lock = [IO.File]::Open($exe, 'Open', 'Read', 'ReadWrite')
+      $process = Start-Process -FilePath $Installer -ArgumentList $argsLine -PassThru
+      $timer = [Diagnostics.Stopwatch]::StartNew()
+      while (!$process.HasExited -and $timer.Elapsed.TotalSeconds -lt 45) {
+        $stages = Get-ChildItem -LiteralPath $dir -Filter '*.opentv-stage' |
+          ForEach-Object { Get-Content -Raw -LiteralPath $_.FullName }
+        if ('executable-busy' -in $stages) { break }
+        Start-Sleep -Milliseconds 50
+      }
+      if ($ExecutableLock -eq 'Transient') {
+        Start-Sleep -Seconds 3
+        $lock.Dispose()
+        $lock = $null
+      }
+      if (!$process.WaitForExit(15000)) { throw 'Uninstaller exceeded lock test deadline' }
+    } else {
+      $process = Start-Process -FilePath $Installer -ArgumentList $argsLine -Wait -PassThru
+    }
     $record.exit = $process.ExitCode
   } finally {
     if ($lock) { $lock.Dispose() }
   }
-  if ($Action -eq 'Rollback') {
+  if ($Action -eq 'Rollback' -or $ExecutableLock -eq 'Persistent') {
     if ($record.exit -ne 2) { throw "Expected NSIS Abort (2), got $($record.exit)" }
     Assert-Protocols $exe HKCU
   } elseif ($record.exit -ne 0) { throw "NSIS $Action failed with exit $($record.exit)" }
-  if ($Action -eq 'Uninstall') {
+  if ($Action -eq 'Uninstall' -and $ExecutableLock -ne 'Persistent') {
     $record.updaterCache = Test-Path (Join-Path $env:LOCALAPPDATA '@opentvdesktop-updater\installer.exe')
     $record.pending = Test-Path (Join-Path $env:LOCALAPPDATA '@opentvdesktop-updater\pending')
     $record.launcher = Test-Path (Join-Path $env:USERPROFILE '.opentv\run-mcp.mjs')
@@ -258,11 +287,16 @@ try {
 } finally {
   $record.stages = @(Get-ChildItem -LiteralPath $dir -Filter '*.opentv-stage' -ErrorAction SilentlyContinue |
     Sort-Object LastWriteTime | ForEach-Object { Get-Content -Raw -LiteralPath $_.FullName } |
-    Where-Object { $_ -match '^(install-init|installed|uninstall-init|uninstalled)$' })
+    Where-Object { $_ -match '^(install-init|installed|uninstall-init|uninstalled|executable-busy|executable-delete-failed)$' })
   $record | ConvertTo-Json -Compress | Add-Content -LiteralPath $log
   if ($created) { Remove-Item -LiteralPath $dir -Recurse -Force }
 }
-if ($Action -eq 'Rollback') {
+if ($ExecutableLock -and 'executable-busy' -notin $record.stages) { throw 'Lock was not exercised' }
+if ($ExecutableLock -eq 'Persistent') {
+  if ('executable-delete-failed' -notin $record.stages -or 'uninstalled' -in $record.stages) {
+    throw 'Expected a failed executable delete without uninstall success'
+  }
+} elseif ($Action -eq 'Rollback') {
   if ('uninstall-init' -notin $record.stages -or 'uninstalled' -in $record.stages) {
     throw 'Expected an aborted upgrade uninstall'
   }

@@ -30,6 +30,24 @@ Inspect `sculta/smoke.log`, the GLB and PNG in `desktop-e2e-Windows-x64`. Match 
 
 For a non-public Windows build the first install also tests rollback before launch. The driver locks `resources/app.asar` against renames, runs one copy of the installed uninstaller with `--updated` and stops after NSIS aborts. This simulates cancelling further retries. It verifies the installation, both HKCU commands and the merged HKCR view, then the smoke test launches the restored app. To run just the rollback check on an existing disposable per-user install, use `pwsh -File desktop/e2e/windows.ps1 Rollback -Root "<install directory>" -Report "<existing report directory>"` with the app closed.
 
+To test a busy executable on a fresh disposable Windows account, run these steps from the repository root with the app closed. Use a build from the revision under test and the channel variables above.
+
+```powershell
+$env:OPENTV_DISPOSABLE_USER = '1'
+$env:OPENTV_REQUIRE_NSIS_LOG = '1'
+$installer = Get-Item desktop/release/*-setup.exe
+$report = New-Item -ItemType Directory (Join-Path $env:TEMP ([guid]::NewGuid().ToString()))
+$root = Join-Path $report.FullName '安装 OpenTV'
+$driver = 'desktop/e2e/windows.ps1'
+pwsh -File $driver Preflight -Root $root &&
+  pwsh -File $driver Install -Root $root -Installer $installer.FullName -Report $report &&
+  pwsh -File $driver Rollback -Root $root -Report $report &&
+  pwsh -File $driver Uninstall -Root $root -Report $report -ExecutableLock Persistent &&
+  pwsh -File $driver Uninstall -Root $root -Report $report -ExecutableLock Transient
+```
+
+Both cases hold `OpenTV.exe` without delete sharing. Persistent expects an abort with the installation and protocols available for retry. Transient releases the handle three seconds after the first failed delete and requires a clean uninstall. To reproduce on an older installer, omit Persistent and inspect `nsis.jsonl` for the leftover executable.
+
 For scope changes use a fresh Windows VM snapshot for **each** case. Run PowerShell 7 elevated as the same disposable user for both installs. Use the installer from the revision under test and set `$env:OPENTV_UPDATE_CHANNEL = 'test'` for a candidate. The driver leaves the machine installation in place for inspection. Restore the snapshot afterwards.
 
 ```powershell

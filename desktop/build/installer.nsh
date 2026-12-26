@@ -429,13 +429,49 @@
   FunctionEnd
 !endif
 
+# Builder's plain uninstall runs RMDir /r once and ignores errors. Remove
+# only the installed executable here, while a failure can still leave the
+# uninstaller and registry entries intact for a later attempt.
+!macro removeAppExecutable
+  Push $0
+  Push $1
+  Push $2
+  StrCpy $0 40
+  ${Do}
+    System::Call 'kernel32::DeleteFileW(w "$INSTDIR\${APP_EXECUTABLE_FILENAME}") i.r1 ?e'
+    Pop $2
+    ${If} $1 != 0
+    ${OrIf} $2 == 2  # file already absent
+    ${OrIf} $2 == 3  # path already absent
+      ${ExitDo}
+    ${EndIf}
+    # Mapped images can report access denied instead of a sharing violation.
+    ${If} $2 == 5
+    ${OrIf} $2 == 32
+    ${OrIf} $2 == 33
+      ${If} $0 > 0
+        ${If} $0 == 40
+          !insertmacro openTvStage "executable-busy"
+        ${EndIf}
+        Sleep 250
+        IntOp $0 $0 - 1
+        ${Continue}
+      ${EndIf}
+    ${EndIf}
+    !insertmacro openTvStage "executable-delete-failed"
+    Abort "Cannot remove ${APP_EXECUTABLE_FILENAME} (Windows error $2). Close the app and retry uninstall."
+  ${Loop}
+  Pop $2
+  Pop $1
+  Pop $0
+  ClearErrors
+!macroend
+
 # electron-builder invokes the old uninstaller during upgrades too.
 !macro customUnInstall
   # This hook runs before un.atomicRMDir. On a locked file, un.restoreFiles
   # rolls back only the files and aborts. Leave protocol changes to customInstall.
   ${IfNot} ${isUpdated}
-    !insertmacro removeOwnedProtocol SHELL_CONTEXT "${DEEP_LINK_PROTOCOL_KEY}" "$INSTDIR"
-    !insertmacro removeOwnedProtocol SHELL_CONTEXT "${UPDATE_PROTOCOL_KEY}" "$INSTDIR"
     # Only stable owns the automatic host setup. Uninstalling a candidate
     # must not restore the shared agent settings from under the stable app.
     !if "${APP_ID}" == "io.opentv.desktop"
@@ -444,10 +480,11 @@
       nsExec::Exec /TIMEOUT=30000 '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" "$INSTDIR\resources\app-server\server\mcp\cleanup-cli.mjs"'
       Pop $0
       System::Call 'kernel32::SetEnvironmentVariable(t "ELECTRON_RUN_AS_NODE", p 0)'
-      ${If} $0 != "0"
-        DetailPrint "Some local agent settings could not be restored."
-      ${EndIf}
+      ${IfThen} $0 != "0" ${|} DetailPrint "Some local agent settings could not be restored." ${|}
       Pop $0
     !endif
+    !insertmacro removeAppExecutable
+    !insertmacro removeOwnedProtocol SHELL_CONTEXT "${DEEP_LINK_PROTOCOL_KEY}" "$INSTDIR"
+    !insertmacro removeOwnedProtocol SHELL_CONTEXT "${UPDATE_PROTOCOL_KEY}" "$INSTDIR"
   ${EndIf}
 !macroend
