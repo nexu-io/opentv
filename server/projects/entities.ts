@@ -59,9 +59,8 @@ function extractJsonArrayOrObject(raw: string): unknown {
 
 function deterministicFallbackEntities(text: string): StoryEntity[] {
   const entities: StoryEntity[] = [];
-  const lower = text.toLowerCase();
 
-  // Heuristic match for named characters or roles in Chinese / English scripts
+  // Recover only names found in the script. A sample lead or location would become project data.
   const matches = new Set<string>();
   const cnNames = text.match(/(?:侦探|剑客|黑客|主角|女主|男主|少女|总裁)?[林苏沈顾陈陆江叶秦白][\u4e00-\u9fa5]{1,2}/g) ?? [];
   for (const m of cnNames) {
@@ -83,36 +82,14 @@ function deterministicFallbackEntities(text: string): StoryEntity[] {
     });
   }
 
-  if (entities.length === 0) {
-    entities.push({
-      id: `ent-${randomUUID().slice(0, 6)}`,
-      name: lower.includes('cyber') || text.includes('长安') ? '沈清' : '林夜',
-      kind: 'character',
-      description: '主角（自动提取）',
-      visualPrompt:
-        'Consistent East Asian lead character, expressive eyes, cinematic tailored costume, clean reference portrait',
-      voiceId: CAST_VOICES[0],
-    });
-  }
-
-  entities.push({
-    id: `ent-${randomUUID().slice(0, 6)}`,
-    name: text.includes('长安') ? '赛博朱雀夜街' : '霓虹雨夜街头',
-    kind: 'scene',
-    description: '核心主场景环境',
-    visualPrompt:
-      'Atmospheric cinematic main scene backdrop, consistent architectural lighting and wet ground reflections',
-  });
-
   return entities;
 }
 
 function normalizeEntities(raw: unknown): StoryEntity[] {
-  const arr = Array.isArray(raw)
-    ? raw
-    : raw && typeof raw === 'object' && Array.isArray((raw as Record<string, unknown>).entities)
-      ? ((raw as Record<string, unknown>).entities as Array<Record<string, unknown>>)
-      : [];
+  // Some providers return the script format (characters + shots) instead.
+  const result = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {};
+  const arr = Array.isArray(raw) ? raw : result.entities ?? result.characters;
+  if (!Array.isArray(arr)) return [];
 
   let voiceCounter = 0;
   const out: StoryEntity[] = [];
@@ -148,7 +125,7 @@ function normalizeEntities(raw: unknown): StoryEntity[] {
       kind,
       description: String(rec.description || `${name}`),
       visualPrompt: String(
-        rec.visualPrompt || rec.visual_prompt || rec.description || name,
+        rec.visualPrompt || rec.visual_prompt || rec.promptAnchor || rec.description || name,
       ),
       ...(voiceId ? { voiceId } : {}),
     });
@@ -231,7 +208,7 @@ export async function extractProjectEntities(
 
 ${sourceText}
 
-严格返回 JSON：{"entities":[{"name":"林夜","kind":"character","description":"黑风衣侦探，右眉骨微疤","visualPrompt":"East Asian male detective late 20s, dark trench coat, subtle scar above right eyebrow, damp black hair","voiceId":"Fenrir"}]}`,
+只使用原文中的角色、场景和道具，保留原名，不要虚构。严格返回 JSON 对象，entities 数组中每项包含 name、kind、description、visualPrompt，角色另含 voiceId。无可提取内容时返回 {"entities":[]}。`,
       systemPrompt:
         `你是 ${BRAND.displayName} 影视制片美术总监。只输出合法 JSON 对象，确保 character 的 visualPrompt 精准、可直接用于角色三视图和分镜生成。`,
       responseFormatJson: true,
@@ -242,18 +219,21 @@ ${sourceText}
     opts.signal?.throwIfAborted();
     if (error instanceof LinkError || error instanceof MissingProviderCredentialsError || error instanceof CanvasRevisionConflictError) throw error;
     extracted = deterministicFallbackEntities(sourceText);
+    if (!extracted.length) {
+      // JSON.parse errors can include an excerpt of private model output.
+      if (error instanceof SyntaxError) throw new Error('Entity extraction returned invalid JSON');
+      throw error;
+    }
   }
 
   opts.signal?.throwIfAborted();
   opts.onPersist?.();
-  if (extracted.length === 0) {
-    opts.signal?.throwIfAborted();
-    extracted = deterministicFallbackEntities(sourceText);
-  }
-
   await checkRevision();
+  if (!extracted.length) return { entities: [], project, canvas, createdNodes: [] };
+
   // Merge with existing entities by name (preserving existing refAssetPath / refNodeId if present)
   const merged = [...(project.entities ?? [])];
+  const characters: StoryEntity[] = [];
   for (const ent of extracted) {
     const idx = merged.findIndex(
       (e) => e.name.toLowerCase() === ent.name.toLowerCase() && e.kind === ent.kind,
@@ -269,12 +249,13 @@ ${sourceText}
     } else {
       merged.push(ent);
     }
+    // Preserve earlier casts without creating sheets or presets for unrelated scripts.
+    if (ent.kind === 'character') characters.push(idx >= 0 ? merged[idx] : ent);
   }
 
   const createdNodes: CanvasNode[] = [];
-  if (opts.createCharacterNodes && canvas) {
+  if (opts.createCharacterNodes && canvas && characters.length) {
     const { views } = await store.creationNames(opts.locale);
-    const characters = merged.filter((e) => e.kind === 'character');
     const charImgBinding = await providers
       .resolveNodeModelBinding?.({ nodeType: 'image', mode: 'text-to-image', aspectRatio: '16:9' })
       .catch(() => undefined);
@@ -323,9 +304,9 @@ ${sourceText}
     }
   }
 
-  if (hasLibrary && opts.createMaterialPresets !== false) {
+  if (hasLibrary && characters.length && opts.createMaterialPresets !== false) {
     const existingMaterials = await store.listMaterials('character');
-    for (const ent of merged.filter((e) => e.kind === 'character')) {
+    for (const ent of characters) {
       const exists = existingMaterials.some(
         (m) => m.name.toLowerCase() === ent.name.toLowerCase(),
       );

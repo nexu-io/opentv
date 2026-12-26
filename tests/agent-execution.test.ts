@@ -141,6 +141,67 @@ test('OPEND-7235: a rejected Link credential releases the guarded text receipt',
   assert.equal(result.node.data.outputText, 'ok');
 });
 
+test('empty extraction never supplies a demo cast or creates materials from a previous script', async t => {
+  const { ids, store, providers } = await setup(t);
+  const before = await store.updateProject(ids[0], { entities: [
+    { id: 'original', kind: 'character', name: 'Mira', description: 'Pilot', visualPrompt: 'Flight suit' },
+  ] });
+  const canvas = await store.getCanvas(...ids);
+  const material = t.mock.method(store, 'createUserMaterial');
+  providers.generateText = async () => ({ text: '{"entities":[]}', model: 'text' });
+  for (const text of ['Fade to black.', 'A cyber city at night.']) {
+    const result = await extractProjectEntities(store, providers, ids[0], { text, createCharacterNodes: true });
+    assert.deepEqual(result.createdNodes, []);
+    assert.deepEqual(result.project.entities, before.entities);
+  }
+  assert.deepEqual((await store.getProject(ids[0])).entities, before.entities);
+  assert.deepEqual((await store.getCanvas(...ids)).nodes, canvas.nodes);
+  assert.equal(material.mock.callCount(), 0);
+});
+
+test('an unavailable extractor cannot persist an invented character or scene', async t => {
+  const { ids, store, providers } = await setup(t);
+  const before = await store.getProject(ids[0]);
+  const failure = new Error('Text provider unavailable');
+  providers.generateText = async () => { throw failure; };
+  await assert.rejects(extractProjectEntities(store, providers, ids[0], {
+    text: 'The curtains rise.', createCharacterNodes: true,
+  }), failure);
+  providers.generateText = async () => ({ text: '{private draft}', model: 'text' });
+  await assert.rejects(extractProjectEntities(store, providers, ids[0], { text: 'The curtains rise.' }),
+    { message: 'Entity extraction returned invalid JSON' });
+  assert.deepEqual((await store.getProject(ids[0])).entities, before.entities);
+});
+
+test('script-shaped model output preserves names outside the surname heuristic', async t => {
+  const { ids, store, providers } = await setup(t);
+  providers.generateText = async () => ({
+    text: JSON.stringify({ characters: [{ name: '王岚', promptAnchor: 'A pilot in a red flight suit' }], shots: [] }),
+    model: 'text',
+  });
+  const result = await extractProjectEntities(store, providers, ids[0], {
+    text: '王岚推开舱门。', createCharacterNodes: true,
+  });
+  assert.deepEqual(result.entities.map(e => e.name), ['王岚']);
+  assert.match(result.createdNodes[0].data.prompt!, /red flight suit/);
+});
+
+test('a fallback can still create a sheet for a name in the script, without rebuilding unrelated sheets', async t => {
+  const { ids, store, providers } = await setup(t);
+  providers.generateText = async () => ({ text: '[{"name":"Mira","kind":"character"}]', model: 'text' });
+  const first = await extractProjectEntities(store, providers, ids[0], { text: 'Mira', createMaterialPresets: false });
+  const material = t.mock.method(store, 'createUserMaterial');
+  providers.generateText = async () => ({ text: 'invalid JSON', model: 'text' });
+  const result = await extractProjectEntities(store, providers, ids[0], {
+    text: '侦探苏晴：开门。', createCharacterNodes: true,
+  });
+  assert.deepEqual(result.entities.map(e => e.name), ['Mira', '苏晴']);
+  assert.deepEqual(result.entities[0], first.entities[0]);
+  assert.equal(result.createdNodes.length, 1);
+  assert.equal(result.entities[1].refNodeId, result.createdNodes[0].id);
+  assert.deepEqual(material.mock.calls.map(call => call.arguments[0].name), ['苏晴']);
+});
+
 test('OPEND-7235: entity extraction propagates a charge rejection without fallback writes', async t => {
   const { ids, store, providers } = await setup(t);
   providers.generateText = async () => { throw new MissingProviderCredentialsError('workspace changed'); };
