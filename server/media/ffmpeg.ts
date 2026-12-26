@@ -4,7 +4,7 @@ import { incomingTransition, transitionDurationSec } from '../../shared/editor-t
 import type { SubtitleStyleKind } from '../../shared/types.ts';
 import { editorAss } from './editor-captions.ts';
 import { probeEncoder, videoEncoderArgs } from './h264-encoder.ts';
-import { hasCompleteStillImage, type StillImageDemuxer } from './image-integrity.ts';
+import { hasCompleteStillImage, writePortrait, type StillImageDemuxer } from './image-integrity.ts';
 import { runCommand as execFileAsync } from '../child-processes.ts';
 import { existsSync } from 'node:fs';
 import { open, readFile, stat } from 'node:fs/promises';
@@ -1125,12 +1125,12 @@ export async function convertRemakePortrait(input: string, output: string) {
   if (!ffmpeg) throw new Error('FFmpeg unavailable');
   await probeRemakeInput(input, 'image');
   const demuxer = await stillImageDemuxer(input);
-  await runFfmpeg(ffmpeg, [
-    '-y', '-xerror', '-err_detect', 'explode',
+  await writePortrait(input, output, demuxer, (file, staged) => execFileAsync(ffmpeg, [
+    '-v', 'level+error', '-xerror', '-abort_on', 'empty_output_stream', '-err_detect', 'explode',
     '-protocol_whitelist', 'file', '-format_whitelist', remakeFormats.image,
     ...(demuxer ? ['-f', demuxer] : []),
-    '-i', input, '-frames:v', '1', output,
-  ]);
+    '-i', file, '-frames:v', '1', staged,
+  ], { timeout: 300_000, maxBuffer: 16 * 1024 * 1024 }));
 }
 
 export async function trimRemakeSource(input: string, output: string, start: number, duration: number) {
