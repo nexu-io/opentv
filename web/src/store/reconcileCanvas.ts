@@ -185,8 +185,11 @@ export async function rebaseConflict(
   // A newer queued write owns any edits made while reading the conflict.
   if (current !== sent) throw new Error('Canvas changed during conflict resolution');
   const attempts = unacknowledged.get(key)?.filter(edit => edit.canvas.revision === current.revision) ?? [];
-  // Reversing a committed edit can restore the original content revision.
-  if (latest.revision === current.revision && !attempts.some(edit => edit.groupsChanged)) {
+  const base = originals.get(current);
+  // A remote reversal can restore the original content revision, but a
+  // failed write leaves the server's update timestamp unchanged too.
+  const sameRevision = latest.revision === current.revision;
+  if (sameRevision && (latest.updatedAt === base?.updatedAt || !attempts.some(edit => edit.groupsChanged))) {
     unacknowledged.delete(key);
     return current;
   }
@@ -198,14 +201,13 @@ export async function rebaseConflict(
   const { name, viewport, consistencyLock, nodes, edges } = latest;
   const committed = prior.find(doc => doc.name === name && equal(doc.viewport, viewport) &&
     equal(doc.consistencyLock, consistencyLock) && equal(doc.nodes, nodes) && equal(doc.edges, edges) && equal(doc.groups ?? [], latest.groups ?? []));
-  const base = originals.get(current);
   const independent = reconcileWithConflicts(current, latest, base);
   const retry = prior.length ? reconcileWithConflicts(current, latest, committed ?? base, committed ? [] : prior) : independent;
   const ambiguous = retry.groupConflict || !equal(retry.canvas, independent.canvas);
   // Cancel keeps the disk version without another PUT, with local work available via Undo.
   const useDisk = ambiguous && !confirmAmbiguousSave(get().locale, retry.groupConflict);
   const merged = useDisk ? latest : retry.canvas;
-  const keepHistory = !useDisk && Boolean(committed);
+  const keepHistory = !useDisk && (sameRevision || Boolean(committed));
   const visible = visibleAfterRebase(context, current, merged, latest);
   originals.set(merged, latest);
   const previous = useDisk ? current : latest;

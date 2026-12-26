@@ -132,6 +132,96 @@ for (const grouped of [false, true]) {
   });
 }
 
+test('undo and redo of a node move preserve newer remote groups', async t => {
+  const { useAppStore, api, canvasSaves } = await loadCanvasStore(t);
+  let disk = scene();
+  api.saveCanvas = async (_: string, doc: CanvasDocument) => (disk = structuredClone(doc));
+  useAppStore.setState({ activeProjectId: 'p', activeCanvasId: 'a', canvases: { 'p:a': disk } });
+  const state = useAppStore.getState();
+  state.setNodes(disk.nodes.map(n => ({ ...n, position: { ...n.position, y: 10 } })), true, true);
+  assert.ok(await canvasSaves.flushAll());
+  const receive = (groups: CanvasGroup[]) => {
+    disk = { ...disk, groups, revision: computeCanvasRevision({ ...disk, groups }) };
+    state.handleAppEvent({ type: 'canvas:updated', projectId: 'p', canvasId: 'a', payload: { canvas: disk } });
+    assert.deepEqual(state.getActiveCanvas().groups, groups);
+  };
+  const added = group('A', '0', '1');
+  receive([added]);
+  state.undo();
+  assert.ok(await canvasSaves.flushAll());
+  assert.equal(disk.nodes[0].position.y, 0);
+  assert.deepEqual(disk.groups, [added]);
+  const changed = { ...group('A', '0', '2'), name: 'Remote' };
+  receive([changed]);
+  state.redo();
+  assert.ok(await canvasSaves.flushAll());
+  assert.equal(disk.nodes[0].position.y, 10);
+  assert.deepEqual(disk.groups, [changed]);
+});
+
+test('undoing a node deletion restores its membership alongside remote additions', async t => {
+  const { useAppStore, api, canvasSaves } = await loadCanvasStore(t);
+  let disk = scene(group('A', '0', '1'));
+  api.saveCanvas = async (_: string, doc: CanvasDocument) => (disk = structuredClone(doc));
+  useAppStore.setState({ activeProjectId: 'p', activeCanvasId: 'a', canvases: { 'p:a': disk } });
+  const state = useAppStore.getState();
+  state.deleteNode('0');
+  assert.ok(await canvasSaves.flushAll());
+  const remote = { ...group('A', '1', '2'), name: 'Remote' };
+  disk = { ...disk, groups: [remote], revision: 'two' };
+  state.handleAppEvent({ type: 'canvas:updated', projectId: 'p', canvasId: 'a', payload: { canvas: disk } });
+  state.undo();
+  assert.ok(await canvasSaves.flushAll());
+  assert.deepEqual(disk.groups, [{ ...remote, nodeIds: ['0', '1', '2'] }]);
+  state.redo();
+  assert.ok(await canvasSaves.flushAll());
+  assert.deepEqual(disk.groups, [remote]);
+});
+
+for (const action of ['retry', 'undo', 'undo after remote reversal']) {
+  test('retry preserves group history on the same revision: ' + action, async t => {
+    const { useAppStore, api, canvasSaves } = await loadCanvasStore(t);
+    let disk = scene();
+    useAppStore.setState({ activeProjectId: 'p', activeCanvasId: 'a', canvases: { 'p:a': disk } });
+    const state = useAppStore.getState();
+    let offline = false, prompts = 0;
+    window.confirm = () => { prompts++; return true; };
+    api.getCanvas = async () => structuredClone(disk);
+    api.saveCanvas = async (_: string, doc: CanvasDocument) => {
+      if (offline) throw new TypeError('offline');
+      return disk = { ...doc, revision: computeCanvasRevision(doc) };
+    };
+    for (const y of [1, 2]) {
+      state.setNodes(disk.nodes.map(n => ({ ...n, position: { ...n.position, y } })), true, true);
+      assert.ok(await canvasSaves.flushAll());
+    }
+    offline = true;
+    const groups = [group('A', '0', '1')];
+    state.editGroups(groups);
+    assert.equal(await canvasSaves.flushAll(), false);
+    const undo = action !== 'retry';
+    if (undo) state.undo();
+    if (action === 'undo after remote reversal') {
+      // A newer write restored the original content, matching our Undo.
+      disk = { ...disk, updatedAt: '2099-01-01T00:00:00.000Z' };
+    }
+    offline = false;
+    assert.ok(await canvasSaves.flushAll());
+    assert.equal(prompts, 0);
+    assert.equal(useAppStore.getState().canRedo, undo);
+    assert.deepEqual(disk.groups, undo ? [] : groups);
+    if (undo) state.redo();
+    assert.deepEqual(state.getActiveCanvas().groups, groups);
+    state.undo();
+    state.undo();
+    assert.equal(state.getActiveCanvas().nodes[0].position.y, 1);
+    state.undo();
+    assert.ok(await canvasSaves.flushAll());
+    assert.equal(disk.nodes[0].position.y, 0);
+    assert.deepEqual(disk.groups, []);
+  });
+}
+
 test('a failed retry read retains the group edit without a blind write', async t => {
   const { useAppStore, api, canvasSaves } = await loadCanvasStore(t);
   const base = scene(group('A', '0'));
