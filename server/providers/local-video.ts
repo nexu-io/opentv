@@ -11,7 +11,7 @@ import { reserveH3 } from '../storage-maintenance.ts';
 import { runCommand as execFileAsync, spawnManaged as spawn, stopAndCloseChild } from '../child-processes.ts';
 import { randomUUID } from 'node:crypto';
 import { existsSync, lstatSync } from 'node:fs';
-import { bundledH3, bundledMediaEnv, computeH3cDimensions, hasBundledH3, verifyBundledH3 } from './h3-runtime.ts';
+import { bundledH3, bundledMediaEnv, computeH3cDimensions, hasBundledH3, scaleLocalDimensions, verifyBundledH3 } from './h3-runtime.ts';
 import { receiptPath, verifiedWeights } from '../../scripts/local-h3/weights.mjs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import {
@@ -280,21 +280,7 @@ function computeDimensions(
   resolution?: string, multiple: 16 | 32 = 16,
 ): { width: number; height: number } {
   const shortSide = resolution === '480p' ? 480 : resolution === '1080p' ? 1080 : 720;
-  const round = (n: number) => Math.max(256, Math.round(n / multiple) * multiple);
-
-  switch (aspectRatio) {
-    case '9:16':
-      return { width: round(shortSide), height: round((shortSide * 16) / 9) };
-    case '1:1':
-      return { width: round(shortSide), height: round(shortSide) };
-    case '4:3':
-      return { width: round((shortSide * 4) / 3), height: round(shortSide) };
-    case '3:4':
-      return { width: round(shortSide), height: round((shortSide * 4) / 3) };
-    case '16:9':
-    default:
-      return { width: round((shortSide * 16) / 9), height: round(shortSide) };
-  }
+  return scaleLocalDimensions(aspectRatio, shortSide, multiple);
 }
 
 async function resolveInputMedia(

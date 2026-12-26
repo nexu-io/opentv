@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import type { CanvasNode } from '../shared/types.ts';
+import { getAllowedAspectRatios } from '../shared/model-capabilities.ts';
 import { isolateLocalWorkflows } from './helpers/local-workflows.ts';
 import { operationFailure } from '../server/workflows/http-jobs.ts';
 import graph from '../scripts/local-h3/comfy-image.example.json' with { type: 'json' };
@@ -424,6 +425,30 @@ for (const engine of ['comfyui', 'freevideo']) {
       2: { class_type: 'LoadImage', inputs: { image: 'inputs/start "{{LAST_FRAME}}".png' } },
       3: { class_type: 'Video', inputs: { fps: 24, text: 'literal {{REF_IMAGE_2}}', labels: ['again: inputs/ref (1).png'] } },
     }]);
+  });
+
+  test(engine + ' maps the selected canvas ratio to custom video graph dimensions', async t => {
+    const { prompts } = backend(t, true);
+    const notes = 'engine=' + engine;
+    const { service, id, env } = await localService(t, notes);
+    const model = 'studio-video';
+    const cases = [
+      ['2:3', 720, 1088], ['21:9', 1680, 720], ['2.39:1', 1728, 720], ['auto', 1280, 720],
+    ] as const;
+    await service.upsertProvider({ id, kind: 'local-video', name: 'Local', enabled: true, baseUrl: options.baseUrl, notes,
+      customModels: [{
+        id: model, providerId: id, providerKind: 'local-video', name: model, displayName: model,
+        modality: 'video', categories: [], costTier: 'standard', supportedModes: ['text-to-video'],
+        capabilities: { aspectRatios: cases.map(([ratio]) => ratio) },
+      }] });
+    const allowed = getAllowedAspectRatios('video', (await service.resolveModel(model, 'video', id)).model);
+    const adapter = createWorkflowProviderAdapter(service);
+    env.OPENTV_LOCAL_H3_WORKFLOW = '{"1":{"class_type":"Video","inputs":{"width":{{WIDTH}},"height":{{HEIGHT}},"text":"{{PROMPT}}"}}}';
+    for (const [aspectRatio, width, height] of cases) {
+      assert.ok(allowed.includes(aspectRatio), aspectRatio);
+      await adapter.generateVideo({ model, providerId: id, prompt: 'shot', aspectRatio, resolution: '720p' });
+      assert.deepEqual(prompts.at(-1), { 1: { class_type: 'Video', inputs: { width, height, text: 'shot' } } }, aspectRatio);
+    }
   });
 
   test(engine + ' binds the canvas negative prompt once in a custom video graph', async t => {
