@@ -25,7 +25,7 @@ function decode(value: string) {
   return buffer;
 }
 
-async function checkedImage(buffer: Buffer, signal?: AbortSignal, expected?: string) {
+export async function checkedImage(buffer: Buffer, signal?: AbortSignal, expected?: string) {
   const header = buffer.toString('latin1', 0, 12);
   const format = header.startsWith('\x89PNG\r\n\x1a\n') ? 'png' : header.startsWith('\xff\xd8\xff') ? 'jpeg'
     : header.length === 12 && header.startsWith('RIFF') && header.endsWith('WEBP') ? 'webp' : undefined;
