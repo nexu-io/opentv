@@ -50,6 +50,7 @@ test('clip audio and transitions stay aligned with the picture',
       const clips = [{ path: short }];
       const plain = await render('short', { clips });
       const { frames, peak } = await render('short-music', { clips, audioTracks });
+      assert.equal(plain.frames, 3 * fps);
       assert.equal(frames, plain.frames);
       assert.ok(peak(2.8, 2.95) > 1000);
     });

@@ -510,9 +510,11 @@ function buildClipVideoFilter(
   height: number,
   fps: number,
   speed: number,
-  isImage: boolean,
 ): string {
   const parts: string[] = [
+    // FFmpeg 7.1 can drop the last frame when scale precedes fps.
+    ...(speed !== 1 ? [`setpts=PTS/${speed.toFixed(4)}`] : []),
+    `fps=${fps}`,
     `scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1`,
   ];
   const presetFilter = resolveFilterPreset(clip.filterPreset);
@@ -532,11 +534,7 @@ function buildClipVideoFilter(
   if (eqParams.length > 0) {
     parts.push(`eq=${eqParams.join(':')}`);
   }
-  if (!isImage && speed !== 1) {
-    parts.push(`setpts=PTS/${speed.toFixed(4)}`);
-  }
-  parts.push(`fps=${fps}`, 'format=yuv420p');
-  return parts.join(',');
+  return [...parts, 'format=yuv420p'].join(',');
 }
 
 export async function stitchClips(options: StitchOptions): Promise<StitchResult> {
@@ -585,7 +583,7 @@ export async function stitchClips(options: StitchOptions): Promise<StitchResult>
 
       if (isImage) {
         const segDur = Math.max(0.5, clip.durationSec ?? 3);
-        const imageVf = buildClipVideoFilter(clip, width, height, fps, 1, true);
+        const imageVf = buildClipVideoFilter(clip, width, height, fps, 1);
         await encode([
           '-y',
           '-loop',
@@ -629,7 +627,7 @@ export async function stitchClips(options: StitchOptions): Promise<StitchResult>
         clip.speed !== undefined && Number.isFinite(clip.speed)
           ? Math.max(0.5, Math.min(2.0, clip.speed))
           : 1;
-      const vf = buildClipVideoFilter(clip, width, height, fps, speed, false);
+      const vf = buildClipVideoFilter(clip, width, height, fps, speed);
 
       const args: string[] = ['-y'];
       if (clip.trimStartSec !== undefined && clip.trimStartSec > 0) {
@@ -749,8 +747,10 @@ export async function stitchClips(options: StitchOptions): Promise<StitchResult>
           const duration = cuts[i];
           if (duration) {
             const effect = type === 'fade' ? 'fadeblack' : type === 'dissolve' ? 'fade' : type;
-            filterSteps.push(`[still${i - 1}]tpad=stop_mode=clone:stop=${Math.ceil(duration * fps)}[hold${i}]`);
-            filterSteps.push(`[hold${i}]${video}xfade=transition=${effect}:duration=${duration.toFixed(6)}:offset=0[v${i}]`);
+            // Restore the rate lost by setpts before tpad and match both xfade time bases.
+            filterSteps.push(`[still${i - 1}]fps=${fps},tpad=stop_mode=clone:stop=${Math.ceil(duration * fps)}[hold${i}]`);
+            filterSteps.push(`${video}fps=${fps}[incoming${i}]`);
+            filterSteps.push(`[hold${i}][incoming${i}]xfade=transition=${effect}:duration=${duration.toFixed(6)}:offset=0[v${i}]`);
             video = `[v${i}]`;
           }
           videos.push(video);
