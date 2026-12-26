@@ -1988,9 +1988,7 @@ const CanvasInner: React.FC = () => {
                   <span className="otv-empty-card-icon">
                     <RiFolderAddLine size={20} aria-hidden="true" />
                   </span>
-                  <span className="otv-empty-card-title">
-                    {empty.library}
-                  </span>
+                  <span className="otv-empty-card-title">{empty.library}</span>
                 </Button>
 
                 <Button
@@ -2010,9 +2008,7 @@ const CanvasInner: React.FC = () => {
                   <span className="otv-empty-card-icon">
                     <RiImageAddLine size={20} aria-hidden="true" />
                   </span>
-                  <span className="otv-empty-card-title">
-                    {empty.image}
-                  </span>
+                  <span className="otv-empty-card-title">{empty.image}</span>
                 </Button>
 
                 <Button
@@ -2032,9 +2028,7 @@ const CanvasInner: React.FC = () => {
                   <span className="otv-empty-card-icon">
                     <RiVideoLine size={20} aria-hidden="true" />
                   </span>
-                  <span className="otv-empty-card-title">
-                    {empty.video}
-                  </span>
+                  <span className="otv-empty-card-title">{empty.video}</span>
                 </Button>
 
                 <Button
@@ -2054,9 +2048,7 @@ const CanvasInner: React.FC = () => {
                   <span className="otv-empty-card-icon">
                     <RiRhythmLine size={20} aria-hidden="true" />
                   </span>
-                  <span className="otv-empty-card-title">
-                    {empty.audio}
-                  </span>
+                  <span className="otv-empty-card-title">{empty.audio}</span>
                 </Button>
               </div>
             </div>
