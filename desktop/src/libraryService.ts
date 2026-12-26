@@ -13,7 +13,7 @@ import { checkDisk, diskType, overlaps, probe, problem } from './libraryDisk.ts'
 import { commitProjectsLocation, recoverLocation } from './projectsLocation.ts';
 
 type Root = ReturnType<typeof identifyLibrary>;
-type Options = Omit<Parameters<typeof commitProjectsLocation>[2], 'restart'> & {
+export type Options = Omit<Parameters<typeof commitProjectsLocation>[2], 'restart'> & {
   protectedDirs: string[];
   detect?: typeof diskType;
   pick(): Promise<string | undefined>;
@@ -82,7 +82,7 @@ export async function inventory(dir: string) {
   }
 }
 
-export async function preflight(location: ProjectsLocation, dir: string, options: Pick<Options, 'env' | 'detect' | 'protectedDirs'>) {
+export async function checkDestination(location: ProjectsLocation, dir: string, options: Pick<Options, 'env' | 'detect' | 'protectedDirs'>) {
   const source = verifyLibrary(location) ?? identifyLibrary(location.dir);
   await checkDisk(dir, options.env, options.detect);
   const target = identifyLibrary(dir);
@@ -102,6 +102,11 @@ export async function preflight(location: ProjectsLocation, dir: string, options
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     }
   }
+  return { source, target, known, legacy };
+}
+
+export async function preflight(location: ProjectsLocation, dir: string, options: Pick<Options, 'env' | 'detect' | 'protectedDirs'>) {
+  const { source, target, known, legacy } = await checkDestination(location, dir, options);
   const current = await inventory(location.dir);
   if (current.records.some(record => overlaps(dir, record.rootDir))) problem('nested');
   if (!known && !(await readdir(dir, { withFileTypes: true })).every(systemMetadata)) problem('nonempty');
@@ -216,7 +221,10 @@ export async function repair(file: string, env: NodeJS.ProcessEnv, mode: 'back' 
   if (!sameProjectRoot(dir, target.path)) problem('replaced');
   return recoverLocation(saved, target, file, env, async () => {
     const list = await inventory(dir);
-    await probe(dir);
+    if (saved.pendingList?.startsWith('copy:') && action !== 'back') {
+      return (await loadMigration()).restartDigest(saved, dir, list.digest, 'reopen');
+    }
+    if (!saved.pendingList?.startsWith('copy:')) await probe(dir);
     return list.digest;
   }, action);
 }
@@ -224,7 +232,18 @@ export async function repair(file: string, env: NodeJS.ProcessEnv, mode: 'back' 
 export async function prepareLibrary(file: string, env: NodeJS.ProcessEnv) {
   const saved = readPreference(file, true);
   if (!saved?.ok) problem('replaced');
-  if (saved.pendingList !== undefined) await repair(file, env, 'prepare');
+  if (saved.pendingList !== undefined) {
+    try {
+      await repair(file, env, 'prepare');
+    } catch (error) {
+      if (!saved.pendingList.startsWith('copy:')) throw error;
+      await rollbackLaunch(saved, saved.pendingList, env);
+      const restored = readPreference(file);
+      if (!restored?.ok) throw error;
+      verifyLibrary(restored);
+      return restored;
+    }
+  }
   verifyLibrary(saved, true);
   return saved;
 }
@@ -236,8 +255,14 @@ export async function confirmLibrary(location: ProjectsLocation, env: NodeJS.Pro
   const target = identifyLibrary(location.dir);
   await recoverLocation(location, target, location.configPath, env, async () => {
     verifyLibrary(location, true);
-    return (await inventory(location.dir)).digest;
+    const list = await inventory(location.dir);
+    return location.pendingList?.startsWith('copy:') ?
+      (await loadMigration()).restartDigest(location, location.dir, list.digest, 'check') : list.digest;
   }, 'finish');
+  if (location.pendingList.startsWith('copy:')) {
+    try { await (await loadMigration()).finished(location); }
+    catch { console.warn('Could not retire the completed library copy journal'); }
+  }
 }
 
 // Only an unready first boot may roll back, never a later disconnect. Both
@@ -248,10 +273,16 @@ export async function rollbackLaunch(location: ProjectsLocation, digest: string,
   const target = identifyLibrary(previous.path);
   if (!sameProjectRoot(previous.path, target.path)) problem('replaced');
   return recoverLocation(location, target, location.configPath, env, async () => {
-    verifyLibrary(location, true);
-    if ((await inventory(location.dir)).digest !== digest) problem('replaced');
+    if (!digest.startsWith('copy:')) {
+      verifyLibrary(location, true);
+      if ((await inventory(location.dir)).digest !== digest) problem('replaced');
+      await probe(target.path);
+    }
     const list = await inventory(target.path);
-    await probe(target.path);
     return list.digest;
   }, 'rollback');
+}
+
+export function loadMigration() {
+  return import('./libraryMigration.ts');
 }

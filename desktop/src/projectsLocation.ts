@@ -28,6 +28,10 @@ async function replace(file: string, data: Buffer, check: () => void) {
       await handle.close();
     }
     await renameWithRetry(temp, file, { assertLocked: check });
+    if (process.platform !== 'win32') {
+      const dir = await open(path.dirname(file), 'r');
+      try { await dir.sync(); } finally { await dir.close(); }
+    }
   } catch (error) {
     await unlink(temp).catch(() => console.warn('Could not remove temporary library preference'));
     throw error;
@@ -105,7 +109,9 @@ export function commitProjectsLocation(current: ProjectsLocation, target: Root, 
           if (pendingList) {
             for (const root of [source, target]) await replace(reservationPath(root), Buffer.from(configPath), check);
           }
-          if (before || options.restart) await replace(configPath + '.previous', backup, check);
+          // A lone .previous disables first-run resolution. Publish the pending copy before its first backup.
+          const firstCopy = !before && pendingList?.startsWith('copy:');
+          if (!firstCopy && (before || options.restart)) await replace(configPath + '.previous', backup, check);
           const pending = Buffer.from(JSON.stringify(config) + '\n');
           try {
             await replace(configPath, pending, () => {
@@ -116,6 +122,11 @@ export function commitProjectsLocation(current: ProjectsLocation, target: Root, 
                 checkRoot(target);
                 if (readPreference(configPath)?.ok) throw new LibraryError('library_stale');
               }
+            });
+            if (firstCopy) await replace(configPath + '.previous', backup, () => {
+              if (!readPreference(configPath, true)?.ok) throw new LibraryError('library_stale');
+              checkRoot(source);
+              checkRoot(target);
             });
             options.restart?.relaunch();
           } catch (error) {
@@ -178,7 +189,8 @@ export async function recoverLocation(
     if (!receipt.ok) throw Object.assign(new Error('Managed tool sync needs attention'), { code: 'library_tools', receipt });
     if (mode === 'prepare') return;
     const knownRoots = saved.knownRoots.filter(item => !sameProjectRoot(item.path, target.path));
-    if (returning) knownRoots.push(active);
+    const copy = saved.pendingList?.startsWith('copy:') ? saved.pendingList.split(':')[1] : undefined;
+    if (returning && !copy) knownRoots.push(active);
     // An explicit choice in recovery must not bounce back to an unavailable
     // library if this launch fails. Keep the same admission barrier until ready.
     const manual = mode === 'back' || mode === 'locate';
@@ -186,6 +198,7 @@ export async function recoverLocation(
       for (const root of roots) await replace(reservationPath(root), Buffer.from(configPath), check);
     }
     const config: ProjectsLocationConfig = {
+      ...(copy && { lastStatus: { copy, result: returning ? 'rolledBack' : 'completed' } }),
       ...(manual && { lastStatus: { pendingList: list, manualRecovery: true } }),
       schemaVersion: 1, revision: saved.revision + (mode === 'finish' ? 0 : 1),
       active: { ...target, updatedAt: new Date().toISOString() }, knownRoots,

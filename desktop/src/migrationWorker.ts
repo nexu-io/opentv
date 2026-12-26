@@ -1,0 +1,294 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { createHash } from 'node:crypto';
+import { DatabaseSync, type StatementSync } from 'node:sqlite';
+import { parentPort, workerData } from 'node:worker_threads';
+import { identifyLibrary } from '../../server/projects/library-lock.ts';
+import { ProjectSchemaError } from '../../server/projects/schema.ts';
+import { readRegistry } from '../../server/projects/listing.ts';
+import { overlaps } from './libraryDisk.ts';
+import { identity, regular, rewrite, safeName, stream, syncDirectory, validateDocuments, version } from './migrationFiles.ts';
+import { issue, stop, type Phase, type Plan, type Root, type Run } from './migrationTypes.ts';
+
+const { action, op, journal, cancelled } = workerData as Run;
+const { source, target } = op;
+const plan: Plan = { id: op.id, from: source.path, to: target.path, bytes: 0, files: 0,
+  required: 0, free: 0, projects: 0, links: 0, problems: [] };
+let phase: Phase = 'planning';
+let bytes = 0;
+let reused = 0;
+let last = 0;
+function check() {
+  if (Atomics.load(cancelled, 0)) stop('cancelled');
+}
+function progress(delta: number, next?: Phase) {
+  if (next) {
+    phase = next;
+    bytes = 0;
+  }
+  bytes += delta;
+  if (next || performance.now() - last >= 100) {
+    last = performance.now();
+    const total = phase === 'verifying' ? op.bytes * 2 : op.bytes || plan.bytes;
+    parentPort!.postMessage({ progress: { phase, bytes, reused, total } });
+  }
+}
+
+function checkRoot(root: Root) {
+  const current = identifyLibrary(root.path);
+  if (root.volumeId !== current.volumeId || root.id !== current.id || root.path !== current.path) stop('replaced');
+}
+
+function report(error: unknown, rel: string) {
+  if (plan.problems.length < 100) plan.problems.push(issue(error, rel));
+  else if (plan.problems.length === 100) plan.problems.push({ code: 'moreProblems' });
+}
+
+function inspect(rel: string, work: () => void) {
+  check();
+  try {
+    work();
+  } catch (error) {
+    const problem = error instanceof ProjectSchemaError ? { code: 'schema' } : error;
+    if (action !== 'plan') throw issue(problem, rel);
+    report(problem, rel);
+  }
+}
+
+function walk(root: Root, visit: (rel: string, s: fs.BigIntStats) => void, dir = '') {
+  checkRoot(root);
+  const handle = fs.opendirSync(path.join(root.path, dir));
+  try {
+    for (let entry; (entry = handle.readSync());) {
+      const rel = dir ? dir + '/' + entry.name : entry.name;
+      inspect(rel, () => {
+        safeName(entry.name, path.join(target.path, rel));
+        const s = fs.lstatSync(path.join(root.path, rel), { bigint: true });
+        regular(s, root.volumeId);
+        visit(rel, s);
+        if (s.isDirectory()) walk(root, visit, rel);
+      });
+    }
+  } finally { handle.closeSync(); }
+}
+
+function digest(rows: Iterable<Record<string, unknown>>) {
+  const hash = createHash('sha256');
+  for (const row of rows) hash.update(JSON.stringify(row));
+  return hash.digest('hex');
+}
+
+async function scan(db: DatabaseSync) {
+  const { bsize, bavail } = fs.statfsSync(target.path);
+  plan.free = bsize * bavail;
+  plan.required = 1024 * 1024;
+  db.exec(`CREATE TEMP TABLE files(rel TEXT PRIMARY KEY, dir INTEGER, stamp TEXT, size INTEGER, folded TEXT UNIQUE);
+    CREATE TEMP TABLE links(id TEXT PRIMARY KEY)`);
+  const add = db.prepare('INSERT INTO files VALUES (?,?,?,?,?)');
+  const collision = db.prepare('SELECT 1 FROM files WHERE folded=?');
+  walk(source, (rel, s) => {
+    if (rel === '.users') stop('hosted');
+    if (s.isDirectory() && rel === '.linked-projects.json') stop('registry');
+    const file = path.join(source.path, rel);
+    fs.accessSync(file, fs.constants.R_OK);
+    if (process.platform !== 'win32' && !(s.mode & 0o400n)) stop('unreadable');
+    if (process.platform !== 'win32' && s.isDirectory() && (s.mode & 0o700n) !== 0o700n) stop('permissions');
+    const size = s.isDirectory() ? 0 : Number(s.size);
+    const folded = rel.normalize().toLowerCase();
+    if (collision.get(folded)) stop('nameCollision');
+    add.run(rel, Number(s.isDirectory()), version(s), size, folded);
+    plan.required += Math.max(1, Math.ceil(size / bsize)) * bsize + 1024;
+    if (!s.isDirectory()) {
+      if (path.basename(rel) === '.opentv.json') rewrite(op, rel);
+      plan.bytes += size;
+      plan.files++;
+      if (/^[^.][^/]*\/project\.json$/.test(rel)) plan.projects++;
+    }
+  });
+  if (db.prepare("SELECT 1 FROM files WHERE rel='.linked-projects.json' AND dir=0").get()) {
+    const project = db.prepare('SELECT 1 FROM files WHERE rel=?');
+    const addLink = db.prepare('INSERT INTO links VALUES (?)');
+    const records = await readRegistry(path.join(source.path, '.linked-projects.json'),
+      id => typeof id === 'string' && /^[\w-]+$/.test(id), () => stop('registry', '.linked-projects.json'));
+    for (const { id, rootDir } of records) {
+      if (overlaps(rootDir, source.path) || overlaps(rootDir, target.path) ||
+          project.get(id + '/project.json')) stop('registry', '.linked-projects.json');
+      addLink.run(id);
+      plan.links++;
+    }
+  }
+  validateDocuments(db, op, inspect);
+  const stamp = digest(db.prepare('SELECT rel,stamp FROM files ORDER BY rel').iterate());
+  if (action === 'plan' && plan.required > plan.free) plan.problems.push({ code: 'ENOSPC' });
+  return stamp;
+}
+
+function assertOwned(lookup: StatementSync, rel: string, stat: fs.BigIntStats) {
+  regular(stat, target.volumeId);
+  const row = lookup.get(rel);
+  if (!row || row.owner !== identity(stat) || !!row.dir !== stat.isDirectory()) stop('unowned', rel);
+  return row;
+}
+
+function parentOwned(lookup: StatementSync, rel: string) {
+  checkRoot(target);
+  for (let dir = path.posix.dirname(rel); dir !== '.'; dir = path.posix.dirname(dir)) {
+    assertOwned(lookup, dir, fs.lstatSync(path.join(target.path, dir), { bigint: true }));
+  }
+}
+
+// A crash can leave an owned inode without a digest. Keep it if someone edited the partial file.
+function checkPartial(rel: string, size: number) {
+  if (!size) return;
+  const file = path.join(source.path, rel);
+  regular(fs.lstatSync(file, { bigint: true }), source.volumeId);
+  const data = rewrite(op, rel);
+  const expected = data ? createHash('sha256').update(data.subarray(0, size)).digest('hex')
+    : stream(file, check, undefined, undefined, size);
+  if (stream(path.join(target.path, rel), check) !== expected) stop('changed');
+}
+
+function abandon(db: DatabaseSync) {
+  const ownership = db.prepare('SELECT * FROM owned WHERE rel=?');
+  progress(0, 'abandoning');
+  for (const row of db.prepare('SELECT * FROM owned ORDER BY rel DESC').iterate()) {
+    check();
+    const rel = String(row.rel);
+    const dest = path.join(target.path, rel);
+    try {
+      parentOwned(ownership, rel);
+      const s = fs.lstatSync(dest, { bigint: true });
+      assertOwned(ownership, rel, s);
+      if (row.dir) fs.rmdirSync(dest);
+      else {
+        if (row.hash && stream(dest, check) !== row.hash) stop('changed');
+        if (!row.hash) checkPartial(rel, Number(s.size));
+        fs.unlinkSync(dest);
+      }
+    } catch (error) {
+      if (issue(error).code !== 'ENOENT') report(error, rel);
+    }
+  }
+}
+
+function copy(db: DatabaseSync) {
+  const ownership = db.prepare('SELECT * FROM owned WHERE rel=?');
+  progress(0, 'copying');
+  const { bsize } = fs.statfsSync(target.path);
+  let remaining = plan.required;
+  walk(target, (rel, stat) => {
+    const receipt = assertOwned(ownership, rel, stat);
+    if (receipt.hash || receipt.dir) remaining -= Math.max(1, Math.ceil(Number(stat.size) / bsize)) * bsize + 1024;
+  });
+  if (remaining > plan.free) stop('ENOSPC');
+  const claim = db.prepare('INSERT OR REPLACE INTO owned(rel,dir,owner) VALUES (?,?,?)');
+  const done = db.prepare('UPDATE owned SET original=?, hash=?, owner=? WHERE rel=?');
+  for (const row of db.prepare('SELECT * FROM files ORDER BY rel').iterate()) {
+    const rel = String(row.rel);
+    inspect(rel, () => {
+      checkRoot(source);
+      const file = path.join(source.path, rel);
+      const dest = path.join(target.path, rel);
+      const s = fs.lstatSync(file, { bigint: true });
+      if (version(s) !== row.stamp) stop('changed');
+      parentOwned(ownership, rel);
+      const existing = fs.lstatSync(dest, { bigint: true, throwIfNoEntry: false });
+      if (existing) {
+        const receipt = assertOwned(ownership, rel, existing);
+        if (row.dir) return;
+        if (receipt.hash) {
+          if (stream(dest, check) !== receipt.hash || stream(file, check) !== receipt.original) stop('changed');
+          reused += Number(s.size);
+          progress(Number(s.size));
+          return;
+        }
+        checkPartial(rel, Number(existing.size));
+        fs.unlinkSync(dest);
+      }
+      if (row.dir) {
+        fs.mkdirSync(dest, { mode: 0o700 });
+        claim.run(rel, 1, identity(fs.lstatSync(dest, { bigint: true })));
+      } else {
+        const data = rewrite(op, rel);
+        const fd = fs.openSync(dest, 'wx', 0o600);
+        try {
+          claim.run(rel, 0, identity(fs.fstatSync(fd, { bigint: true })));
+          const original = stream(file, check, data ? undefined : fd, progress);
+          if (data) fs.writeFileSync(fd, data);
+          if (process.platform !== 'win32') fs.fchmodSync(fd, Number(s.mode & 0o777n));
+          fs.futimesSync(fd, s.atime, s.mtime);
+          fs.fsyncSync(fd);
+          done.run(original, data ? createHash('sha256').update(data).digest('hex') : original,
+            identity(fs.fstatSync(fd, { bigint: true })), rel);
+        } finally { fs.closeSync(fd); }
+      }
+      syncDirectory(path.dirname(dest));
+    });
+  }
+  for (const row of db.prepare('SELECT rel FROM files WHERE dir=1 ORDER BY rel DESC').iterate()) {
+    check();
+    const rel = String(row.rel);
+    const dest = path.join(target.path, rel);
+    parentOwned(ownership, rel);
+    assertOwned(ownership, rel, fs.lstatSync(dest, { bigint: true }));
+    const s = fs.lstatSync(path.join(source.path, rel), { bigint: true });
+    if (!s.isDirectory()) stop('changed', rel);
+    if (process.platform !== 'win32') fs.chmodSync(dest, Number(s.mode & 0o777n));
+    fs.utimesSync(dest, s.atime, s.mtime);
+    syncDirectory(dest);
+  }
+}
+
+function verify(db: DatabaseSync) {
+  const ownership = db.prepare('SELECT * FROM owned WHERE rel=?');
+  progress(0, 'verifying');
+  const lookup = db.prepare('SELECT * FROM files JOIN owned USING(rel) WHERE rel=?');
+  const total = db.prepare('SELECT count(*) AS n FROM files').get()!.n;
+  db.exec('CREATE TEMP TABLE checked(rel TEXT PRIMARY KEY, stamp TEXT)');
+  const record = db.prepare('INSERT INTO checked VALUES (?,?)');
+  let seen = 0;
+  walk(target, (rel, stat) => {
+    const receipt = assertOwned(ownership, rel, stat);
+    const file = path.join(target.path, rel);
+    if (!stat.isDirectory() && action !== 'check' && stream(file, check, undefined, progress) !== receipt.hash) stop('corrupt');
+    if (version(fs.lstatSync(file, { bigint: true })) !== version(stat)) stop('changed');
+    record.run(rel, version(stat));
+    seen++;
+  });
+  if (seen !== total) stop('missing');
+  seen = 0;
+  walk(source, (rel, stat) => {
+    const row = lookup.get(rel);
+    if (!row || row.stamp !== version(stat)) stop('changed');
+    const file = path.join(source.path, rel);
+    if (!stat.isDirectory() && action === 'copy' && stream(file, check, undefined, progress) !== row.original) stop('changed');
+    if (version(fs.lstatSync(file, { bigint: true })) !== row.stamp) stop('changed');
+    seen++;
+  });
+  if (seen !== total) stop('changed');
+  return digest(db.prepare('SELECT * FROM checked ORDER BY rel').iterate());
+}
+
+async function run() {
+  const db = new DatabaseSync(journal ?? '');
+  let stamp = '';
+  try {
+    db.exec('PRAGMA temp_store=FILE; PRAGMA cache_size=-2048; PRAGMA synchronous=FULL');
+    if (journal && action !== 'check' && action !== 'reopen') {
+      db.exec('PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS owned(rel TEXT PRIMARY KEY, dir INTEGER, owner TEXT, original TEXT, hash TEXT)');
+    }
+    if (action === 'abandon') abandon(db);
+    else {
+      progress(0, 'planning');
+      stamp = await scan(db);
+      if (action !== 'plan') {
+        if (stamp !== op.stamp) stop('changed');
+        if (action === 'copy') copy(db);
+        stamp = verify(db);
+      }
+    }
+  } finally { db.close(); }
+  return { plan, stamp, reused };
+}
+
+run().then(result => parentPort!.postMessage({ result }), error => parentPort!.postMessage({ problem: issue(error) }));
