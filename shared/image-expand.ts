@@ -9,8 +9,6 @@ export interface ImageExpand {
   source: string;
   picture: Rect;
   crop?: Rect;
-  /** False when the last result had another shape, so the original could not be placed back. */
-  restored?: boolean;
 }
 
 export interface RatioChoice { aspectRatio: string; value: number }
@@ -66,12 +64,13 @@ export function planExpansion(picture: Size, frame: Rect, choices: readonly Rati
     maxCanvasEdge / Math.max(area.width, area.height));
   const canvas = { width: Math.floor(area.width * scale), height: Math.floor(area.height * scale) };
   const place = (rect: Rect): Rect => {
-    const x = Math.max(0, Math.round((rect.x - area.x) * scale));
-    const y = Math.max(0, Math.round((rect.y - area.y) * scale));
+    // A very thin picture still needs one pixel, or the server could not place it back.
+    const x = Math.min(canvas.width - 1, Math.max(0, Math.round((rect.x - area.x) * scale)));
+    const y = Math.min(canvas.height - 1, Math.max(0, Math.round((rect.y - area.y) * scale)));
     return {
       x, y,
-      width: Math.min(canvas.width - x, Math.round(rect.width * scale)),
-      height: Math.min(canvas.height - y, Math.round(rect.height * scale)),
+      width: Math.min(canvas.width - x, Math.max(1, Math.round(rect.width * scale))),
+      height: Math.min(canvas.height - y, Math.max(1, Math.round(rect.height * scale))),
     };
   };
   const cut = place(frame);

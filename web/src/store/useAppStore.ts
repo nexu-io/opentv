@@ -4684,10 +4684,9 @@ function createAppStore(
       set({ modal: { kind: 'export', tab: section === 'bundle' ? 'bundle' : 'video' } });
     } else if (kind === 'sculta-3d') {
       set({ modal: { kind: 'sculta-3d', initialAssetPath: section } });
-    } else if (kind === 'director-3d' || kind === 'expand-image') {
+    } else if (kind === 'director-3d' || kind === 'expand-image' || kind === 'video-editor') {
+      if (kind === 'expand-image') trackUiClick('overlay', 'open_modal', { modal_kind: kind });
       set({ modal: { kind, nodeId: section ?? '' } });
-    } else if (kind === 'video-editor') {
-      set({ modal: { kind: 'video-editor', nodeId: section ?? '' } });
     } else {
       set({ modal: { kind } as ModalState });
     }

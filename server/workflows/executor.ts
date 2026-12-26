@@ -9,7 +9,7 @@ import type { ReferenceReview } from '../../shared/video-references.ts';
 import { workflowLevels, referencePlan, withReferenceDependencies } from '../../shared/canvas-inputs.ts';
 import { usesRunway } from '../../shared/runway.ts';
 import { imageAspectRatio } from '../../shared/image-ratios.ts';
-import { resolveEditInputs, type ImageEditInputs } from './image-inputs.ts';
+import { imageOrigin, resolveEditInputs, type ImageEditInputs } from './image-inputs.ts';
 import { toAssetRef } from '../projects/asset-paths.ts';
 import { GenerationTrace, generationStep } from '../generation-tracking.ts';
 import { markAssetAccessFailure } from '../media/asset-access.ts';
@@ -82,7 +82,7 @@ import { getOpenDesignVideoQueue } from '../providers/opendesign-video-queue.ts'
 import { castVoices, compatibleVoice, speechVoices } from '../../shared/speech-voices.ts';
 import { emitEvent, type WorkflowOutcome } from '../events.ts';
 import { buildEditorSrt, ffmpegMedia, type MediaProbeResult } from '../media/ffmpeg.ts';
-import { restoreExpanded } from '../media/expand-image.ts';
+import { missesOriginal, restoreExpanded, submittedExpand } from '../media/expand-image.ts';
 import { enrichAssetRefsWithDimensions } from '../media/image-dimensions.ts';
 import { assertValidMediaInputs, type MediaInputCheckItem } from '../media/validate-media.ts';
 import { type AudioModelSource, prepareAudioModelUpdate, reconcileAudioNodeModelUpdate } from '../projects/account-models.ts';
@@ -2304,6 +2304,8 @@ export class WorkflowExecutor {
           if (guarded && !pending) await images.settleImageReceipt(file, current, receipt);
           batch = new images.ImageBatch(file, current, requestedCount, imageFingerprint,
             manualMedia, jobId, guarded ? receipt.completionDigest : undefined, pending, choice?.action === 'all');
+          if (!pending) batch.rememberExpand(validationContext.expandInput?.expand);
+          else validationContext.expandInput = await submittedExpand(this.store, project.id, pending.expand, options.canAccessProject);
         } else if ((choice && choice.action !== 'all') || images.imageState(project.rootDir, canvas.id, current)?.unknown) {
           throw new MediaNodeBusyError(undefined, true);
         }
@@ -2340,7 +2342,7 @@ export class WorkflowExecutor {
       const currentNode = canvas.nodes.find((n) => n.id === nodeId)!;
 
       const updatePatch: Partial<CanvasNode['data']> = {};
-      const saveBatchTake = async (fields: Pick<NodeTake, 'costUsd' | 'outputAssets' | 'aspectRatio' | 'durationSec' | 'mode' | 'outputMetadataSource'>) => {
+      const saveBatchTake = async (fields: Pick<NodeTake, 'originalMissing' | 'costUsd' | 'outputAssets' | 'aspectRatio' | 'durationSec' | 'mode' | 'outputMetadataSource'>) => {
         const take: NodeTake = videoOrder ? { ...videoOrder.take, ...fields } : {
           id: batch?.takeId ?? `take-${randomUUID().slice(0, 6)}`, createdAt: new Date().toISOString(),
           modelId: usedModel, providerId: usedProviderId, prompt: combinedPrompt,
@@ -2367,6 +2369,7 @@ export class WorkflowExecutor {
       // Effective generation params resolved for the provider call, persisted on the take.
       let resolvedTakeAspectRatio: AspectRatio | undefined;
       let submittedVideoSpec: Partial<VideoSpec> | undefined;
+      let originalMissing: true | undefined;
       let resolvedTakeResolution = effectiveNode.data.resolution;
       let resolvedTakeDurationSec: number | undefined;
 
@@ -2539,6 +2542,7 @@ export class WorkflowExecutor {
         let totalImageCost = 0;
         let hasProviderCost = false;
         let anyResultOutputs = savedRefs.length;
+        originalMissing = missesOriginal(currentNode, savedRefs);
 
         for (let batchIdx = batch?.start ?? 0; batchIdx < batchCount; batchIdx++) {
           priorDispatch ||= dispatched;
@@ -2598,8 +2602,9 @@ export class WorkflowExecutor {
           trace.batchCompleted(costUsd);
           trace.move('save');
           const batchRefs: AssetRef[] = [];
-          const outputs = await restoreExpanded(res.outputs, validationContext.expandInput, updatePatch);
-          for (const [i, out] of outputs.entries()) {
+          const expanded = await restoreExpanded(res.outputs, validationContext.expandInput, controller.signal);
+          originalMissing ||= expanded.missed;
+          for (const [i, out] of expanded.images.entries()) {
             const ext = extFromMime(out.mimeType, '.png');
             const saved = await this.store.saveAssetBuffer(project.id, {
               buffer: out.buffer,
@@ -2610,14 +2615,7 @@ export class WorkflowExecutor {
               mimeType: out.mimeType,
               canvasId: canvas.id,
               nodeId: effectiveNode.id,
-              imageOrigin: usedModel ? {
-                model: usedModel,
-                providerId: res.providerId,
-                mode: usedModel === 'local:previous-frame' ? 'extracted-frame'
-                  : imageMode === 'upscale' ? 'upscale'
-                  : (res.imageEdited ?? (imageMode === 'image-to-image' || validationContext.imagePaths?.length ||
-                    validationContext.consistencyImagePaths?.length)) ? 'image-to-image' : 'text-to-image',
-              } : undefined,
+              imageOrigin: imageOrigin(usedModel, res, imageMode, validationContext),
               model: usedModel,
               prompt: combinedPrompt,
               source: 'generated',
@@ -2639,6 +2637,7 @@ export class WorkflowExecutor {
               costUsd: res.costUsd ?? (usedModel ? computeEstimatedCostUsd(usedModel, { count: batchRefs.length }) : 0),
               // Cancellation bypasses the final take below. Keep the same complete selection on the canvas.
               outputAssets: batch && batchIdx === batchCount - 1 ? savedRefs : batchRefs,
+              originalMissing: batch && batchIdx === batchCount - 1 ? originalMissing : expanded.missed,
             });
             batch?.committed(canvas);
           }
@@ -3111,6 +3110,7 @@ export class WorkflowExecutor {
         effectiveNode.type === 'editor';
       const take: NodeTake = {
         ...(videoOrder?.take.upscaleNeedsReview && { upscaleNeedsReview: true as const }),
+        ...(originalMissing && { originalMissing }),
         id: batch?.takeId ?? videoOrder?.take.id ?? `take-${randomUUID().slice(0, 6)}`,
         createdAt: new Date().toISOString(),
         modelId: usedModel,

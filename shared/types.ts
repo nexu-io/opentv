@@ -153,7 +153,7 @@ export interface NodeTake {
   /** Only file-derived dimensions and durations are present on these outputs.
    * Older video outputs may instead contain the requested duration. */
   outputMetadataSource?: 'file';
-  upscaleNeedsReview?: true;
+  upscaleNeedsReview?: true; /** An expanded picture kept as the model returned it. */ originalMissing?: true;
   outputAssets?: AssetRef[];
 }
 

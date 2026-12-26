@@ -94,7 +94,7 @@ const ja = { ...en, creationFailure: creationFailure['ja-JP'], missingVideoNodes
     prompt: '追加したい内容（任意）', promptHint: '例：左側に砂浜、上に広い夕焼け空',
     noModel: '画像編集に対応するモデルがありません。設定で追加してください。',
     run: '拡張する', suffix: '拡張', failed: '画像を準備できませんでした。もう一度お試しください。',
-    reshaped: 'モデルが別の比率で返したため、元の画像を戻せませんでした。別の比率かモデルをお試しください。',
+    unrestored: '元の画像を戻せなかったため、モデルが返した画像をそのまま表示しています。',
     instruction: en.imageExpand.instruction,
   },
   imageMask: {
@@ -180,7 +180,7 @@ const ko = { ...en, creationFailure: creationFailure['ko-KR'], missingVideoNodes
     prompt: '추가할 내용(선택)', promptHint: '예: 왼쪽에 해변, 위쪽에 넓은 노을 하늘',
     noModel: '이미지 편집을 지원하는 모델이 없습니다. 설정에서 추가하세요.',
     run: '확장하기', suffix: '확장', failed: '이미지를 준비하지 못했습니다. 다시 시도하세요.',
-    reshaped: '모델이 다른 비율로 반환하여 원본 픽셀을 되돌리지 못했습니다. 다른 비율이나 모델을 선택하세요.',
+    unrestored: '원본 픽셀을 되돌리지 못해 모델이 반환한 이미지를 그대로 표시합니다.',
     instruction: en.imageExpand.instruction,
   },
   imageMask: {

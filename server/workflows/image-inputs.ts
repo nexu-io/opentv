@@ -29,6 +29,18 @@ export interface NodeModelValidationContext extends ImageEditInputs {
   hasAudioInput?: boolean;
 }
 
+/** How a generated picture came about, as recorded in the asset index. */
+export function imageOrigin(model: string | undefined, result: { providerId?: string; imageEdited?: boolean },
+  imageMode: string, inputs: NodeModelValidationContext) {
+  if (!model) return;
+  const edited = result.imageEdited ?? (imageMode === 'image-to-image' || !!inputs.imagePaths?.length ||
+    !!inputs.consistencyImagePaths?.length);
+  const mode = model === 'local:previous-frame' ? 'extracted-frame' as const
+    : imageMode === 'upscale' ? 'upscale' as const
+    : edited ? 'image-to-image' as const : 'text-to-image' as const;
+  return { model, providerId: result.providerId, mode };
+}
+
 interface DirectImage { path: string; ref: AssetRef }
 
 async function resolveImageMask(store: ProjectStore, projectId: string, node: CanvasNode,

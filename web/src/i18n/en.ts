@@ -39,7 +39,7 @@ export const en = {
     prompt: 'What should appear? (optional)', promptHint: 'e.g. more beach on the left, a wide evening sky',
     noModel: 'No image editing model is available. Add one in Settings.',
     run: 'Expand', suffix: 'Expanded', failed: 'Could not prepare the picture. Try again.',
-    reshaped: 'The model returned another shape, so your original pixels could not be placed back. Try another ratio or model.',
+    unrestored: 'Your original pixels could not be placed back, so this is the picture as the model returned it.',
     instruction: 'Extend this picture outwards. Fill only the empty border around it with a natural continuation of the scene: same perspective, light, colours, texture and style. Do not move, resize, crop or change the existing picture, and do not add a frame, text or a visible seam.',
   },
   imageMask: {

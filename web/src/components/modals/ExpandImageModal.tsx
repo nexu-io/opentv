@@ -70,13 +70,16 @@ export function ExpandImageModal({ nodeId }: { nodeId: string }) {
   const t = useI18n();
   const copy = t.imageExpand;
   const closeModal = useAppStore(s => s.closeModal);
-  const projectId = useAppStore(s => s.activeProjectId);
   const models = useAppStore(s => s.models);
   const providers = useAppStore(s => s.providers);
   const accountStatus = useAppStore(s => s.accountStatus);
   const defaultModels = useAppStore(s => s.userSettings.defaultModels);
-  // The source stays the one that was opened, even if a run replaces it meanwhile.
-  const [node] = useState(() => useAppStore.getState().getActiveCanvas()?.nodes.find(n => n.id === nodeId));
+  // The source stays the one that was opened, even if a run replaces it or another canvas opens meanwhile.
+  const [{ node, projectId, canvasId }] = useState(() => {
+    const state = useAppStore.getState();
+    return { node: state.getActiveCanvas()?.nodes.find(n => n.id === nodeId),
+      projectId: state.activeProjectId, canvasId: state.activeCanvasId };
+  });
   const { original, failed } = useOriginal(node, projectId);
   const picture = original?.bitmap;
 
@@ -149,6 +152,11 @@ export function ExpandImageModal({ nodeId }: { nodeId: string }) {
 
   const submit = async () => {
     const state = useAppStore.getState();
+    const moved = () => {
+      const { activeProjectId, activeCanvasId } = useAppStore.getState();
+      return activeProjectId !== projectId || activeCanvasId !== canvasId;
+    };
+    if (moved()) return closeModal();
     const canvas = state.getActiveCanvas();
     if (!picture || !plan || !model || !node || !projectId || !canvas || !grown) return;
     setBusy(true);
@@ -175,7 +183,7 @@ export function ExpandImageModal({ nodeId }: { nodeId: string }) {
           route: destination.route };
       }
       const current = useAppStore.getState();
-      if (current.activeProjectId !== projectId || current.activeCanvasId !== canvas.id) return;
+      if (moved()) return closeModal();
       const nodes = current.getActiveCanvas()?.nodes ?? [];
       const beside = nodes.find(n => n.id === nodeId)?.position ?? node.position;
       const added = current.addNode('image', { data, position: computeNonOverlappingPosition(

@@ -4,8 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { PNG } from 'pngjs';
-import { restoreOriginal } from '../server/media/expand-image.ts';
-import { blendWidth, dragFrame, fitRatio, planExpansion } from '../shared/image-expand.ts';
+import { restoreExpanded, restoreOriginal } from '../server/media/expand-image.ts';
+import { blendWidth, dragFrame, fitRatio, insideCanvas, planExpansion } from '../shared/image-expand.ts';
 
 const picture = { width: 400, height: 300 };
 const start = { x: 0, y: 0, ...picture };
@@ -32,6 +32,13 @@ test('a chosen ratio needs no cut, a free frame is padded to the closest ratio a
   const free = planExpansion(picture, dragFrame(start, picture, ['right'], 160, 0), ratios);
   assert.deepEqual(free, { aspectRatio: '16:9', canvas: { width: 560, height: 315 },
     picture: { x: 0, y: 8, width: 400, height: 300 }, crop: { x: 0, y: 8, width: 560, height: 300 } });
+});
+
+test('a very thin picture keeps at least one pixel on the canvas', () => {
+  const thin = { width: 1, height: 4096 };
+  const plan = planExpansion(thin, fitRatio({ x: 0, y: 0, ...thin }, 2), ratios);
+  assert.equal(plan.picture.width, 1);
+  assert.ok(insideCanvas(plan.picture, plan.canvas));
 });
 
 test('large pictures are scaled to a size edit endpoints accept', () => {
@@ -109,4 +116,31 @@ test('the new area follows the original colours when the model shifts the tone',
     const got = result.data[offset + channel];
     assert.ok(Math.abs(got - value) <= 2, `channel ${channel}: ${got} instead of ${value}`);
   });
+});
+
+test('see-through parts of the original show the new picture', async t => {
+  const file = await padded(t);
+  await writeFile(file, paint(600, 300, (x, y) => inside(x) && x < 300 ? original(x, y) : [0, 0, 0, 0]));
+  const result = PNG.sync.read((await restoreOriginal(paint(600, 300, () => [10, 200, 30, 255]), file, expand))!);
+  const at = (x: number) => [...result.data.subarray((150 * 600 + x) * 4, (150 * 600 + x) * 4 + 3)];
+  assert.deepEqual(at(400), [10, 200, 30]);
+  assert.deepEqual(at(200), original(200, 150).slice(0, 3));
+});
+
+test('a picture that cannot be restored is kept, without paths in the log', async t => {
+  const warn = t.mock.method(console, 'warn', () => {});
+  const image = { buffer: paint(600, 300, () => [1, 2, 3, 255]) };
+  const lost = path.join(os.tmpdir(), 'private-folder', 'gone.png');
+  assert.deepEqual(await restoreExpanded([image], { path: lost, expand }), { images: [image], missed: true });
+  assert.equal(warn.mock.callCount(), 1);
+  assert.doesNotMatch(warn.mock.calls[0].arguments.map(String).join(' '), /private-folder/);
+});
+
+test('cancelling stops the restoration and keeps the paid picture', async t => {
+  const warn = t.mock.method(console, 'warn', () => {});
+  const file = await padded(t);
+  const image = { buffer: paint(600, 300, () => [1, 2, 3, 255]) };
+  const result = await restoreExpanded([image], { path: file, expand }, AbortSignal.abort());
+  assert.deepEqual(result, { images: [image], missed: true });
+  assert.equal(warn.mock.callCount(), 0);
 });

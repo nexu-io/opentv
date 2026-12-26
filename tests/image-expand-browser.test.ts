@@ -132,7 +132,7 @@ for (const locale of ['zh-CN', 'en-US'] as const) test('expand a picture into a 
   assert.deepEqual([alpha(10), alpha(wide / 2), alpha(wide - 10)], [0, 255, 0]);
   assert.equal(edits[0].get('size'), '1280x720');
   const result = expanded?.data.outputAssets?.[0];
-  assert.equal(expanded?.data.imageExpand?.restored, true);
+  assert.equal(expanded?.data.takeHistory?.at(-1)?.originalMissing, undefined);
   const file = PNG.sync.read(await readFile(await store.resolveAssetAbsolutePath(project.id, result!.relativePath)));
   const before = PNG.sync.read(original);
   const pixel = (png: PNG, column: number) => [...png.data.subarray((300 * png.width + column) * 4, (300 * png.width + column) * 4 + 3)];

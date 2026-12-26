@@ -10,7 +10,6 @@ import type { CanvasNodeData } from '@shared/types';
 import { GenerationModeIcon } from '../GenerationModeIcon';
 import { resolveNodeModeSwitchPatch } from '@/components/canvas/nodeModeSelection';
 import { useAppStore } from '@/store/useAppStore';
-import { trackUiClick } from '@/tracking/tracert';
 import {
   formatShortModelName,
   getEmptyMediaNodeLayout,
@@ -83,10 +82,7 @@ export const ImageNode: React.FC<NodeProps> = ({ id, data, selected }) => {
     openMediaLightbox({ kind: 'image', url: imgUrl, title: nodeData.label, subtitle: previewSubtitle });
   };
 
-  const expand = () => {
-    trackUiClick('overlay', 'open_modal', { modal_kind: 'expand-image' });
-    openModal('expand-image', id);
-  };
+  const expand = () => openModal('expand-image', id);
 
   const applyQuickMode = (mode: 'image-to-image' | 'upscale') => {
     const state = useAppStore.getState();
