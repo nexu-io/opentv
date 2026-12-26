@@ -84,6 +84,7 @@ import {
   reconcileAudioNodeModelUpdate,
 } from '../projects/account-models.ts';
 import { TemplateStore } from '../projects/templates.ts';
+import { ADAPTATION_GUIDE, buildSkillResourceUri, isBundledOnlySkillKey } from '../../shared/skill-catalog.ts';
 import { getSkillStore, SkillStore } from '../skills/store.ts';
 import { cancelLocalH3, getLocalH3LaunchStatus, startLocalH3 } from '../providers/h3-install.ts';
 import { runLocalH3Doctor } from '../providers/local-video.ts';
@@ -379,15 +380,15 @@ export const OPENTV_MCP_RESOURCES: McpResourceDefinition[] = [
     read: () => readSkillMarkdown('opentv-3d-sculta'),
   },
   {
-    uri: 'opentv://skills/drama-adaptation',
-    name: 'opentv-drama-adaptation',
+    uri: buildSkillResourceUri(ADAPTATION_GUIDE.resourceSlug),
+    name: ADAPTATION_GUIDE.id,
     title: `${BRAND.displayName} Short-Drama Adaptation Playbook`,
     description: `Reference video/link breakdown -> characters & power relationships -> 3 adaptation proposals -> autonomous ${BRAND.displayName} canvas workflow authoring.`,
     mimeType: 'text/markdown',
     read: async () => {
       // MCP clients cannot follow relative filesystem links inside SKILL.md.
       const sop = loadCreativeSopBundle();
-      const introduction = await readSkillMarkdown('opentv-drama-adaptation');
+      const introduction = await readSkillMarkdown(ADAPTATION_GUIDE.id);
       return [introduction, sop.breakdownSop, sop.screenwritingSop, sop.directorSop].filter(Boolean).join('\n\n');
     },
   },
@@ -3540,6 +3541,8 @@ export async function listMcpResourceCatalogAsync(
   try {
     const { skills: allSkills } = await skillStore.listCatalog();
     for (const skill of allSkills) {
+      // Keep legacy conflicts visible in Studio without letting them mask the bundled MCP guide.
+      if (isBundledOnlySkillKey(skill.resourceSlug) || isBundledOnlySkillKey(skill.id)) continue;
       catalogUris.add(skill.resourceUri);
       if (!skill.enabled) continue;
       dynamicSkills.push({
@@ -3570,20 +3573,15 @@ export async function readMcpResourceByUri(
   uri: string,
   deps: McpDeps,
 ): Promise<{ uri: string; mimeType: string; text: string } | null> {
-  if (uri.startsWith('opentv://skills/')) {
-    const slug = uri.slice('opentv://skills/'.length).trim();
-    if (!slug) return null;
+  const slug = uri.startsWith('opentv://skills/') ? uri.slice('opentv://skills/'.length).trim() : '';
+  if (slug && !isBundledOnlySkillKey(slug)) {
     const store = deps.skillStore ?? getSkillStore();
     const { skills: allSkills } = await store.listCatalog();
     const matched = allSkills.find((s) => s.resourceSlug === slug || s.id === slug);
     if (matched) {
       if (!matched.enabled) return null;
       const bytes = await store.readActiveGuide(matched);
-      return {
-        uri: matched.resourceUri,
-        mimeType: 'text/markdown',
-        text: bytes.toString('utf8'),
-      };
+      return { uri: matched.resourceUri, mimeType: 'text/markdown', text: bytes.toString('utf8') };
     }
   }
   const staticResource = OPENTV_MCP_RESOURCE_MAP.get(uri);

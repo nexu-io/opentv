@@ -14,6 +14,7 @@ import {
   DEFAULT_HOSTED_SKILLS_ORIGIN,
   DEFAULT_HOSTED_SKILLS_PREFIX,
   detectSkillCoverImage,
+  isBundledOnlySkillKey,
   isSafeSkillRelativePath,
   isSkillCategory,
   isSkillExecutionBoundary,
@@ -1292,13 +1293,12 @@ export class SkillStore {
       }
       const slashCommand = `/${slug.slice(0, 36)}`;
 
+      if (isBundledOnlySkillKey(slug)) {
+        const message = `"${slug}" is reserved for a bundled guide. Choose a different id or change the name in SKILL.md.`;
+        throw new SkillStoreError('SKILL_ID_CONFLICT', message, 409);
+      }
       const { skills: existing } = await this.listCatalog();
-      const conflict = existing.find(
-        (s) =>
-          s.id === slug ||
-          s.resourceSlug === slug ||
-          s.slashCommand.toLowerCase() === slashCommand.toLowerCase(),
-      );
+      const conflict = existing.find(s => s.id === slug || s.resourceSlug === slug || s.slashCommand.toLowerCase() === slashCommand);
       if (conflict && conflict.origin !== 'custom') {
         throw new SkillStoreError(
           'SKILL_ID_CONFLICT',
