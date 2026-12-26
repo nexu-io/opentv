@@ -721,6 +721,21 @@ test('NSIS removes only the previous owner’s full command on a scope switch or
   }
 });
 
+test('NSIS retries read-only executable removal before unregistering protocols on ordinary uninstall', async () => {
+  const hook = await readFile(new URL('../build/installer.nsh', import.meta.url), 'utf8');
+  const macro = name => hook.split('!macro ' + name)[1].split('!macroend')[0];
+  const uninstall = macro('customUnInstall');
+  const [upgrade, ordinary] = uninstall.split('${IfNot} ${isUpdated}');
+  assert.doesNotMatch(upgrade, /removeAppExecutable/);
+  const guarded = ordinary.split('${EndIf}')[0];
+  assert.match(guarded.split('!insertmacro removeOwnedProtocol')[0], /!insertmacro removeAppExecutable/);
+  const retry = macro('removeAppExecutable');
+  assert.match(retry, /\$\{Do\}\s+!insertmacro tryDeleteAppExecutable[\s\S]+Sleep 250\s+IntOp \$0 \$0 - 1\s+\$\{Continue\}/);
+  assert.match(retry, /Abort .*Windows error/);
+  const attempt = macro('tryDeleteAppExecutable');
+  assert.match(attempt, /& 0xFFFFFFFE[\s\S]+SetFileInformationByHandle[\s\S]+DeleteFileW[\s\S]+SetFileInformationByHandle/);
+});
+
 test('NSIS expands matching install and uninstall commands for each channel', t => {
   for (const suffix of ['', '-candidate']) {
     const id = suffix ? 'io.opentv.desktop.candidate' : 'io.opentv.desktop';
