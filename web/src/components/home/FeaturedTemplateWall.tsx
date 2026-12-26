@@ -271,7 +271,7 @@ export function FeaturedTemplateWall({
     : items;
   const remainingCount = items.length - displayedItems.length;
 
-  const [openFailure, setOpenFailure] = useState<string | null>(null);
+  const [openFailure, setOpenFailure] = useState<{ error: unknown } | null>(null);
   const onOpenCanvas = async (
     item: FeaturedCanvasCase,
     trigger: 'card_direct' | 'detail_modal' = 'card_direct',
@@ -334,7 +334,7 @@ export function FeaturedTemplateWall({
         'success',
       );
     } catch (err) {
-      setOpenFailure(err instanceof Error ? err.message : '');
+      setOpenFailure({ error: err });
     } finally {
       onOpeningChange(null);
     }
@@ -438,7 +438,7 @@ export function FeaturedTemplateWall({
         )}
       </div>
 
-      {openFailure !== null && <CreationFailure message={t.creationFailure.template} detail={openFailure} />}
+      {openFailure !== null && <CreationFailure message={t.creationFailure.template} error={openFailure.error} />}
       {displayedItems.length === 0 ? (
         <div className="otv-featured-empty">
           {zh ? '当前分类暂无模板' : 'No templates in this category yet'}

@@ -4,8 +4,17 @@ import { mkdtemp } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { creationFailure } from '../web/src/i18n/creation-failure.ts';
+import { zhRemakeInput } from '../web/src/i18n/remake-input.ts';
+import { locales } from '../web/src/i18n/locale.ts';
 import { createServer } from '../server/index.ts';
 import { manageOpenDesignFixture } from './opendesign-fixture.ts';
+
+const markers = ['MOCK_KEY_MARKER', '/fixture/private/input.txt', 'PROMPT_MARKER'];
+const failedResponse = {
+  status: 500, contentType: 'application/json',
+  body: JSON.stringify({ error: markers.join(' '), code: 'UNKNOWN_MARKER' }),
+};
 
 async function openStudio(context: TestContext) {
   const executablePath = process.env.CHROME_PATH;
@@ -41,16 +50,21 @@ test('remake keeps independent source drafts through navigation, failure and suc
   const { page, url } = studio;
   page.setDefaultTimeout(8000);
   let succeed = false;
+  let knownError = false;
   await page.setRequestInterception(true);
   page.on('request', request => {
+    if (request.url().endsWith('/regenerate-suggestions')) return void request.respond(failedResponse);
     if (request.url().endsWith('/api/remake/adapt/analyze')) {
+      if (!succeed) return void request.respond(knownError ? {
+        ...failedResponse, body: JSON.stringify({ code: 'VIDEO_TOO_LONG', error: markers.join(' ') }),
+      } : failedResponse);
       const analysis = {
         id: 'draft-test', sourceKind: 'story', sourceTitle: 'Title', aspectRatio: '9:16',
         characters: [], relationships: [], beats: [], suggestions: [], viralFormula: {},
       };
       return void request.respond({
-        status: succeed ? 200 : 500, contentType: 'application/json',
-        body: JSON.stringify(succeed ? { analysis } : { error: 'analysis failed' }),
+        status: 200, contentType: 'application/json',
+        body: JSON.stringify({ analysis }),
       });
     }
     if (request.url().startsWith(url + '/') || request.url().startsWith('data:')) return void request.continue();
@@ -79,7 +93,16 @@ test('remake keeps independent source drafts through navigation, failure and suc
     page.click(submit),
   ]);
   await page.waitForSelector(submit);
-  await checkFailure(page, '无法生成改编建议', 'analysis failed');
+  await checkFailure(page, creationFailure['zh-CN'].analysis, true);
+  for (const locale of locales.slice(1)) {
+    await page.goto(url + '/remake?lang=' + locale);
+    await page.locator(submit).click();
+    await checkFailure(page, creationFailure[locale].analysis, true);
+  }
+  knownError = true;
+  await page.goto(url + '/remake?lang=zh');
+  await page.locator(submit).click();
+  await checkFailure(page, zhRemakeInput.linkErrors.VIDEO_TOO_LONG, true);
   await page.reload();
   await page.waitForSelector(story);
   assert.equal(await value(story), body);
@@ -89,6 +112,8 @@ test('remake keeps independent source drafts through navigation, failure and suc
   assert.equal(await value(story), body);
   succeed = true;
   await page.click(submit);
+  await page.locator('[data-testid="adapt-regenerate-btn"]').click();
+  await checkFailure(page, creationFailure['zh-CN'].analysis, false);
   await page.locator('[data-testid="adapt-back-to-hub"]').click();
   await page.waitForSelector(story);
   assert.equal(await value(title), '');
@@ -224,13 +249,16 @@ test('remake has three sources and previews a paste without any installer or pai
   assert.equal(await page.$('#adp-samples-title'), null);
 });
 
-async function checkFailure(page: import('puppeteer-core').Page, summary: string, raw: string) {
-  await page.waitForFunction(text => document.body.textContent?.includes(text), {}, raw);
-  const visible = () => page.evaluate(() => document.body.innerText);
-  assert.ok((await visible()).includes(summary));
-  assert.ok(!(await visible()).includes(raw));
-  await page.locator('::-p-text(错误详情)').click();
-  assert.ok((await visible()).includes(raw));
+async function checkFailure(page: import('puppeteer-core').Page, summary: string, hasStatus: boolean) {
+  await page.waitForFunction(text => document.body.innerText.includes(text), {}, summary);
+  const dom = await page.content();
+  for (const marker of [...markers, 'UNKNOWN_MARKER']) assert.ok(!dom.includes(marker), marker);
+  if (!hasStatus) {
+    assert.equal(await page.$('details'), null);
+  } else {
+    const details = await page.waitForSelector('details');
+    assert.equal(await details?.$eval('div', el => el.textContent), 'HTTP 500');
+  }
 }
 
 for (const starter of [false, true]) {
@@ -263,11 +291,11 @@ for (const starter of [false, true]) {
   });
 }
 
-test('featured template failures explain the next step and retain technical details', async context => {
+test('featured template failures explain the next step and show only bounded details', async context => {
   const studio = await openStudio(context);
   if (!studio) return;
   const { page, url } = studio;
-  const raw = 'Unable to initialize workflow graph: missing node definition';
+  let offline = false;
   await page.setRequestInterception(true);
   page.on('request', request => {
     const { pathname } = new URL(request.url());
@@ -276,16 +304,30 @@ test('featured template failures explain the next step and retain technical deta
       body: JSON.stringify({ templates: [{
         id: 'tpl-test', name: 'Example', category: 'short-drama', description: 'Example', aspectRatio: '9:16',
         source: 'prism', featured: true, creationPrompt: 'A lighthouse', nodes: [], edges: [], tags: [], nodeCount: 0,
+      }, {
+        id: 'custom-test', name: 'Custom', builtin: false, nodes: [], edges: [], tags: [], nodeCount: 0,
       }] }),
     });
-    if (pathname === '/api/projects' && request.method() === 'POST') return void request.respond({
-      status: 500, contentType: 'application/json', body: JSON.stringify({ error: raw }),
-    });
+    if (['/api/projects', '/api/projects/from-template'].includes(pathname) && request.method() === 'POST') {
+      if (offline) return void request.abort();
+      return void request.respond(failedResponse);
+    }
     if (request.url().startsWith(url + '/') || request.url().startsWith('data:')) return void request.continue();
     void request.abort();
   });
+  for (const locale of locales) {
+    await page.goto(url + '/?lang=' + locale);
+    await page.locator('[data-testid="home-poster-tpl-test"]').click();
+    await page.locator('[data-testid="use-preview-template"]').click();
+    await checkFailure(page, creationFailure[locale].template, true);
+  }
+  offline = true;
   await page.goto(url + '/?lang=zh');
   await page.locator('[data-testid="home-poster-tpl-test"]').click();
   await page.locator('[data-testid="use-preview-template"]').click();
-  await checkFailure(page, '无法打开模板', raw);
+  await checkFailure(page, creationFailure['zh-CN'].template, false);
+  offline = false;
+  await page.goto(url + '/featured?lang=zh');
+  await page.locator('[data-testid="remix-template-custom-test"]').click();
+  await checkFailure(page, creationFailure['zh-CN'].template, false);
 });

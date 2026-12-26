@@ -45,7 +45,7 @@ import type {
   RemakeLibraryItem,
 } from '@shared/remake-types';
 import { productMediaUrl } from '../../api/transport';
-import { formatCopy, remakeApi, remakeErrorMessage } from '../../api/remake';
+import { formatCopy, localizedRemakeError, remakeApi, remakeErrorMessage } from '../../api/remake';
 import { editedPortraitRisk, hasLiveCast, LIVE_ACTION_STYLE, liveGenre, preferDirectScene, recommendProductionVideo, recommendScriptVideo, supportsCastPortrait } from '@shared/adapt-production';
 import {
   episodeLimitWarning, MAX_EPISODE_SEC, planShotTiming, runtimeSec, supportsTimedTakes, timingNote,
@@ -815,7 +815,7 @@ function BreakdownPanel({ label, children }: { label: string; children: React.Re
 
 export function AdaptStudio() {
   const navigate = useNavigate();
-  const { app, home, remake: { studio: t } } = useI18n();
+  const { app, home, creationFailure, remake: { studio: t } } = useI18n();
   const locale = useAppStore(s => s.locale);
   const isZh = locale === 'zh-CN';
   const steps = [t.breakdown, t.cast, t.shoot];
@@ -1343,7 +1343,7 @@ export function AdaptStudio() {
       setSelectedSugId(suggestions[0]?.id ?? '');
       pushToast('已为你换上一批全新的 3 套改编方向', 'success');
     } catch (err) {
-      setDraftError(remakeErrorMessage(err, '换一批建议失败，请稍后重试。'));
+      setDraftError(localizedRemakeError(err, t.linkErrors) ?? creationFailure.analysis);
     } finally {
       setRegeneratingSuggestions(false);
     }
