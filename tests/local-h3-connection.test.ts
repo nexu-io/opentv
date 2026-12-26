@@ -15,9 +15,14 @@ test('Test & Connect keeps a working Local H3 provider when a different URL retu
   const dir = await mkdtemp(join(tmpdir(), 'local-connect-'));
   const configPath = join(dir, 'config.json');
   const calls: string[] = [];
+  const controller = new AbortController();
   const backend = createHttpServer((req, res) => {
     req.resume();
     calls.push(req.url ?? '');
+    if (req.url === '/cancel/system_stats') {
+      controller.abort();
+      return res.end('{}');
+    }
     if (req.url === '/working/object_info') {
       return res.end(JSON.stringify({ FreeVideoGenerate: {}, SaveVideo: {} }));
     }
@@ -48,8 +53,8 @@ test('Test & Connect keeps a working Local H3 provider when a different URL retu
     await server.close();
     await rm(dir, { recursive: true, force: true });
   });
-  const connect = (engine: string, baseUrl: string) => server.app.request('/api/local-h3/connect', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
+  const connect = (engine: string, baseUrl: string, signal?: AbortSignal) => server.app.request('/api/local-h3/connect', {
+    method: 'POST', signal, headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ engine, baseUrl, verify: true }),
   });
   assert.equal((await connect('comfyui', url + '/working')).status, 200);
@@ -59,6 +64,9 @@ test('Test & Connect keeps a working Local H3 provider when a different URL retu
     requiredProviderId: id, model: 'local/minimax-h3-fl2va', prompt: 'Rain',
   }), { code: 'local_video_invalid_request' });
   assert.deepEqual(calls.slice(-2), ['/working/object_info', '/working/prompt']);
+  const cancelled = await connect('comfyui', url + '/cancel', controller.signal);
+  assert.equal(cancelled.status, 204);
+  assert.equal(await readFile(configPath, 'utf8'), before);
   for (const engine of engines) {
     const response = await connect(engine, url + '/wrong');
     assert.equal(response.status, 400, engine);

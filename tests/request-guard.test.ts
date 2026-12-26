@@ -262,7 +262,11 @@ test('media health and provider probes accept empty POSTs while sync routes stil
     for (const route of ['/skills/sync', '/mcp/sync']) assert.equal((await post(route)).status, 415, route);
   }
   assert.equal(probe.mock.callCount(), 2);
-  for (const call of probe.mock.calls) assert.deepEqual(call.arguments, ['test-provider', {}]);
+  for (const call of probe.mock.calls) {
+    assert.equal(call.arguments.length, 3);
+    assert.deepEqual(call.arguments.slice(0, 2), ['test-provider', {}]);
+    assert.ok(call.arguments[2] instanceof AbortSignal);
+  }
 });
 
 test('local H3 stop accepts an empty POST while retaining origin and body restrictions', async t => {

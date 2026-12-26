@@ -2523,18 +2523,21 @@ export async function createServer(
   // ==================== LOCAL MINIMAX H3 ====================
 
   api.get('/local-h3/status', async (c) => {
-    const refresh = c.req.query('refresh') === 'true';
-    const report = await runLocalH3Doctor(REPO_ROOT, { refresh });
-    return c.json(report);
+    return c.json(await runLocalH3Doctor(REPO_ROOT, { refresh: c.req.query('refresh') === 'true' }));
   });
 
   api.post('/local-h3/connect', async (c) => {
     await initialPolicy;
     if (!h3Enabled()) return unavailable(c);
     const body = (await c.req.json().catch(() => ({}))) as ConnectLocalH3Input;
-    const outcome = await connectLocalH3Provider(providers, REPO_ROOT, body, h3Enabled, c.req.raw.signal);
-    if (!outcome.ok) return outcome.unavailable ? unavailable(c) : c.json({ error: outcome.error }, outcome.status);
-    return c.json({ provider: outcome.provider, report: outcome.report, missingVideoNodes: outcome.missingVideoNodes });
+    try {
+      const outcome = await connectLocalH3Provider(providers, REPO_ROOT, body, h3Enabled, c.req.raw.signal);
+      if (!outcome.ok) return outcome.unavailable ? unavailable(c) : c.json({ error: outcome.error }, outcome.status);
+      return c.json({ provider: outcome.provider, report: outcome.report, missingVideoNodes: outcome.missingVideoNodes });
+    } catch (error) {
+      if (c.req.raw.signal.aborted) return c.body(null, 204);
+      throw error;
+    }
   });
 
   api.post('/local-h3/start', async (c) => {
@@ -2551,10 +2554,7 @@ export async function createServer(
   api.post('/local-h3/stop', async c => c.json({ stopped: await stopLocalH3(providers) }));
   api.post('/local-h3/cancel', (c) => c.json({ cancelled: cancelLocalH3(providers) }));
 
-  api.get('/local-h3/logs', async (c) => {
-    const status = getLocalH3LaunchStatus(providers);
-    return c.json(status);
-  });
+  api.get('/local-h3/logs', async c => c.json(getLocalH3LaunchStatus(providers)));
 
   // ==================== USER SETTINGS & DIAGNOSTICS ====================
 
