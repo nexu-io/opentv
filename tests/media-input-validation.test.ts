@@ -10,6 +10,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { describe, it, type TestContext } from 'node:test';
+import { PNG } from 'pngjs';
+import { hasCompleteStillImage, MEDIA_WINDOW_BYTES } from '../server/media/image-integrity.ts';
 import { createServer } from './fixtures/server.ts';
 import { callOpenTvMcpTool } from '../server/mcp/tools.ts';
 import { convertRemakePortrait, probeMedia, probeRemakeInput, remakeFormats, resolveMediaBinaries, stillImageDemuxer, videoEncoderArgs } from '../server/media/ffmpeg.ts';
@@ -30,7 +32,7 @@ import {
   type MediaHealthMap,
 } from '../shared/node-validation.ts';
 import type { CanvasDocument, CanvasNode } from '../shared/types.ts';
-import { makeValidJpeg, makeValidPng, VALID_MP3_BUFFER, VALID_MP4_BUFFER, VALID_WAV_BUFFER } from './fixtures/media.ts';
+import { makeValidJpeg, makeValidPng, pngChunk, VALID_MP3_BUFFER, VALID_MP4_BUFFER, VALID_WAV_BUFFER } from './fixtures/media.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -1297,6 +1299,38 @@ describe('OPEND-7239: media input preflight blocks empty and corrupt files befor
       return buf;
     })());
     await expectCheck('header-only RIFF WAVE as audio', wavHeaderOnlyPath, 'audio', 'corrupt');
+  });
+
+  it('converts a complete padded PNG portrait without changing its decoded pixels', async t => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'padded-portrait-'));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    const file = path.join(dir, 'cast.png');
+    const out = path.join(dir, 'portrait.png');
+    const source = makeValidPng(12, 71, 204, 639, 481);
+    const padded = Buffer.concat([source, Buffer.alloc(70_000)]);
+    await writeFile(file, padded);
+    await convertRemakePortrait(file, out);
+    assert.ok((await readFile(file)).equals(padded));
+    const decoded = PNG.sync.read(await readFile(out));
+    assert.deepEqual([decoded.width, decoded.height], [639, 481]);
+    assert.ok(decoded.data.equals(PNG.sync.read(source).data));
+  });
+
+  it('only accepts a complete IEND at a PNG chunk boundary, even across read windows', async t => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'png-chunks-'));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    const file = path.join(dir, 'portrait.png');
+    const source = makeValidPng();
+    const pixels = source.subarray(0, -12);
+    const end = source.subarray(-12);
+    const data = Buffer.alloc(MEDIA_WINDOW_BYTES - 6 - pixels.length - 12);
+    end.copy(data, 5); // A marker inside an ancillary chunk cannot end the image.
+    const prefix = Buffer.concat([pixels, pngChunk('paDd', data)]);
+    for (const count of [0, 8, 11, 12]) {
+      const bytes = Buffer.concat([prefix, end.subarray(0, count)]);
+      await writeFile(file, bytes);
+      assert.equal(await hasCompleteStillImage(file, 'png_pipe', bytes.length), count === 12);
+    }
   });
 
   it('probes mismatched-extension and extensionless still images via magic-byte -f demuxer and rejects non-whitelisted or truncated media', async (t) => {

@@ -1,4 +1,8 @@
 import { open, type FileHandle } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { pipeline } from 'node:stream/promises';
+import { createWriteStream, mkdtemp, rm } from '../projects/project-files.ts';
 
 export const MEDIA_WINDOW_BYTES = 64 * 1024;
 
@@ -101,6 +105,74 @@ export async function hasCompleteJpeg(
   return false;
 }
 
+const pngSignature = Buffer.from('89504e470d0a1a0a', 'hex');
+const pngEnd = Buffer.from('0000000049454e44ae426082', 'hex');
+
+// Follow chunk lengths so neither padding after IEND nor marker bytes inside
+// an earlier payload affect completeness. The decoder validates image data.
+async function pngStreamEnd(
+  readAt: (position: number) => Promise<Buffer>,
+  size: number,
+  signal?: AbortSignal,
+): Promise<number> {
+  let start = 0;
+  let window = await readAt(start);
+  if (!window.subarray(0, pngSignature.length).equals(pngSignature)) return 0;
+  let position = pngSignature.length;
+  let sawData = false;
+  while (position <= size - 12) {
+    signal?.throwIfAborted();
+    // Read enough for the length, type and a complete zero-length chunk.
+    if (position + 12 > start + window.length) {
+      start = position;
+      window = await readAt(start);
+      if (window.length < 12) return 0;
+    }
+    const offset = position - start;
+    const length = window.readUInt32BE(offset);
+    if (length > 0x7fffffff || length > size - position - 12) return 0;
+    const type = window.toString('latin1', offset + 4, offset + 8);
+    if (type === 'IEND') {
+      return sawData && window.subarray(offset, offset + 12).equals(pngEnd) ? position + 12 : 0;
+    }
+    if (type === 'IDAT') sawData = true;
+    position += length + 12;
+  }
+  return 0;
+}
+
+// png_pipe treats padding as a second image. Keep strict decoding enabled
+// and give it just the verified datastream without modifying the source.
+export async function withPortraitSource(
+  file: string,
+  demuxer: StillImageDemuxer | undefined,
+  convert: (input: string) => Promise<unknown>,
+): Promise<void> {
+  if (demuxer !== 'png_pipe') {
+    await convert(file);
+    return;
+  }
+  const handle = await open(file, 'r');
+  let dir: string | undefined;
+  try {
+    const { size } = await handle.stat();
+    const end = await pngStreamEnd(position => readMediaWindow(handle, size, position), size);
+    if (!end) throw new Error('Incomplete or truncated image container');
+    if (end === size) {
+      await convert(file);
+      return;
+    }
+    dir = await mkdtemp(path.join(os.tmpdir(), 'opentv-portrait-'));
+    const input = path.join(dir, 'frame.png');
+    await pipeline(handle.createReadStream({ start: 0, end: end - 1, autoClose: false }),
+      createWriteStream(input, { flags: 'wx', mode: 0o600 }));
+    await convert(input);
+  } finally {
+    await handle.close();
+    if (dir) await rm(dir, { recursive: true, force: true });
+  }
+}
+
 export async function hasCompleteStillImage(
   filePath: string,
   demuxer: StillImageDemuxer,
@@ -122,10 +194,10 @@ export async function hasCompleteStillImage(
       const length = header.readUInt32LE(4);
       return length === 0xffffffff || (length >= 4 && length <= size - 8);
     }
-    const tail = await readAt(Math.max(0, size - MEDIA_WINDOW_BYTES));
     if (demuxer === 'png_pipe') {
-      return tail.includes('IEND\xaeB\x60\x82', 0, 'latin1');
+      return (await pngStreamEnd(readAt, size, signal)) > 0;
     }
+    const tail = await readAt(Math.max(0, size - MEDIA_WINDOW_BYTES));
     return tail.at(-1) === 0x3b;
   } finally {
     await handle.close();
