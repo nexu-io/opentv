@@ -99,6 +99,7 @@ test('numbered edit inputs follow canvas order and reuse uploads for repeated sl
     '1': { class_type: 'LoadImage', inputs: { image: '{{REF_IMAGE_2}}' } },
     '2': { class_type: 'LoadImage', inputs: { image: '{{REF_IMAGE_1}}' } },
     '3': { class_type: 'CustomEdit', inputs: { text: '{{PROMPT}}', refs: ['{{REF_IMAGE_1}}', '{{REF_IMAGE_2}}'] } },
+    '4': { class_type: 'SaveImage', inputs: { filename_prefix: 'scene-{{REF_IMAGE_2}}' } },
   };
   const referenceImages = [makeValidPng(255, 0, 0), makeValidPng(0, 0, 255)];
   await generateLocalImage({ ...options, referenceImages, prompt: 'literal {{REF_IMAGE_2}}' },
@@ -110,7 +111,24 @@ test('numbered edit inputs follow canvas order and reuse uploads for repeated sl
   assert.equal(submitted['1'].inputs.image, second);
   assert.equal(submitted['2'].inputs.image, first);
   assert.deepEqual(submitted['3'].inputs, { text: 'literal {{REF_IMAGE_2}}', refs: [first, second] });
+  assert.equal(submitted['4'].inputs.filename_prefix, 'scene-' + second);
 });
+
+for (const engine of ['comfyui', 'freevideo']) {
+  test(engine + ' rejects a filename-only image edit reference before either upload', async t => {
+    const { requests } = backend(t);
+    const beforeDispatch = t.mock.fn(async () => {});
+    const edit = {
+      '1': { class_type: 'CustomEdit', inputs: { text: '{{PROMPT}}', image: '{{REF_IMAGE_1}}' } },
+      '2': { class_type: 'SaveImage', inputs: { filename_prefix: '{{REF_IMAGE_2}}' } },
+    };
+    const env = { OPENTV_LOCAL_H3_IMAGE_EDIT_WORKFLOW: JSON.stringify(edit) };
+    await assert.rejects(generateLocalImage({ ...options, notes: 'engine=' + engine, beforeDispatch,
+      referenceImages: [makeValidPng(), makeValidPng(0, 0, 255)] }, env), /REF_IMAGE_2.*image input/i);
+    assert.equal(beforeDispatch.mock.callCount(), 0);
+    assert.deepEqual(requests, []);
+  });
+}
 
 test('missing, extra or non-contiguous image slots fail before dispatch or upload', async t => {
   const { requests } = backend(t);
@@ -383,6 +401,34 @@ for (const engine of ['comfyui', 'freevideo']) {
     assert.equal(graph['2'].inputs.image, 'inputs/ref (1).png');
   });
 
+  test(engine + ' requires an image input for each reference again before upload', async t => {
+    const { requests } = backend(t, true);
+    const { service, id, env } = await localService(t, 'engine=' + engine);
+    const model = 'local/minimax-h3-ref2va';
+    const mode = 'reference-to-video';
+    const node: CanvasNode = { id: 'shot', type: 'video', position: { x: 0, y: 0 },
+      data: { label: 'Shot', nodeType: 'video', status: 'idle', model, mode, providerId: id } };
+    const check = () => createWorkflowProviderAdapter(service).validateMediaBindings([node], undefined,
+      new Map([[node.id, { mode, videoInputs: { referenceImages: ['a.png', 'b.png'] } }]]), true);
+    const first = { class_type: 'LoadImage', inputs: { image: '{{REF_IMAGE_1}}' } };
+    const second = { class_type: 'LoadImage', inputs: { image: '{{REF_IMAGE_2}}' } };
+    const save = { class_type: 'SaveVideo', inputs: { filename_prefix: 'shot-{{REF_IMAGE_2}}' } };
+    env.OPENTV_LOCAL_H3_WORKFLOW = JSON.stringify({ first, second, save });
+    await check();
+    const beforeDispatch = t.mock.fn(async () => {});
+    const request = { providerId: id, model, mode, prompt: 'shot', beforeDispatch,
+      referenceImages: [makeValidPng(), makeValidPng(0, 0, 255)] };
+    const missing = /REF_IMAGE_2.*image input/i;
+    for (const inputs of [save.inputs, { filename_prefix: '{{REF_IMAGE_2}}' },
+      { labels: ['{{REF_IMAGE_2}}'] }, { text: '{{REF_IMAGE_2}}' }, { image: ['{{REF_IMAGE_2}}', 0] }]) {
+      env.OPENTV_LOCAL_H3_WORKFLOW = JSON.stringify({ first, save: { ...save, inputs } });
+      await assert.rejects(service.generateVideo(request), missing);
+      await assert.rejects(check(), missing);
+    }
+    assert.equal(beforeDispatch.mock.callCount(), 0);
+    assert.deepEqual(requests, []);
+  });
+
   test(engine + ' binds numbered video references in canvas order even when the graph reads them in reverse', async t => {
     const { uploads, prompts, requests } = backend(t, true);
     const { service, id, env } = await localService(t, 'engine=' + engine);
@@ -398,7 +444,7 @@ for (const engine of ['comfyui', 'freevideo']) {
     for (const [i, path] of paths.entries()) await writeFile(path, images[i]);
     const workflow = '{"1":{"class_type":"LoadImage","inputs":{"image":"{{REF_IMAGE_2}}"}},' +
       '"2":{"class_type":"LoadImage","inputs":{"image":"{{REF_IMAGE_1}}"}},' +
-      '"3":{"class_type":"Video","inputs":{"fps":{{FPS}},"text":"{{PROMPT}}","labels":["again: {{REF_IMAGE_2}}"]}}}';
+      '"3":{"class_type":"Video","inputs":{"fps":{{FPS}},"text":"{{PROMPT}}","labels":["again: {{REF_IMAGE_2}}"],"filename_prefix":"shot-{{REF_IMAGE_1}}"}}}';
     const file = join(dir, 'video.json');
     env.OPENTV_LOCAL_H3_WORKFLOW = file;
     const check = (referenceImages: string[]) => adapter.validateMediaBindings([node], undefined,
@@ -422,7 +468,8 @@ for (const engine of ['comfyui', 'freevideo']) {
     assert.deepEqual(prompts, [{
       1: { class_type: 'LoadImage', inputs: { image: 'inputs/ref (1).png' } },
       2: { class_type: 'LoadImage', inputs: { image: 'inputs/start "{{LAST_FRAME}}".png' } },
-      3: { class_type: 'Video', inputs: { fps: 24, text: 'literal {{REF_IMAGE_2}}', labels: ['again: inputs/ref (1).png'] } },
+      3: { class_type: 'Video', inputs: { fps: 24, text: 'literal {{REF_IMAGE_2}}', labels: ['again: inputs/ref (1).png'],
+        filename_prefix: 'shot-inputs/start "{{LAST_FRAME}}".png' } },
     }]);
   });
 

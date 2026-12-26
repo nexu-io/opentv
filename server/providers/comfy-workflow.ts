@@ -51,6 +51,27 @@ function bind(value: unknown, vars: Record<string, string | number>): unknown {
   return value.replace(placeholder, (token, name) => Object.hasOwn(vars, name) ? String(vars[name]) : token);
 }
 
+function requireImageInputs(graph: Graph, setting: string, referenceCount: number) {
+  const imageSlots = new Set<string>();
+  for (const { inputs } of Object.values(graph)) {
+    // LoadImage uses "image". Custom nodes can take a ref or a list of refs directly.
+    for (const [key, value] of Object.entries(inputs)) {
+      if (!/^(?:images?|refs?|references?|ref(?:erence)?_images?)(?:_?\d+)?$/i.test(key)) continue;
+      // ComfyUI links are [nodeId, outputIndex], not lists of uploaded files.
+      const items = Array.isArray(value) ? value : [value];
+      if (items.every(item => typeof item === 'string')) {
+        for (const item of items) imageSlots.add(item);
+      }
+    }
+  }
+  for (let i = 1; i <= referenceCount; i++) {
+    const slot = '{{REF_IMAGE_' + i + '}}';
+    if (!imageSlots.has(slot)) {
+      throw new NodeValidationError(`${setting} needs ${slot} in an image input. Number slots from {{REF_IMAGE_1}} without gaps.`);
+    }
+  }
+}
+
 export async function prepareComfyVideoWorkflow(
   spec: string | undefined, referenceCount: number,
   // Preflight only needs to parse the graph. Dispatch supplies the actual numeric inputs.
@@ -67,8 +88,9 @@ export async function prepareComfyVideoWorkflow(
   if (referenceCount > 0) {
     const names = new Set<string>();
     for (const node of Object.values(graph)) collectInputs(node.inputs, names);
-    const slots = [...names].filter(name => name.startsWith('REF_IMAGE_'));
-    if (slots.length !== referenceCount || slots.some((_, i) => !names.has('REF_IMAGE_' + (i + 1)))) {
+    requireImageInputs(graph, 'OPENTV_LOCAL_H3_WORKFLOW', referenceCount);
+    // Extra slots would be left unbound, even when repeated only in labels or filenames.
+    if ([...names].filter(name => name.startsWith('REF_IMAGE_')).length !== referenceCount) {
       throw new NodeValidationError('OPENTV_LOCAL_H3_WORKFLOW needs one slot per reference image, numbered from {{REF_IMAGE_1}} without gaps.');
     }
   }
@@ -97,6 +119,7 @@ export async function prepareComfyImageWorkflow(
     if (referenceCount && (!slots.length || hasGap)) {
       throw new NodeValidationError(`${setting} needs image slots numbered from {{REF_IMAGE_1}} without gaps.`);
     }
+    if (referenceCount) requireImageInputs(graph, setting, slots.length);
     // Only a valid edit graph may fall back when the optional character images do not fit.
     if (optionalCount && slots.length !== referenceCount) {
       referenceCount = directCount;
