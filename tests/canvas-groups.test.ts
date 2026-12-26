@@ -139,6 +139,36 @@ test('draft history distinguishes ungrouped snapshots from legacy snapshots', as
   assert.deepEqual(legacy.past[0].groups, [left]);
 });
 
+test('group copy actions read the latest pan and zoom without a workspace render', async t => {
+  const { useAppStore: store, server } = await loadCanvasStore(t);
+  const { ReactFlowProvider, useStoreApi } = await import('@xyflow/react');
+  const { useCanvasGroups } = await server.ssrLoadModule('/src/components/canvas/useCanvasGroups.ts');
+  const views: unknown[] = [];
+  const capture = (_: unknown, placement: { view: unknown }) => {
+    views.push(placement.view);
+    return [];
+  };
+  store.setState({ duplicateSelectedNodes: capture, pasteClipboardNodes: capture });
+  let copy: () => void;
+  function Probe() {
+    const flow = useStoreApi();
+    const groups = useCanvasGroups(doc, left.nodeIds, {}, 0, { w: 800, h: 600, barTop: 550 });
+    copy = () => {
+      flow.setState({ transform: [20, -10, 0.5] });
+      groups.duplicate();
+      flow.setState({ transform: [-50, 30, 2] });
+      groups.paste();
+    };
+    return null;
+  }
+  renderToStaticMarkup(createElement(ReactFlowProvider, null, createElement(Probe)));
+  copy!();
+  assert.deepEqual(views, [
+    { x: 20, y: -10, zoom: 0.5, w: 800, h: 538 },
+    { x: -50, y: 30, zoom: 2, w: 800, h: 538 },
+  ]);
+});
+
 test('creating and duplicating groups works without crypto.randomUUID', async t => {
   const { useAppStore: store, server, api, canvasSaves } = await loadCanvasStore(t);
   api.saveCanvas = async (_: string, canvas: CanvasDocument) => canvas;
@@ -147,7 +177,7 @@ test('creating and duplicating groups works without crypto.randomUUID', async t 
   const { useCanvasGroups } = await server.ssrLoadModule('/src/components/canvas/useCanvasGroups.ts');
   let createGroup: () => void;
   function Probe() {
-    createGroup = useCanvasGroups(doc, left.nodeIds, {}, 0, { w: 800, h: 600, zoom: 1 }).create;
+    createGroup = useCanvasGroups(doc, left.nodeIds, {}, 0, { w: 800, h: 600, barTop: 0 }).create;
     return null;
   }
   renderToStaticMarkup(createElement(ReactFlowProvider, null, createElement(Probe)));

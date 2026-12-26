@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useReactFlow, type NodeChange } from '@xyflow/react';
 import { createGroupId, defaultGroupColor, normalizeGroups, wrapSelection } from '@shared/canvas-groups';
 import { groupFocusViewport } from './groupFocusViewport';
-import { arrangeGroup, type GroupLayout, type GroupView, droppedGroups, groupFrames, selectionBounds, type Measurements } from '@shared/group-layout';
+import { arrangeGroup, type GroupLayout, droppedGroups, groupFrames, selectionBounds, type Measurements } from '@shared/group-layout';
 import type { CanvasDocument, CanvasGroup, CanvasNode } from '@shared/types';
 import { useAppStore } from '@/store/useAppStore';
 import { groupHistory } from '@/store/canvasHistory';
@@ -21,7 +21,7 @@ export function applyCanvasSelection(changes: NodeChange[], nodes: CanvasNode[])
   state.setSelectedNodeIds([...ids]);
 }
 
-export function useCanvasGroups(canvas: CanvasDocument | undefined, selection: string[], measured: Measurements, tick: number, view: GroupView & { barTop: number }) {
+export function useCanvasGroups(canvas: CanvasDocument | undefined, selection: string[], measured: Measurements, tick: number, stage: { w: number; h: number; barTop: number }) {
   const { canvasGroup: t } = useI18n();
   const edit = useAppStore(s => s.editGroups);
   // Node toolbars and the list use the same live card sizes as keyboard duplication.
@@ -52,12 +52,13 @@ export function useCanvasGroups(canvas: CanvasDocument | undefined, selection: s
   const multiBounds = groupSelection && !selected && nodes ? selectionBounds(
     frames.filter(f => f.group.nodeIds.every(id => ids.has(id))), nodes.filter(n => ids.has(n.id)), measured,
   ) : undefined;
-  const { setViewport, fitBounds } = useReactFlow();
+  const { getViewport, setViewport, fitBounds } = useReactFlow();
   const pendingCopy = useRef<string | undefined>(undefined);
-  const safeHeight = Math.max(0, (view.barTop || view.h) - 12);
+  const { w, h, barTop } = stage;
+  const safeHeight = Math.max(0, (barTop || h) - 12);
   function insert(source: 'duplicate' | 'clipboard', anchor?: { x: number; y: number }) {
     const state = useAppStore.getState();
-    const placement = { measured, view: { ...view, h: safeHeight } };
+    const placement = { measured, view: { ...getViewport(), w, h: safeHeight } };
     const pasted = source === 'duplicate' ? state.duplicateSelectedNodes(undefined, placement)
       : state.pasteClipboardNodes(anchor, placement);
     pendingCopy.current = useAppStore.getState().groupSelection ? pasted[0]?.id : undefined;
@@ -70,7 +71,7 @@ export function useCanvasGroups(canvas: CanvasDocument | undefined, selection: s
     pendingCopy.current = undefined;
     const rect = multiBounds ?? frames.find(f => f.group === selected);
     if (!rect || !selection.includes(id)) return;
-    const { x, y, zoom, w } = view;
+    const { x, y, zoom } = getViewport();
     if (rect.width * zoom > w - 20 || rect.height * zoom > safeHeight - 80) {
       void fitBounds(rect, { padding: 0.3, duration: 180 });
       return;
@@ -79,7 +80,7 @@ export function useCanvasGroups(canvas: CanvasDocument | undefined, selection: s
     const dx = Math.max(10 - left, Math.min(0, w - 10 - left - rect.width * zoom));
     const dy = Math.max(80 - top, Math.min(0, safeHeight - top - rect.height * zoom));
     if (dx || dy) void setViewport({ x: x + dx, y: y + dy, zoom }, { duration: 180 });
-  }, [fitBounds, frames, multiBounds, safeHeight, selected, selection, setViewport, view]);
+  }, [fitBounds, frames, getViewport, multiBounds, safeHeight, selected, selection, setViewport, w]);
 
   const create = selection.length > 1 && !exact ? () => {
     let i = 1;
@@ -97,7 +98,7 @@ export function useCanvasGroups(canvas: CanvasDocument | undefined, selection: s
   } : undefined;
   function arrange(layout: GroupLayout) {
     if (!nodes || !selected) return;
-    const next = arrangeGroup(selected, groups, nodes, measured, layout, view);
+    const next = arrangeGroup(selected, groups, nodes, measured, layout, { ...getViewport(), w, h });
     if (next.groups !== groups || next.nodes.some((n, i) => n.position.x !== nodes[i].position.x || n.position.y !== nodes[i].position.y)) {
       edit(next.groups, next.nodes);
     }

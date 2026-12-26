@@ -1,4 +1,5 @@
 import React, { useRef, useState } from 'react';
+import { useStore } from '@xyflow/react';
 import type { CanvasGroup } from '@shared/types';
 import { resizePadding, type GroupCorner } from '@shared/group-layout';
 import { useAppStore } from '@/store/useAppStore';
@@ -8,7 +9,6 @@ import type { useCanvasGroups } from './useCanvasGroups';
 
 type Props = {
   groups: ReturnType<typeof useCanvasGroups>;
-  viewport: { x: number; y: number; zoom: number };
   disabled: boolean;
   onMenu: (target: Extract<CanvasContextMenuTarget, { kind: 'group' }>) => void;
 };
@@ -17,7 +17,8 @@ type Drag = { x: number; y: number } & (
   | { kind: 'move'; clickGroup?: CanvasGroup; positions: Map<string, { x: number; y: number }> }
 );
 
-export function CanvasGroups({ groups, viewport: { zoom }, disabled, onMenu }: Props) {
+export function CanvasGroups({ groups, disabled, onMenu }: Props) {
+  const zoom = useStore(s => s.transform[2]);
   const { canvasGroup: t } = useI18n();
   const [editing, setEditing] = useState<string>();
   const [preview, setPreview] = useState<{ id: string; corner: GroupCorner; dx: number; dy: number }>();

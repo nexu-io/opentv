@@ -1,5 +1,4 @@
 import { CanvasGroups } from './CanvasGroups';
-import { groupToolbarPosition } from './groupFocusViewport';
 import { layoutCanvasGroups } from '@shared/group-layout';
 import { applyCanvasSelection, useCanvasGroups } from './useCanvasGroups';
 import { WorkflowFailures } from './WorkflowFailures';
@@ -12,6 +11,7 @@ import {
   Position,
   ReactFlow,
   ReactFlowProvider,
+  SelectionMode,
   ViewportPortal,
   applyEdgeChanges,
   applyNodeChanges,
@@ -19,7 +19,7 @@ import {
   useNodesInitialized,
   useReactFlow,
   useStore,
-  useViewport,
+  useStoreApi,
   type Connection,
   type Edge,
   type EdgeChange,
@@ -90,9 +90,10 @@ import { spawnLocalFilesToCanvas } from '@/utils/importFilesToCanvas';
 import { LIBTV_NODE_MENU } from '../drawers/AddNodeDrawer';
 import { requestAssetDrawerTab } from '../drawers/AssetLibraryDrawer';
 import {
+  attachCanvasWheelEngine,
   createWheelClassifier,
   detectClientPlatform,
-  normalizeWheelDeltas,
+  isBlankPaneDoubleClickTarget,
 } from '@/utils/canvasInput';
 import { editRecoveryId } from './editRecovery';
 import { workflowTargets } from '@/store/workflowTargets';
@@ -100,14 +101,18 @@ import {
   validateCanvasNodeMediaHealth,
   validateCanvasWorkflowInputs,
 } from '@shared/node-validation';
-import { CanvasBottomBar } from './CanvasBottomBar';
 import { CanvasContextMenu, type CanvasContextMenuTarget } from './CanvasContextMenu';
 import {
   CanvasInteractionContext, type ActiveConnectState, type PendingConnectState, type PortQuickAddPayload,
 } from './CanvasInteractionContext';
-import { CanvasScrollbars } from './CanvasScrollbars';
+import {
+  CanvasOverlayScrollbars,
+  CanvasSelectionBar,
+  CanvasZoomBottomBar,
+  SelectedNodeDockOverlay,
+} from './CanvasViewportOverlays';
+import { estimateDockHeight } from './dockAnchor';
 import { MediaLightbox } from './MediaLightbox';
-import { MultiSelectBar } from './MultiSelectBar';
 import { PortalContainer } from '@/productRoot';
 import { canDeleteCanvasSelection, guardCanvasDeletion } from './canvasDeletion';
 import { RunReviewDialog } from './RunReviewDialog';
@@ -115,7 +120,6 @@ import { resolveUnsupportedMediaFallback, templateReferenceCount } from '@shared
 import { useNodeAvailabilityEvaluator } from './useMissingAccountModel';
 import { useTemplateAutoLayout } from './useTemplateAutoLayout';
 import { DockPriceProvider } from './NodeBalanceCost';
-import { NodeParamDock } from './NodeParamDock';
 import { QuickConnectMenu } from './QuickConnectMenu';
 import { computeSpawnPickerPosition } from './quickConnectPosition';
 import { SemanticEdge, type SemanticEdgeData } from './edges/SemanticEdge';
@@ -145,23 +149,6 @@ const NODE_TYPES: NodeTypes = {
   audio: AudioNode,
   stage3d: Stage3DNode,
 };
-
-// Reserve room for the dock when centering a node or choosing the dock anchor.
-function estimateDockHeight(type: NodeType) {
-  switch (type) {
-    case 'image':
-    case 'video':
-      return 224;
-    case 'audio':
-      return 240;
-    case 'stage3d':
-      return 124;
-    case 'editor':
-      return 84;
-    default:
-      return 184;
-  }
-}
 
 const EDGE_TYPES: EdgeTypes = {
   semantic: SemanticEdge,
@@ -265,7 +252,6 @@ const CanvasInner: React.FC = () => {
   const clipboard = useAppStore((s) => s.clipboard);
   const minimapVisible = useAppStore((s) => s.minimapVisible);
   const canvasToolMode = useAppStore((s) => s.canvasToolMode);
-  const canvasInputMode = useAppStore((s) => s.canvasInputMode);
   const canvasScrollbarMode = useAppStore((s) => s.canvasScrollbarMode);
   const setNodes = useAppStore((s) => s.setNodes);
   const setEdges = useAppStore((s) => s.setEdges);
@@ -296,8 +282,8 @@ const CanvasInner: React.FC = () => {
   const pushToast = useAppStore((s) => s.pushToast);
 
   const reactFlow = useReactFlow();
+  const rfStore = useStoreApi();
   const nodesInitialized = useNodesInitialized();
-  const viewport = useViewport();
   const stageRef = useRef<HTMLDivElement>(null);
   // Mounted products place the viewport and portal container under one private root.
   const productRoot = React.use(PortalContainer)?.parentElement;
@@ -306,7 +292,7 @@ const CanvasInner: React.FC = () => {
   const spawnSearchInputRef = useRef<HTMLInputElement>(null);
   const spawnUploadInputRef = useRef<HTMLInputElement>(null);
   const pendingUploadOriginRef = useRef<{ x: number; y: number } | null>(null);
-  const lastPaneClickRef = useRef<number>(0);
+  const lastPaneDownRef = useRef<{ x: number; y: number; time: number } | null>(null);
   const measuredRef = useRef<Record<string, { width?: number; height?: number }>>({});
   const clientPlatform = useMemo(() => detectClientPlatform(), []);
   const classifyWheel = useMemo(() => createWheelClassifier(), []);
@@ -315,6 +301,18 @@ const CanvasInner: React.FC = () => {
   const [isDragOver, setIsDragOver] = useState(false);
   const [spacePanning, setSpacePanning] = useState(false);
   const activeTool = spacePanning ? 'pan' : canvasToolMode;
+
+  useEffect(() => {
+    // React Flow mounts .react-flow__nodesselection-rect even when a marquee hits one node,
+    // blocking hover actions and inner controls (xyflow/xyflow#3578).
+    const clearSingleNodesSelection = () => {
+      if (useAppStore.getState().selectedNodeIds.length <= 1 && rfStore.getState().nodesSelectionActive) {
+        rfStore.setState({ nodesSelectionActive: false });
+      }
+    };
+    clearSingleNodesSelection();
+    return rfStore.subscribe(clearSingleNodesSelection);
+  }, [selectedNodeIds.length, rfStore]);
   const [dimsTick, setDimsTick] = useState(0);
   const [stageSize, setStageSize] = useState({ w: 0, h: 0, barTop: 0 });
   const [activeConnect, setActiveConnect] = useState<ActiveConnectState | null>(null);
@@ -331,7 +329,14 @@ const CanvasInner: React.FC = () => {
   } | null>(null);
   const [spawnQuery, setSpawnQuery] = useState('');
 
+  const menusOpenRef = useRef(false);
+  React.useLayoutEffect(() => {
+    menusOpenRef.current = Boolean(quickConnect || spawnPicker || contextMenu);
+  }, [quickConnect, spawnPicker, contextMenu]);
+
   const dismissCanvasMenus = useCallback(() => {
+    if (!menusOpenRef.current) return;
+    menusOpenRef.current = false;
     setQuickConnect(null);
     setSpawnPicker(null);
     setContextMenu(null);
@@ -606,7 +611,7 @@ const CanvasInner: React.FC = () => {
     [selectedNodeIds, workflowDisabledReasonFor],
   );
 
-  const grouping = useCanvasGroups(canvas, selectedNodeIds, measuredRef.current, dimsTick, { ...viewport, ...stageSize });
+  const grouping = useCanvasGroups(canvas, selectedNodeIds, measuredRef.current, dimsTick, stageSize);
   const rfNodes: Node<CanvasNodeData>[] = useMemo(
     () =>
       canvasNodes.map((n) => ({
@@ -1592,94 +1597,21 @@ const CanvasInner: React.FC = () => {
     return () => window.removeEventListener('opentv:voice-canvas', onVoiceCanvas);
   }, [reactFlow]);
 
-  // Unified non-passive Mac/Windows wheel, trackpad two-finger pan & pinch zoom engine
   useEffect(() => {
     const el = stageRef.current;
     if (!el) return;
-    let lastGestureScale = 1;
-
-    const onWheel = (e: WheelEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (target?.closest('.nowheel')) return;
-
-      e.preventDefault();
-      e.stopPropagation();
-      dismissCanvasMenus();
-
-      const vp = reactFlow.getViewport();
-      const action = classifyWheel(e, canvasInputMode, clientPlatform);
-      const { dx, dy } = normalizeWheelDeltas(e);
-
-      if (action === 'pan') {
-        void reactFlow.setViewport({
-          x: vp.x - dx,
-          y: vp.y - dy,
-          zoom: vp.zoom,
-        });
-        return;
-      }
-
-      if (action === 'horizontal-pan') {
-        const horiz = Math.abs(dx) > Math.abs(dy) ? dx : dy;
-        void reactFlow.setViewport({
-          x: vp.x - horiz,
-          y: vp.y,
-          zoom: vp.zoom,
-        });
-        return;
-      }
-
-      const rect = el.getBoundingClientRect();
-      const cursorX = e.clientX - rect.left;
-      const cursorY = e.clientY - rect.top;
-      const sensitivity = e.ctrlKey || e.metaKey ? 0.01 : 0.0022;
-      const nextZoom = Math.min(3.0, Math.max(0.08, vp.zoom * Math.exp(-dy * sensitivity)));
-      const scaleRatio = nextZoom / vp.zoom;
-      const nextX = cursorX - (cursorX - vp.x) * scaleRatio;
-      const nextY = cursorY - (cursorY - vp.y) * scaleRatio;
-      void reactFlow.setViewport({ x: nextX, y: nextY, zoom: nextZoom });
-    };
-
-    const onGestureStart = (e: Event) => {
-      const target = e.target as HTMLElement | null;
-      if (target?.closest('.nowheel')) return;
-      e.preventDefault();
-      dismissCanvasMenus();
-      lastGestureScale = (e as unknown as { scale?: number }).scale ?? 1;
-    };
-
-    const onGestureChange = (e: Event) => {
-      const target = e.target as HTMLElement | null;
-      if (target?.closest('.nowheel')) return;
-      e.preventDefault();
-      const ge = e as unknown as { scale?: number; clientX?: number; clientY?: number };
-      const scale = ge.scale ?? 1;
-      const factor = lastGestureScale > 0 ? scale / lastGestureScale : 1;
-      lastGestureScale = scale;
-      if (!Number.isFinite(factor) || factor === 1) return;
-
-      const vp = reactFlow.getViewport();
-      const rect = el.getBoundingClientRect();
-      const cursorX = (ge.clientX ?? rect.left + rect.width / 2) - rect.left;
-      const cursorY = (ge.clientY ?? rect.top + rect.height / 2) - rect.top;
-      const nextZoom = Math.min(3.0, Math.max(0.08, vp.zoom * factor));
-      const ratio = nextZoom / vp.zoom;
-      void reactFlow.setViewport({
-        x: cursorX - (cursorX - vp.x) * ratio,
-        y: cursorY - (cursorY - vp.y) * ratio,
-        zoom: nextZoom,
-      });
-    };
-
-    el.addEventListener('wheel', onWheel, { passive: false, capture: true });
-    el.addEventListener('gesturestart', onGestureStart, { passive: false });
-    el.addEventListener('gesturechange', onGestureChange, { passive: false });
-    return () => {
-      el.removeEventListener('wheel', onWheel, { capture: true });
-      el.removeEventListener('gesturestart', onGestureStart);
-      el.removeEventListener('gesturechange', onGestureChange);
-    };
-  }, [reactFlow, canvasInputMode, clientPlatform, classifyWheel, dismissCanvasMenus]);
+    return attachCanvasWheelEngine({
+      el,
+      getViewport: () => reactFlow.getViewport(),
+      setViewport: (vp) => {
+        void reactFlow.setViewport(vp);
+      },
+      getInputMode: () => useAppStore.getState().canvasInputMode,
+      clientPlatform,
+      classifyWheel,
+      onInteract: dismissCanvasMenus,
+    });
+  }, [reactFlow, clientPlatform, classifyWheel, dismissCanvasMenus]);
 
   const openSpawnPickerAt = (clientX: number, clientY: number) => {
     if (!stageRef.current) return;
@@ -1733,183 +1665,7 @@ const CanvasInner: React.FC = () => {
     return () => ro.disconnect();
   }, []);
 
-  // Prefer the existing below/above anchors when the selected card and dock both fit.
-  const dockAnchor = useMemo((): {
-    style?: React.CSSProperties;
-    panUp?: number;
-    fitBottom?: number;
-    needsRoom?: boolean;
-    placement: 'bottom' | 'top';
-    popoverDirection: 'up' | 'down';
-  } => {
-    if (!singleSelectedNode || !stageRef.current) {
-      return { style: undefined, placement: 'bottom', popoverDirection: 'up' };
-    }
-    const rect = stageRef.current.getBoundingClientRect();
-    const stageW = stageSize.w || rect.width;
-    const stageH = stageSize.h || rect.height;
-    if (!stageW || !stageH) {
-      return { style: undefined, placement: 'bottom', popoverDirection: 'up' };
-    }
-    const measured = measuredRef.current[singleSelectedNode.id];
-    const fallbackDim = getDefaultNodeDimensions(
-      singleSelectedNode.type,
-      singleSelectedNode.data.aspectRatio,
-    );
-    const nodeWidth = measured?.width ?? fallbackDim.width;
-    const nodeHeight = measured?.height ?? fallbackDim.height;
-
-    const nodeCenterX =
-      singleSelectedNode.position.x * viewport.zoom + viewport.x + (nodeWidth / 2) * viewport.zoom;
-    const nodeTopY = singleSelectedNode.position.y * viewport.zoom + viewport.y;
-    const nodeBottomY = nodeTopY + nodeHeight * viewport.zoom;
-
-    const dockHalfW = Math.min(370, (stageW - 32) / 2);
-    const clampedLeft = Math.min(
-      Math.max(nodeCenterX, dockHalfW + 16),
-      stageW - dockHalfW - 16,
-    );
-
-    const visualDock = singleSelectedNode.type === 'image' || singleSelectedNode.type === 'video';
-    const isStage3D = singleSelectedNode.type === 'stage3d';
-    const bottomSafeEdge = Math.floor(Math.min(stageH - 60, (stageSize.barTop || stageH) - 12));
-    const estimatedDockH = Math.min(estimateDockHeight(singleSelectedNode.type), Math.max(40, bottomSafeEdge - 100));
-    const gap = 8;
-    // Leave clearance above the node for both the floating eyebrow title (~28px*zoom)
-    // and the 36px NodeActions toolbar so a flipped dock never obscures them.
-    const topClearance = Math.round(30 * viewport.zoom) + 56;
-    const belowTop = Math.max(16, Math.ceil(nodeBottomY + gap));
-    const roomBelow = bottomSafeEdge - belowTop;
-    const spaceAbove = nodeTopY - topClearance - 12;
-    const compactHeight = Math.min(isStage3D ? 96 : 200, estimatedDockH);
-    const panUp = Math.min(Math.max(0, estimatedDockH - roomBelow), Math.max(0, nodeTopY - 44));
-    const fitBottom = stageH - bottomSafeEdge + estimatedDockH + gap;
-    const flipAbove = spaceAbove >= estimatedDockH && roomBelow < estimatedDockH;
-    if (flipAbove || (roomBelow < compactHeight && spaceAbove >= compactHeight)) {
-      const clampedTop = Math.min(nodeTopY - topClearance, bottomSafeEdge);
-      const dockTopEdge = clampedTop - estimatedDockH;
-      const spaceBelowDock = stageH - clampedTop - 16;
-      const spaceAboveDock = dockTopEdge - 12;
-      const popoverDirection: 'up' | 'down' =
-        spaceBelowDock >= 240 || spaceBelowDock >= spaceAboveDock ? 'down' : 'up';
-      const availablePopoverSpace = popoverDirection === 'down' ? spaceBelowDock : spaceAboveDock;
-      const popoverMaxHeight = Math.max(148, Math.min(280, Math.floor(availablePopoverSpace - 14)));
-      return {
-        placement: 'top',
-        // On resize/selection prefer a full bottom dock to a clipped top dock.
-        panUp: !flipAbove && roomBelow + panUp > spaceAbove ? panUp : 0,
-        fitBottom: !flipAbove && roomBelow + panUp < estimatedDockH ? fitBottom : undefined,
-        popoverDirection,
-        style: {
-          left: `${Math.round(clampedLeft)}px`,
-          top: `${Math.round(clampedTop)}px`,
-          bottom: 'auto',
-          transform: 'translate(-50%, -100%)',
-          '--otv-dock-max-h': `${Math.floor(clampedTop - 8)}px`,
-          '--otv-dock-popover-max-h': `${popoverMaxHeight}px`,
-        } as React.CSSProperties,
-      };
-    }
-
-    // If even a compact prompt won't fit, use the wider side of the card.
-    // Leave 24px for connection handles and 12px at the canvas edge.
-    if (roomBelow < compactHeight) {
-      const right = nodeCenterX <= stageW / 2;
-      const halfCard = nodeWidth * viewport.zoom / 2;
-      const sideSpace = (right ? stageW - nodeCenterX : nodeCenterX) - halfCard;
-      const width = Math.min(540, stageW - 24, Math.floor(sideSpace - 36));
-      if (width >= (isStage3D ? 156 : 220)) {
-        return {
-          placement: 'bottom',
-          panUp: roomBelow + panUp >= estimatedDockH ? panUp : Math.min(panUp, Math.max(0, -roomBelow)),
-          // On selection/resize, refit instead of squeezing the model controls beside the card.
-          fitBottom: visualDock && width < 330 ? fitBottom : undefined,
-          popoverDirection: 'down',
-          style: {
-            left: right ? stageW - width - 12 : 12,
-            top: 16,
-            bottom: 'auto',
-            width,
-            transform: 'none',
-            '--otv-dock-max-h': `${bottomSafeEdge - 16}px`,
-          } as React.CSSProperties,
-        };
-      }
-    }
-    const clampedTop = belowTop + Math.min(6, Math.max(0, roomBelow - estimatedDockH));
-    const spaceAboveDock = clampedTop - 12;
-    const spaceBelowDock = stageH - (clampedTop + estimatedDockH) - 16;
-    const popoverDirection: 'up' | 'down' =
-      spaceAboveDock >= 240 || spaceAboveDock >= spaceBelowDock ? 'up' : 'down';
-    const availablePopoverSpace = popoverDirection === 'up' ? spaceAboveDock : spaceBelowDock;
-    const popoverMaxHeight = Math.max(148, Math.min(280, Math.floor(availablePopoverSpace - 14)));
-    return {
-      placement: 'bottom',
-      panUp,
-      fitBottom: roomBelow + panUp < estimatedDockH ? fitBottom : undefined,
-      needsRoom: roomBelow < compactHeight && (panUp > 0 || viewport.zoom > 0.08),
-      popoverDirection,
-      style: {
-        left: `${Math.round(clampedLeft)}px`,
-        top: `${Math.round(clampedTop)}px`,
-        bottom: 'auto',
-        transform: 'translateX(-50%)',
-        '--otv-dock-max-h': `${Math.max(0, bottomSafeEdge - clampedTop)}px`,
-        '--otv-dock-popover-max-h': `${popoverMaxHeight}px`,
-      } as React.CSSProperties,
-    };
-  }, [singleSelectedNode, viewport, dimsTick, stageSize]);
-
-  React.useLayoutEffect(() => {
-    const stage = stageRef.current;
-    if (!minimapVisible || !stage || !singleSelectedNode) return;
-    const map = stage.querySelector<HTMLElement>('.otv-minimap');
-    const dock = stage.querySelector('.otv-param-dock-wrap');
-    const bar = stage.querySelector('.otv-canvas-bottom-bar');
-    if (!map || !dock || !bar) return;
-    const place = () => {
-      const frame = stage.getBoundingClientRect();
-      const panel = dock.getBoundingClientRect();
-      const bottom = bar.getBoundingClientRect().top - 16;
-      const blocked = panel.right + 8 > frame.right - 16 - map.offsetWidth && panel.bottom + 8 > bottom - map.offsetHeight;
-      const quick = stage.parentElement?.querySelector('.otv-quick-edit');
-      const top = Math.max(frame.top + 12, noticeRef.current?.getBoundingClientRect().bottom ?? 0,
-        (quick?.getBoundingClientRect().bottom ?? 0) + 8);
-      const leftFree = panel.left - frame.left >= map.offsetWidth + 24;
-      map.style.inset = !blocked ? '' : leftFree
-        ? `auto auto ${frame.bottom - bottom}px 16px` : `${top - frame.top}px 16px auto auto`;
-    };
-    place();
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(place);
-    observer?.observe(dock);
-    return () => {
-      observer?.disconnect();
-      map.style.removeProperty('inset');
-    };
-  }, [minimapVisible, dockAnchor, invalidNode?.id]);
-
-  const makeDockRoom = React.useEffectEvent(() => {
-    if (focusNodeId) return;
-    if (dockAnchor.fitBottom && singleSelectedNode) {
-      void reactFlow.fitView({
-        nodes: [{ id: singleSelectedNode.id }],
-        maxZoom: viewport.zoom,
-        padding: { top: '44px', bottom: `${dockAnchor.fitBottom}px`, x: '24px' },
-      });
-      return;
-    }
-    const shift = dockAnchor.panUp ?? 0;
-    if (shift > 0) void reactFlow.setViewport({ ...viewport, y: viewport.y - shift });
-  });
-  const selectedHeight = singleSelectedNode && measuredRef.current[singleSelectedNode.id]?.height;
-  React.useLayoutEffect(() => {
-    if (selectedHeight) makeDockRoom();
-  }, [singleSelectedNode?.id, selectedHeight, stageSize, fitRevision]);
-  useEffect(() => {
-    if (!dockAnchor.needsRoom || !selectedHeight) return;
-    const timer = window.setTimeout(() => makeDockRoom(), 120);
-    return () => window.clearTimeout(timer);
-  }, [dockAnchor.needsRoom, selectedHeight, viewport]);
+  const selectedMeasured = singleSelectedNode ? measuredRef.current[singleSelectedNode.id] : undefined;
 
   const directorBranches = useMemo(
     () => getDirectorBranches(canvasNodes, canvasEdges),
@@ -1970,8 +1726,6 @@ const CanvasInner: React.FC = () => {
   const stageRect = stageRef.current?.getBoundingClientRect();
   const stageWidth = stageSize.w || stageRect?.width || 1000;
   const stageHeight = stageSize.h || stageRect?.height || 700;
-  const toolbarPosition = groupToolbarPosition(grouping.multiBounds ?? grouping.frames.find(f => f.group === grouping.selected),
-    viewport, stageWidth, stageHeight, !!grouping.multiBounds);
   const spawnPickerPos = spawnPicker
     ? computeSpawnPickerPosition({
         anchorScreenX: spawnPicker.anchorScreenX,
@@ -2001,21 +1755,22 @@ const CanvasInner: React.FC = () => {
         data-connect-channel={activeConnect?.channel ?? undefined}
         data-connecting={activeConnect ? 'true' : undefined}
         data-draft-connecting={quickConnect?.origin === 'drag-blank' ? 'true' : undefined}
-        onPointerDownCapture={grouping.onPointerDownCapture}
+        onPointerDownCapture={(e) => {
+          grouping.onPointerDownCapture(e);
+          if (e.button === 0 && isBlankPaneDoubleClickTarget(e.target, e.clientX, e.clientY, null)) {
+            lastPaneDownRef.current = { x: e.clientX, y: e.clientY, time: Date.now() };
+          } else {
+            lastPaneDownRef.current = null;
+          }
+        }}
         onDragEnter={handleCanvasDragEnter}
         onDragOver={handleCanvasDragOver}
         onDragLeave={handleCanvasDragLeave}
         onDrop={handleCanvasDrop}
         onDoubleClick={(e) => {
-          const el = e.target as HTMLElement;
-          if (
-            el.closest('.react-flow__node, .react-flow__nodesselection-rect, .otv-param-dock-wrap') ||
-            el.closest('.otv-dock-popover') ||
-            el.closest('.otv-canvas-bottom-bar') ||
-            el.closest('.otv-multiselect-bar, .otv-group') ||
-            el.closest('.otv-quick-connect-menu') ||
-            el.closest('.otv-ctx-menu')
-          ) {
+          const down = lastPaneDownRef.current;
+          lastPaneDownRef.current = null;
+          if (e.button !== 0 || activeConnect || !isBlankPaneDoubleClickTarget(e.target, e.clientX, e.clientY, down)) {
             return;
           }
           openSpawnPickerAt(e.clientX, e.clientY);
@@ -2065,7 +1820,6 @@ const CanvasInner: React.FC = () => {
           onNodeDragStart={grouping.startMembers}
           onNodeDragStop={grouping.stop}
           onSelectionEnd={grouping.finishBoxSelection}
-          multiSelectionKeyCode={grouping.frames.length ? ['Shift', 'Meta', 'Control'] : undefined}
           isValidConnection={handleIsValidConnection}
           onConnect={handleConnect}
           onConnectStart={handleConnectStart}
@@ -2078,16 +1832,9 @@ const CanvasInner: React.FC = () => {
           deleteKeyCode={checkingDraft ? null : ['Backspace', 'Delete']}
           // Keep listening for keyup when Enter opens the editor so the next canvas shortcut works.
           onBeforeDelete={async () => canDeleteCanvasSelection(stageRef.current, useAppStore.getState(), productRoot)}
-          onPaneClick={(e) => {
+          onPaneClick={() => {
             dismissCanvasMenus();
             selectNode(null);
-            const now = Date.now();
-            if (now - lastPaneClickRef.current < 320) {
-              openSpawnPickerAt(e.clientX, e.clientY);
-              lastPaneClickRef.current = 0;
-            } else {
-              lastPaneClickRef.current = now;
-            }
           }}
           onPaneContextMenu={(e) => {
             e.preventDefault();
@@ -2150,6 +1897,8 @@ const CanvasInner: React.FC = () => {
           }}
           panOnDrag={isPanMode ? true : [1]}
           selectionOnDrag={activeTool === 'select'}
+          selectionMode={SelectionMode.Partial}
+          multiSelectionKeyCode={['Meta', 'Control', 'Shift']}
           nodesDraggable={!isPanMode}
           nodesConnectable={!isPanMode}
           elementsSelectable={!isPanMode}
@@ -2163,7 +1912,7 @@ const CanvasInner: React.FC = () => {
         >
           <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="var(--otv-dot-color)" />
           {grouping.frames.length > 0 && <ViewportPortal>
-            <CanvasGroups groups={grouping} viewport={viewport} disabled={isPanMode || checkingDraft}
+            <CanvasGroups groups={grouping} disabled={isPanMode || checkingDraft}
               onMenu={target => { dismissCanvasMenus(); setContextMenu(target); }} />
           </ViewportPortal>}
           {minimapVisible && (
@@ -2305,10 +2054,11 @@ const CanvasInner: React.FC = () => {
         )}
 
         {/* Multi-Selection Top Action Toolbar */}
-        {toolbarPosition !== null && (selectedNodeIds.length > 1 || grouping.selected) && (
-          <MultiSelectBar
+        {(selectedNodeIds.length > 1 || grouping.selected) && (
+          <CanvasSelectionBar
             grouping={grouping}
-            style={toolbarPosition}
+            stageWidth={stageWidth}
+            stageHeight={stageHeight}
             selectedCount={selectedNodeIds.length}
             isZh={isZh}
             runDisabledReason={selectedRunDisabledReason}
@@ -2533,31 +2283,32 @@ const CanvasInner: React.FC = () => {
 
         {/* Floating Node Parameter Dock (single selection only, unified across all node types including Stage3D) */}
         {singleSelectedNode && (
-          <NodeParamDock
+          <SelectedNodeDockOverlay
             key={singleSelectedNode.id}
             node={singleSelectedNode}
-            anchorStyle={dockAnchor.style}
-            placement={dockAnchor.placement}
-            popoverDirection={dockAnchor.popoverDirection}
+            measuredWidth={selectedMeasured?.width}
+            measuredHeight={selectedMeasured?.height}
+            stageRef={stageRef}
+            noticeRef={noticeRef}
+            stageSize={stageSize}
+            fitRevision={fitRevision}
+            focusNodeId={focusNodeId}
+            minimapVisible={minimapVisible}
+            invalidNodeId={invalidNode?.id}
           />
         )}
 
         {/* Mac-style Bidirectional Canvas Overlay Scrollbars */}
-        <CanvasScrollbars
+        <CanvasOverlayScrollbars
           stageRef={stageRef}
           nodes={rfNodes}
-          viewport={viewport}
           mode={canvasScrollbarMode}
-          onSetViewport={(next) => void reactFlow.setViewport(next)}
         />
 
         {/* Bottom-Left Floating Toolbar */}
-        <CanvasBottomBar
+        <CanvasZoomBottomBar
           workflowDisabledReasonFor={workflowDisabledReasonFor}
           activeTool={activeTool}
-          zoomPercent={Math.round(viewport.zoom * 100)}
-          onSetZoom={(z, immediate) => void reactFlow.zoomTo(z, { duration: immediate ? 0 : 200 })}
-          onFitView={() => void reactFlow.fitView({ padding: 0.2, duration: 250 })}
           onAutoLayout={handleAutoLayout}
         />
       </div>
