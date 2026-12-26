@@ -429,6 +429,65 @@
   FunctionEnd
 !endif
 
+# DeleteFileW rejects read-only files. Use the same handle to clear and,
+# on failure, restore the bit. Never change a link target or another hard link.
+!macro tryDeleteAppExecutable
+  Push $3
+  Push $4
+  Push $5
+  Push $6
+  StrCpy $3 -1
+  StrCpy $6 0
+  System::Call 'kernel32::GetFileAttributesW(w "$INSTDIR\${APP_EXECUTABLE_FILENAME}") i.r4'
+  ${If} $4 != -1
+  ${AndIf} $4 & 1
+    # READ_ATTRIBUTES | WRITE_ATTRIBUTES, share all, OPEN_REPARSE_POINT.
+    System::Call 'kernel32::CreateFileW(w "$INSTDIR\${APP_EXECUTABLE_FILENAME}", i 0x180, i 7, p 0, i 3, i 0x00200000, p 0) p.r3'
+    ${If} $3 != -1
+      System::Alloc 52
+      Pop $4
+      ${If} $4 != 0
+        System::Call 'kernel32::GetFileInformationByHandle(p r3, p r4) i.r5'
+        ${If} $5 != 0
+          # BY_HANDLE_FILE_INFORMATION: attributes at 0, link count at 40.
+          System::Call '*$4(i .r5, i,i,i,i,i,i,i,i,i, i .r6)'
+          IntOp $1 $5 & 0x411
+          ${If} $1 == 1
+          ${AndIf} $6 == 1
+            IntOp $1 $5 & 0xFFFFFFFE
+            ${IfThen} $1 == 0 ${|} StrCpy $1 0x80 ${|} # FILE_ATTRIBUTE_NORMAL
+            # FILE_BASIC_INFO with zero timestamps leaves them unchanged.
+            System::Call '*$4(l 0, l 0, l 0, l 0, i r1)'
+            System::Call 'kernel32::SetFileInformationByHandle(p r3, i 0, p r4, i 40) i.r6'
+          ${Else}
+            StrCpy $6 0
+          ${EndIf}
+        ${EndIf}
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+
+  # Even if attribute access failed, use the actual delete result for retries.
+  System::Call 'kernel32::DeleteFileW(w "$INSTDIR\${APP_EXECUTABLE_FILENAME}") i.r1 ?e'
+  Pop $2
+  ${If} $3 != -1
+    ${If} $6 != 0
+    ${AndIf} $1 == 0
+      System::Call '*$4(l 0, l 0, l 0, l 0, i r5)'
+      System::Call 'kernel32::SetFileInformationByHandle(p r3, i 0, p r4, i 40) i.r6'
+      ${IfThen} $6 == 0 ${|} DetailPrint "Could not restore executable attributes." ${|}
+    ${EndIf}
+    ${If} $4 != 0
+      System::Free $4
+    ${EndIf}
+    System::Call 'kernel32::CloseHandle(p r3)'
+  ${EndIf}
+  Pop $6
+  Pop $5
+  Pop $4
+  Pop $3
+!macroend
+
 # Builder's plain uninstall runs RMDir /r once and ignores errors. Remove
 # only the installed executable here, while a failure can still leave the
 # uninstaller and registry entries intact for a later attempt.
@@ -438,8 +497,7 @@
   Push $2
   StrCpy $0 40
   ${Do}
-    System::Call 'kernel32::DeleteFileW(w "$INSTDIR\${APP_EXECUTABLE_FILENAME}") i.r1 ?e'
-    Pop $2
+    !insertmacro tryDeleteAppExecutable
     ${If} $1 != 0
     ${OrIf} $2 == 2  # file already absent
     ${OrIf} $2 == 3  # path already absent

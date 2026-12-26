@@ -4,6 +4,7 @@ param(
   [ValidateSet('HKCU','HKLM')][string]$Scope = 'HKCU',
   [ValidateSet('Clean','DeepLink','Update','MissingOwner')][string]$Fixture = 'Clean',
   [ValidateSet('Transient','Persistent')][string]$ExecutableLock,
+  [switch]$ReadOnlyExecutable,
   [ValidateRange(0, 15000)][int]$CleanupTimeoutMs = 15000
 )
 $ErrorActionPreference = 'Stop'
@@ -200,9 +201,9 @@ if ($Action -in 'Window','Close') {
   return
 }
 
-if ($ExecutableLock) {
+if ($ExecutableLock -or $ReadOnlyExecutable) {
   if ($Action -ne 'Uninstall' -or $env:OPENTV_DISPOSABLE_USER -ne '1') {
-    throw 'Executable lock tests require Uninstall on a disposable Windows user'
+    throw 'Executable tests require Uninstall on a disposable Windows user'
   }
   Assert-Installed
   Assert-Protocols $exe HKCU
@@ -246,6 +247,12 @@ try {
     if ($Action -eq 'Rollback') {
       $lock = [IO.File]::Open((Join-Path $Root 'resources/app.asar'), 'Open', 'Read', 'Read')
     }
+    if ($ReadOnlyExecutable) {
+      (Get-Item -LiteralPath $exe).IsReadOnly = $true
+      $attributes = [IO.File]::GetAttributes($exe)
+      if (!($attributes -band [IO.FileAttributes]::ReadOnly)) { throw 'Failed to set read-only attribute' }
+      $record.readOnlyExecutable = $true
+    }
     if ($ExecutableLock) {
       # Allow cleanup-cli to run, but deny FILE_SHARE_DELETE. Start the hold
       # interval on the first failed delete so slow startup cannot hide a bug.
@@ -275,6 +282,9 @@ try {
   if ($Action -eq 'Rollback' -or $ExecutableLock -eq 'Persistent') {
     if ($record.exit -ne 2) { throw "Expected NSIS Abort (2), got $($record.exit)" }
     Assert-Protocols $exe HKCU
+    if ($ReadOnlyExecutable -and [IO.File]::GetAttributes($exe) -ne $attributes) {
+      throw 'Aborted uninstall changed executable attributes'
+    }
   } elseif ($record.exit -ne 0) { throw "NSIS $Action failed with exit $($record.exit)" }
   if ($Action -eq 'Uninstall' -and $ExecutableLock -ne 'Persistent') {
     $record.updaterCache = Test-Path (Join-Path $env:LOCALAPPDATA '@opentvdesktop-updater\installer.exe')
