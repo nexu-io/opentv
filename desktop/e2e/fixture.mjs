@@ -29,23 +29,15 @@ export async function checkStopped(runtime, file) {
   await expect(fetch(runtime.origin + '/api/health', { signal: AbortSignal.timeout(3000) })).rejects.toThrow();
 }
 
-// NSIS needs the disposable user's actual Windows shell folders to check
-// shortcuts. Redirect agent settings independently of USERPROFILE and AppData.
-export function agentTestEnv(home) {
-  return {
-    ...process.env, HOME: home, AMR_HOME: join(home, 'vela'),
-    XDG_CONFIG_HOME: join(home, '.config'), XDG_CACHE_HOME: join(home, '.cache'),
-    OPENTV_HOME: join(home, '.opentv'), OPENTV_CONFIG_PATH: join(home, 'config.json'),
-    OPENTV_PROJECTS_DIR: join(home, 'projects'),
-    ...telemetryEnv, OPENTV_PRISM_ENV: 'off', OPENTV_SKILLS_SOURCE: 'repository',
-  };
-}
-
 export function launchOptions(executablePath, home) {
   const linux = process.platform === 'linux';
   const env = {
-    ...agentTestEnv(home), USERPROFILE: home,
+    ...process.env, HOME: home, USERPROFILE: home, AMR_HOME: join(home, 'vela'),
+    XDG_CONFIG_HOME: join(home, '.config'), XDG_CACHE_HOME: join(home, '.cache'),
     APPDATA: join(home, 'AppData', 'Roaming'), LOCALAPPDATA: join(home, 'AppData', 'Local'),
+    OPENTV_HOME: join(home, '.opentv'), OPENTV_CONFIG_PATH: join(home, 'config.json'),
+    OPENTV_PROJECTS_DIR: join(home, 'projects'),
+    ...telemetryEnv, OPENTV_PRISM_ENV: 'off', OPENTV_SKILLS_SOURCE: 'repository',
     OPENTV_PORT: String(randomInt(20000, 45000)),
     ...(linux ? { PATH: '', LANG: 'C.UTF-8' } : {}),
   };

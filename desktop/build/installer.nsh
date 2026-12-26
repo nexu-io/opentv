@@ -429,150 +429,45 @@
   FunctionEnd
 !endif
 
-# DeleteFileW rejects read-only files. Use the same handle to clear and,
-# on failure, restore the bit. Never change a link target or another hard link.
-!macro tryDeleteAppExecutable file
-  Push $3
-  Push $4
-  Push $5
-  Push $6
-  StrCpy $3 -1
-  StrCpy $6 0
-  System::Call 'kernel32::GetFileAttributesW(w "${file}") i.r4'
-  ${If} $4 != -1
-  ${AndIf} $4 & 1
-    # READ_ATTRIBUTES | WRITE_ATTRIBUTES, share all, OPEN_REPARSE_POINT.
-    System::Call 'kernel32::CreateFileW(w "${file}", i 0x180, i 7, p 0, i 3, i 0x00200000, p 0) p.r3'
-    ${If} $3 != -1
-      System::Alloc 52
-      Pop $4
-      ${If} $4 != 0
-        System::Call 'kernel32::GetFileInformationByHandle(p r3, p r4) i.r5'
-        ${If} $5 != 0
-          # BY_HANDLE_FILE_INFORMATION: attributes at 0, link count at 40.
-          System::Call '*$4(i .r5, i,i,i,i,i,i,i,i,i, i .r6)'
-          IntOp $1 $5 & 0x411
-          ${If} $1 == 1
-          ${AndIf} $6 == 1
-            IntOp $1 $5 & 0xFFFFFFFE
-            ${IfThen} $1 == 0 ${|} StrCpy $1 0x80 ${|} # FILE_ATTRIBUTE_NORMAL
-            # FILE_BASIC_INFO with zero timestamps leaves them unchanged.
-            System::Call '*$4(l 0, l 0, l 0, l 0, i r1)'
-            System::Call 'kernel32::SetFileInformationByHandle(p r3, i 0, p r4, i 40) i.r6'
-          ${Else}
-            StrCpy $6 0
-          ${EndIf}
-        ${EndIf}
-      ${EndIf}
-    ${EndIf}
-  ${EndIf}
-
-  # Even if attribute access failed, use the actual delete result for retries.
-  System::Call 'kernel32::DeleteFileW(w "${file}") i.r1 ?e'
-  Pop $2
-  ${If} $3 != -1
-    ${If} $6 != 0
-    ${AndIf} $1 == 0
-      System::Call '*$4(l 0, l 0, l 0, l 0, i r5)'
-      System::Call 'kernel32::SetFileInformationByHandle(p r3, i 0, p r4, i 40) i.r6'
-      ${IfThen} $6 == 0 ${|} DetailPrint "Could not restore executable attributes." ${|}
-    ${EndIf}
-    ${If} $4 != 0
-      System::Free $4
-    ${EndIf}
-    System::Call 'kernel32::CloseHandle(p r3)'
-  ${EndIf}
-  Pop $6
-  Pop $5
-  Pop $4
-  Pop $3
-!macroend
-
-# Claim the installed name before touching user settings. MoveFileEx without
-# flags cannot overwrite a destination or fall back to a cross-volume copy.
-!macro tryStageAppExecutable file
-  System::Call 'kernel32::GetFileAttributesW(w "${file}") i.r1'
-  IntOp $2 $1 & 0x410
-  ${If} $1 != -1
-  ${AndIf} $2 != 0
-    Abort "Unexpected executable type."
-  ${EndIf}
-  System::Call 'kernel32::MoveFileExW(w "${file}", w R9, i 0) i.r1 ?e'
-  Pop $2
-  ${If} $1 == 0
-    StrCpy $R8 0
-  ${Else}
-    StrCpy $R8 1
-  ${EndIf}
-!macroend
-
-# Builder's plain uninstall runs RMDir /r once and ignores errors. Bound
-# retries for both the initial rename and deletion of the cleanup runtime.
-!macro removeAppExecutable operation file
-  Push $0
-  Push $1
-  Push $2
-  StrCpy $0 40
-  ${Do}
-    !insertmacro ${operation} "${file}"
-    ${If} $1 != 0
-    ${OrIf} $2 == 2  # file already absent
-    ${OrIf} $2 == 3  # path already absent
-      ${ExitDo}
-    ${EndIf}
-    # Mapped images can report access denied instead of a sharing violation.
-    ${If} $2 == 5
-    ${OrIf} $2 == 32
-    ${OrIf} $2 == 33
-      ${If} $0 > 0
-        ${If} $0 == 40
-          !insertmacro openTvStage "executable-busy"
-        ${EndIf}
-        Sleep 250
-        IntOp $0 $0 - 1
-        ${Continue}
-      ${EndIf}
-    ${EndIf}
-    !insertmacro openTvStage "executable-delete-failed"
-    Abort "Cannot remove ${APP_EXECUTABLE_FILENAME} (Windows error $2). Close the app and retry uninstall."
-  ${Loop}
-  Pop $2
-  Pop $1
-  Pop $0
-  ClearErrors
-!macroend
-
 # electron-builder invokes the old uninstaller during upgrades too.
 !macro customUnInstall
   # This hook runs before un.atomicRMDir. On a locked file, un.restoreFiles
   # rolls back only the files and aborts. Leave protocol changes to customInstall.
   ${IfNot} ${isUpdated}
-    # Only stable owns host setup. Keep Electron beside its DLLs but take
-    # the installed name out of service before irreversible agent cleanup.
-    !if "${APP_ID}" == "io.opentv.desktop"
-      Push $R8
-      Push $R9
-      System::Call 'ole32::CoCreateGuid(g .R9) i.R8'
-      ${IfThen} $R8 != 0 ${|} Abort "Could not allocate cleanup name." ${|}
-      StrCpy $R9 "$INSTDIR\$R9.exe"
-      !insertmacro removeAppExecutable tryStageAppExecutable "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
-      # Missing executable on a repair uninstall. Never run an unclaimed file.
-      StrCmp $R8 0 cleanupDone
-      Push $0
-      System::Call 'kernel32::SetEnvironmentVariable(t "ELECTRON_RUN_AS_NODE", t "1")'
-      nsExec::Exec /TIMEOUT=30000 '"$R9" "$INSTDIR\resources\app-server\server\mcp\cleanup-cli.mjs"'
-      Pop $0
-      System::Call 'kernel32::SetEnvironmentVariable(t "ELECTRON_RUN_AS_NODE", p 0)'
-      ${IfThen} $0 != "0" ${|} DetailPrint "Some local agent settings could not be restored." ${|}
-      Pop $0
-      !insertmacro removeAppExecutable tryDeleteAppExecutable "$R9"
-      cleanupDone:
-      Pop $R9
-      Pop $R8
-    !else
-      !insertmacro removeAppExecutable tryDeleteAppExecutable "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
-    !endif
     !insertmacro removeOwnedProtocol SHELL_CONTEXT "${DEEP_LINK_PROTOCOL_KEY}" "$INSTDIR"
     !insertmacro removeOwnedProtocol SHELL_CONTEXT "${UPDATE_PROTOCOL_KEY}" "$INSTDIR"
+    # Only stable owns the automatic host setup. Uninstalling a candidate
+    # must not restore the shared agent settings from under the stable app.
+    !if "${APP_ID}" == "io.opentv.desktop"
+      Push $0
+      System::Call 'kernel32::SetEnvironmentVariable(t "ELECTRON_RUN_AS_NODE", t "1")'
+      nsExec::Exec /TIMEOUT=30000 '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" "$INSTDIR\resources\app-server\server\mcp\cleanup-cli.mjs"'
+      Pop $0
+      System::Call 'kernel32::SetEnvironmentVariable(t "ELECTRON_RUN_AS_NODE", p 0)'
+      ${If} $0 != "0"
+        DetailPrint "Some local agent settings could not be restored."
+      ${EndIf}
+      Pop $0
+    !endif
+
+    # The cleanup runtime may still be busy when builder's one-shot RMDir runs.
+    # Retry only this file for up to ten seconds, then let builder finish.
+    Push $0
+    StrCpy $0 40
+    retryExecutable:
+      ClearErrors
+      Delete "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
+      IfErrors 0 executableDone
+      ${IfThen} $0 == 40 ${|} !insertmacro openTvStage "executable-busy" ${|}
+      IntCmp $0 0 executableTimeout
+      Sleep 250
+      IntOp $0 $0 - 1
+      Goto retryExecutable
+    executableTimeout:
+      DetailPrint "Could not delete ${APP_EXECUTABLE_FILENAME}. Continuing uninstall."
+      !insertmacro openTvStage "executable-delete-timeout"
+    executableDone:
+      Pop $0
+      ClearErrors
   ${EndIf}
 !macroend

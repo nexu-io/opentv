@@ -721,27 +721,6 @@ test('NSIS removes only the previous owner’s full command on a scope switch or
   }
 });
 
-test('NSIS retries read-only executable removal before unregistering protocols on ordinary uninstall', async () => {
-  const hook = await readFile(new URL('../build/installer.nsh', import.meta.url), 'utf8');
-  const macro = name => hook.split('!macro ' + name)[1].split('!macroend')[0];
-  const uninstall = macro('customUnInstall');
-  const [upgrade, ordinary] = uninstall.split('${IfNot} ${isUpdated}');
-  assert.doesNotMatch(upgrade, /removeAppExecutable/);
-  const guarded = ordinary.split('${EndIf}')[0];
-  const [stable, candidate] = guarded.split('!insertmacro removeOwnedProtocol')[0].split('!else');
-  const [beforeCleanup, afterCleanup] = stable.split('nsExec::Exec');
-  assert.match(beforeCleanup, /!insertmacro removeAppExecutable tryStageAppExecutable/);
-  assert.match(afterCleanup, /"\$R9" .*cleanup-cli\.mjs[\s\S]+!insertmacro removeAppExecutable tryDeleteAppExecutable "\$R9"/);
-  assert.match(macro('tryStageAppExecutable'), /MoveFileExW.*w R9, i 0/);
-  assert.match(candidate, /!insertmacro removeAppExecutable tryDeleteAppExecutable/);
-  assert.doesNotMatch(candidate, /cleanup-cli/);
-  const retry = macro('removeAppExecutable');
-  assert.match(retry, /\$\{Do\}\s+!insertmacro \$\{operation\}[\s\S]+Sleep 250\s+IntOp \$0 \$0 - 1\s+\$\{Continue\}/);
-  assert.match(retry, /Abort .*Windows error/);
-  const attempt = macro('tryDeleteAppExecutable');
-  assert.match(attempt, /& 0xFFFFFFFE[\s\S]+SetFileInformationByHandle[\s\S]+DeleteFileW[\s\S]+SetFileInformationByHandle/);
-});
-
 test('NSIS expands matching install and uninstall commands for each channel', t => {
   for (const suffix of ['', '-candidate']) {
     const id = suffix ? 'io.opentv.desktop.candidate' : 'io.opentv.desktop';
@@ -788,6 +767,12 @@ test('NSIS cleanup targets the packaged entry only for actual uninstalls and has
   assert.match(macro, /\$\{IfNot\} \$\{isUpdated\}[\s\S]+nsExec::Exec \/TIMEOUT=30000/);
   assert.ok(macro.includes('ELECTRON_RUN_AS_NODE'));
   assert.ok(macro.includes('resources\\app-server\\server\\mcp\\cleanup-cli.mjs'));
+  const retry = macro.split('!endif')[1].split('${EndIf}')[0];
+  assert.ok(retry.includes('Delete "$INSTDIR\\${APP_EXECUTABLE_FILENAME}"'));
+  assert.match(retry, /StrCpy \$0 40\s+retryExecutable:\s+ClearErrors[\s\S]+IfErrors 0 executableDone/);
+  assert.match(retry, /IntCmp \$0 0 executableTimeout\s+Sleep 250\s+IntOp \$0 \$0 - 1\s+Goto retryExecutable/);
+  assert.match(retry, /executableTimeout:[\s\S]+executable-delete-timeout[\s\S]+executableDone:/);
+  assert.doesNotMatch(macro, /\b(?:Abort|Quit|SetErrorLevel)\b/);
   const build = await readFile(new URL('build.mjs', import.meta.url), 'utf8');
   assert.ok(build.includes('../server/mcp/cleanup-cli.ts'));
 });

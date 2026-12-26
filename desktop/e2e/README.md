@@ -30,27 +30,11 @@ Inspect `sculta/smoke.log`, the GLB and PNG in `desktop-e2e-Windows-x64`. Match 
 
 For a non-public Windows build the first install also tests rollback before launch. The driver locks `resources/app.asar` against renames, runs one copy of the installed uninstaller with `--updated` and stops after NSIS aborts. This simulates cancelling further retries. It verifies the installation, both HKCU commands and the merged HKCR view, then the smoke test launches the restored app. To run just the rollback check on an existing disposable per-user install, use `pwsh -File desktop/e2e/windows.ps1 Rollback -Root "<install directory>" -Report "<existing report directory>"` with the app closed.
 
-To test a busy executable on a fresh disposable Windows account, run these steps from the repository root with the app closed. Use a build from the revision under test and the channel variables above.
+For executable deletion tests, use a fresh per-user install for each case, close the app and set both Windows flags above. Run `pwsh -File desktop/e2e/windows.ps1 Uninstall -Root "<install directory>" -Report "<existing report directory>"` with one of these options.
 
-```powershell
-$env:OPENTV_DISPOSABLE_USER = '1'
-$env:OPENTV_REQUIRE_NSIS_LOG = '1'
-$installer = Get-Item desktop/release/*-setup.exe
-$report = New-Item -ItemType Directory (Join-Path $env:TEMP ([guid]::NewGuid().ToString()))
-$root = Join-Path $report.FullName '安装 OpenTV'
-$driver = 'desktop/e2e/windows.ps1'
-pwsh -File $driver Preflight -Root $root &&
-  pwsh -File $driver Install -Root $root -Installer $installer.FullName -Report $report &&
-  pwsh -File $driver Rollback -Root $root -Report $report &&
-  pwsh -File $driver Uninstall -Root $root -Report $report -ExecutableLock Persistent &&
-  pwsh -File $driver Uninstall -Root $root -Report $report -ExecutableLock Transient
-```
-
-Both cases hold `OpenTV.exe` without delete sharing. Persistent expects an abort with the installation and protocols available for retry. Transient releases the handle three seconds after the first failed rename or delete and requires a clean uninstall. To reproduce on an older installer, omit Persistent and inspect `nsis.jsonl` for the leftover executable.
-
-To check read-only handling, add `-ReadOnlyExecutable` to both Uninstall commands. Persistent also checks that the executable retains its original attributes after the abort. For a read-only file without a lock, run the same Preflight and Install steps followed by `pwsh -File $driver Uninstall -Root $root -Report $report -ReadOnlyExecutable`. Expect exit 0 and no installation residue.
-
-For stable builds, run `node --experimental-strip-types desktop/e2e/windows-cleanup.mjs $root $report.FullName` after Preflight and Install on a fresh disposable account. The test sets up a synthetic Codex MCP entry, CLI shims and managed model under the report directory. It checks every agent file byte for byte after Rollback and a persistent lock, then retries with a transient lock and verifies the packaged cleanup restored the original settings and disabled automatic reinstallation.
+- `-ReadOnlyExecutable` sets the read-only bit and requires a clean uninstall.
+- `-ExecutableLock Transient` denies delete sharing until three seconds after the first failed delete and requires a clean uninstall.
+- `-ExecutableLock Persistent` holds the handle until exit. Expect `executable-delete-timeout`, exit 0 and only `OpenTV.exe` left in the install directory. This documents the existing limitation. Restore the disposable snapshot before the next case.
 
 For scope changes use a fresh Windows VM snapshot for **each** case. Run PowerShell 7 elevated as the same disposable user for both installs. Use the installer from the revision under test and set `$env:OPENTV_UPDATE_CHANNEL = 'test'` for a candidate. The driver leaves the machine installation in place for inspection. Restore the snapshot afterwards.
 

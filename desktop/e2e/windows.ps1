@@ -291,14 +291,19 @@ try {
   } finally {
     if ($lock) { $lock.Dispose() }
   }
-  if ($Action -eq 'Rollback' -or $ExecutableLock -eq 'Persistent') {
+  if ($Action -eq 'Rollback') {
     if ($record.exit -ne 2) { throw "Expected NSIS Abort (2), got $($record.exit)" }
     Assert-Protocols $exe HKCU
-    if ($ReadOnlyExecutable -and [IO.File]::GetAttributes($exe) -ne $attributes) {
-      throw 'Aborted uninstall changed executable attributes'
-    }
   } elseif ($record.exit -ne 0) { throw "NSIS $Action failed with exit $($record.exit)" }
-  if ($Action -eq 'Uninstall' -and $ExecutableLock -ne 'Persistent') {
+  if ($ExecutableLock -eq 'Persistent') {
+    # Only this explicit fixture expects builder's known leftover. The normal
+    # smoke test still requires a completely clean installation directory.
+    $failures = [Collections.Generic.List[string]]::new()
+    $record.residue = @(Get-Residue $failures -IncludeFiles)
+    if ($failures.Count -or ($record.residue -join ',') -ne 'install-directory,install-directory/OpenTV.exe') {
+      throw "Expected only the locked executable, found $($record.residue -join ', ')"
+    }
+  } elseif ($Action -eq 'Uninstall') {
     $record.updaterCache = Test-Path (Join-Path $env:LOCALAPPDATA '@opentvdesktop-updater\installer.exe')
     $record.pending = Test-Path (Join-Path $env:LOCALAPPDATA '@opentvdesktop-updater\pending')
     $record.launcher = Test-Path (Join-Path $env:USERPROFILE '.opentv\run-mcp.mjs')
@@ -309,7 +314,7 @@ try {
 } finally {
   $record.stages = @(Get-ChildItem -LiteralPath $dir -Filter '*.opentv-stage' -ErrorAction SilentlyContinue |
     Sort-Object LastWriteTime | ForEach-Object { Get-Content -Raw -LiteralPath $_.FullName } |
-    Where-Object { $_ -match '^(install-init|installed|uninstall-init|uninstalled|executable-busy|executable-delete-failed)$' })
+    Where-Object { $_ -match '^(install-init|installed|uninstall-init|uninstalled|executable-busy|executable-delete-timeout)$' })
   $record | ConvertTo-Json -Compress | Add-Content -LiteralPath $log
   if ($created) {
     try { Remove-Item -LiteralPath $dir -Recurse -Force } catch {
@@ -319,11 +324,13 @@ try {
   }
 }
 if ($ExecutableLock -and 'executable-busy' -notin $record.stages) { throw 'Lock was not exercised' }
-if ($ExecutableLock -eq 'Persistent') {
-  if ('executable-delete-failed' -notin $record.stages -or 'uninstalled' -in $record.stages) {
-    throw 'Expected a failed executable delete without uninstall success'
-  }
-} elseif ($Action -eq 'Rollback') {
+if ($ExecutableLock -eq 'Persistent' -and 'executable-delete-timeout' -notin $record.stages) {
+  throw 'Expected the bounded executable delete to time out'
+}
+if (($ExecutableLock -eq 'Transient' -or ($ReadOnlyExecutable -and !$ExecutableLock)) -and 'executable-delete-timeout' -in $record.stages) {
+  throw 'Unexpected executable delete timeout'
+}
+if ($Action -eq 'Rollback') {
   if ('uninstall-init' -notin $record.stages -or 'uninstalled' -in $record.stages) {
     throw 'Expected an aborted upgrade uninstall'
   }
