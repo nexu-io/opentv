@@ -4744,8 +4744,9 @@ function createAppStore(
     if (event.type === 'connected') {
       void state.loadAgentTasks();
       if (!state.activeProjectId) return;
-      void state.loadSessions(state.activeProjectId);
       const projectId = state.activeProjectId;
+      void state.loadSessions(projectId);
+      if (state.activeCanvasId) refreshRemoteCanvas(projectId, state.activeCanvasId);
       const previous = new Set(state.jobs.filter(job => job.projectId === projectId));
       void api.listJobs(projectId).then(jobs => {
         if (get().activeProjectId !== projectId) return;

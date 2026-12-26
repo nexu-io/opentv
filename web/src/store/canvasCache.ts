@@ -29,20 +29,24 @@ export function watchCanvasCache(store: StoreApi<AppState>, mediaHealthSeq: Map<
   function prune(previous?: AppState) {
     const state = store.getState();
     const active = state.getActiveCanvas();
-    const open = previous && previous.openProjectIds !== state.openProjectIds ? new Set(state.openProjectIds) : undefined;
-    const removed = open && previous ? new Set(previous.openProjectIds.filter(id => !open.has(id))) : undefined;
+    const open = new Set(state.openProjectIds);
+    const removed = previous && previous.openProjectIds !== state.openProjectIds
+      ? new Set(previous.openProjectIds.filter(id => !open.has(id))) : undefined;
     for (const key of visits.keys()) if (!state.canvases[key]) visits.delete(key);
     for (const key of closed) if (!state.canvases[key]) closed.delete(key);
     const cold: string[] = [];
     const evict: string[] = [];
     for (const [key, doc] of Object.entries(state.canvases)) {
       if (removed?.has(doc.projectId)) closed.add(key);
-      if (open?.has(doc.projectId)) closed.delete(key);
+      const isOpen = open.has(doc.projectId);
+      if (isOpen) closed.delete(key);
       if (doc === active) {
         visits.set(key, ++sequence);
         continue;
       }
       if (!doc.revision || saves.hasUnsavedChanges(key)) continue;
+      // Reloading a saved document cannot restore the open tab's undo or redo stack.
+      if (isOpen && (state.historyPast[key]?.length || state.historyFuture[key]?.length)) continue;
       if (closed.has(key)) evict.push(key);
       else cold.push(key);
     }

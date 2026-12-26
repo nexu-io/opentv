@@ -43,7 +43,7 @@ test('closing tabs evicts their own saved canvases and history, including after 
   assert.deepEqual(Object.keys(store.getState().canvases), ['p:new']);
 });
 
-test('only eight saved inactive canvases survive, with recency based on actual visits', async t => {
+test('only eight saved inactive canvases without history survive, based on actual visits', async t => {
   const { useAppStore: store, canvasSaves } = await loadCanvasStore(t);
   const write = Promise.withResolvers<void>();
   canvasSaves.enqueue('dirty:a', () => write.promise);
@@ -54,7 +54,7 @@ test('only eight saved inactive canvases survive, with recency based on actual v
     store.setState({
       activeProjectId: id, activeCanvasId: 'a', openProjectIds: [...new Set([...s.openProjectIds, id])],
       canvases: { ...s.canvases, [key]: doc(id) },
-      historyPast: { ...s.historyPast, [key]: history }, historyFuture: { ...s.historyFuture, [key]: history },
+      historyPast: { ...s.historyPast, [key]: [] }, historyFuture: { ...s.historyFuture, [key]: [] },
     });
   }
   for (let i = 0; i < 9; i++) visit(String(i));
@@ -74,4 +74,39 @@ test('only eight saved inactive canvases survive, with recency based on actual v
   write.resolve();
   await canvasSaves.flushAll();
   assert.equal(Object.keys(store.getState().canvases).length, 9);
+});
+
+test('ten open tabs keep undo and redo across visits and save notifications until closed', async t => {
+  const { useAppStore: store, canvasSaves } = await loadCanvasStore(t);
+  const ids = Array.from({ length: 10 }, (_, i) => String(i));
+  store.setState({ route: 'workspace', projects: ids.map(id => ({ id, activeCanvasId: 'a' })) });
+  for (const id of ids) {
+    if (id === '9') store.setState({ activeProjectId: '0' });
+    const s = store.getState();
+    const key = id + ':a';
+    store.setState({
+      activeProjectId: id, activeCanvasId: 'a', openProjectIds: [...s.openProjectIds, id],
+      canvases: { ...s.canvases, [key]: doc(id) },
+      historyPast: { ...s.historyPast, [key]: id === '2' ? [] : history },
+      historyFuture: { ...s.historyFuture, [key]: id === '3' ? [] : history },
+    });
+  }
+  // Fill the LRU too, so even a tab with only one stack must be protected.
+  const siblings = Object.fromEntries(ids.slice(0, 8).map(id => [id + ':b', doc(id, 'b')]));
+  store.setState({ canvases: { ...store.getState().canvases, ...siblings } });
+  canvasSaves.enqueue('9:a', async () => {});
+  await canvasSaves.flush('9:a');
+  assert.equal(Object.keys(store.getState().canvases).length, 18);
+  for (const id of ids.reverse()) {
+    const s = store.getState();
+    const key = id + ':a';
+    assert.equal(s.getActiveCanvas()?.projectId, id);
+    assert.equal(s.historyPast[key].length, id === '2' ? 0 : 1);
+    assert.equal(s.historyFuture[key].length, id === '3' ? 0 : 1);
+    s.closeProjectTab(id);
+    for (const field of ['canvases', 'historyPast', 'historyFuture']) {
+      assert.equal(store.getState()[field][key], undefined);
+    }
+  }
+  assert.deepEqual(store.getState().canvases, {});
 });
