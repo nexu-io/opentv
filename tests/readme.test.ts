@@ -9,7 +9,7 @@ import { importProjectZip } from '../server/projects/archive.ts';
 import { ProjectStore } from '../server/projects/store.ts';
 
 const root = join(import.meta.dirname, '..');
-const readmes = ['README.md', 'README.zh-CN.md', 'README.zh-TW.md', 'README.ja.md', 'README.ko.md', 'README.id.md', 'README.th.md', 'README.tr.md', 'README.es.md', 'README.de.md'];
+const readmes = ['README.md', 'README.zh-CN.md', 'README.zh-TW.md', 'README.ja.md', 'README.ko.md', 'README.id.md', 'README.th.md', 'README.tr.md', 'README.es.md', 'README.de.md', 'README.pt-BR.md'];
 
 test('the contributor guide clones the current fork and enters its default directory', async () => {
   const guide = await readFile(join(root, 'CONTRIBUTING.md'), 'utf8');
