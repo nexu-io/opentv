@@ -221,6 +221,7 @@ OpenDesign 账号请求仅对正式 API 和 Link 两个精确 HTTPS origin 发�
 | `skill_marketplace` | `view_detail` | `core` | `skill_id`（自定义本地导入统一脱敏为 `'custom'`）、`category`、`origin`（`'official' \| 'hosted' \| 'custom'`） | 打开技能详情弹窗 |
 | `skill_marketplace` | `install_skill` | `core` | `skill_id`（官方 ID、`'all'` 或 `'custom'`）、`host`、`scope`（`'single' \| 'all'`） | 安装单个或同步全部技能到本机 Agent 目录 |
 | `skill_marketplace` | `toggle_skill` | `core` | `skill_id`（自定义脱敏为 `'custom'`）、`enabled`（boolean） | 启用或停用技能对 MCP 与 `/` 入口的开放 |
+| `skill_marketplace` | `create_custom_skill` | `core` | `category`、`file_count`（不含命令、名称、描述、正文或本地路径） | 在本地工作室新建自定义 Skill 成功 |
 | `skill_marketplace` | `import_custom_skill` | `core` | `category`、`file_count`（不含本地路径与自定义目录名） | 导入本地自定义 Skill 目录成功 |
 | `skill_marketplace` | `mount_skill` | `core` | `skill_id`（自定义脱敏为 `'custom'`）、`source`（`'marketplace' \| 'home_slash' \| 'agent_slash'`） | 将技能挂载到创作页或画布 Agent 对话框 |
 | `home_composer` | `open_import_menu` / `attach_files` / `attach_folder` / `import_files_to_canvas` / `link_folder` / `import_zip` / `open_mention` / `select_mention` / `open_slash` / `select_slash` / `open_agent_picker` / `select_agent` / `select_model` / `open_settings` / `switch_agent_mode` / `toggle_permission` / `select_aspect_ratio` / `starter_pill` / `launch_prompt` | `core` | `option_value`（归一化 Agent / 快捷指令 / 比例 / 示例 ID）、`model_id`、`draft_id`、`position`、`attachment_count`、`trigger` | 首页导演台全部输入工具、附件/导入、`@` 引用、`/` 指令、切智能体/模型、参数设置、示例词条与提交 |
