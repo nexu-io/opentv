@@ -3281,7 +3281,7 @@ exec sleep 30`);
     assert.equal(publicSkillTrackingId({ id: 'my-secret-client-playbook', origin: 'custom' }), 'custom');
     assert.equal(publicSkillTrackingId(undefined), 'custom');
     assert.equal(publicSkillTrackingId(null), 'custom');
-
+    assert.deepEqual(UI_CLICK_REGISTRY.skill_marketplace.create_custom_skill, { tier: 'core', navTarget: 'none' });
     const sanitized = sanitizeTrackingProperties({
       skill_id: publicSkillTrackingId({ id: 'private-name', origin: 'custom' }),
       category: 'film-directing',

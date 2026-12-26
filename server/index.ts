@@ -158,6 +158,7 @@ import { isModelAvailable } from '../shared/model-capabilities.ts';
 import { currentTextTarget } from './agents/text-target.ts';
 import { VideoRecoveryAccessError } from './providers/errors.ts';
 import { cancelPendingLogin, getCachedAccountUserId } from './providers/opendesign.ts';
+import type { SkillImportInput } from '../shared/skill-authoring.ts';
 import { SkillStore, SkillStoreError, type SkillStoreOptions } from './skills/store.ts';
 import {
   ALLOWED_SKILL_TEXT_EXTENSIONS,
@@ -3092,25 +3093,9 @@ export async function createServer(
   });
 
   api.post('/skills/import', async (c) => {
-    const body = (await c.req.json().catch(() => ({}))) as {
-      sourceDir?: string;
-      id?: string;
-      category?: SkillCategory;
-      mediaType?: SkillMediaType;
-      executionBoundary?: SkillExecutionBoundary;
-      force?: boolean;
-    };
-    if (!body.sourceDir || typeof body.sourceDir !== 'string') {
-      return c.json({ error: 'sourceDir is required' }, 400);
-    }
-    const skill = await skillStore.importCustomSkill({
-      sourceDir: body.sourceDir,
-      id: body.id,
-      category: body.category,
-      mediaType: body.mediaType,
-      executionBoundary: body.executionBoundary,
-      force: body.force,
-    });
+    const body = await c.req.json<SkillImportInput>().catch(() => null);
+    if (!body) return c.json({ error: 'JSON object body is required' }, 400);
+    const skill = await skillStore.importCustomSkill(body);
     return c.json({ skill }, 201);
   });
 
