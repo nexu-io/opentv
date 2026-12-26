@@ -36,6 +36,7 @@ export interface DockAnchorInput {
   stageW: number;
   stageH: number;
   barTop: number;
+  allowCardOverlap?: boolean;
 }
 
 const DEFAULT_ANCHOR: DockAnchor = { style: undefined, placement: 'bottom', popoverDirection: 'up' };
@@ -113,7 +114,12 @@ export function computeDockAnchor(input: DockAnchorInput): DockAnchor {
       };
     }
   }
-  const clampedTop = belowTop + Math.min(6, Math.max(0, roomBelow - estimatedDockH));
+  // With no room above or beside the card, let the dock ride over its lower
+  // edge instead of recentering the user's viewport after each pan.
+  const preferredTop = belowTop + Math.min(6, Math.max(0, roomBelow - estimatedDockH));
+  const clampedTop = input.allowCardOverlap
+    ? Math.min(preferredTop, Math.max(16, bottomSafeEdge - compactHeight))
+    : preferredTop;
   const spaceAboveDock = clampedTop - 12;
   const spaceBelowDock = stageH - (clampedTop + estimatedDockH) - 16;
   const popoverDirection: 'up' | 'down' =
@@ -124,7 +130,7 @@ export function computeDockAnchor(input: DockAnchorInput): DockAnchor {
     placement: 'bottom',
     panUp,
     fitBottom: roomBelow + panUp < estimatedDockH ? fitBottom : undefined,
-    needsRoom: roomBelow < compactHeight && (panUp > 0 || viewport.zoom > 0.08),
+    needsRoom: !input.allowCardOverlap && roomBelow < compactHeight && (panUp > 0 || viewport.zoom > 0.08),
     popoverDirection,
     style: {
       left: `${Math.round(clampedLeft)}px`,

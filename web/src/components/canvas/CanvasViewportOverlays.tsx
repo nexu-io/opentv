@@ -10,6 +10,27 @@ import { computeDockAnchor } from './dockAnchor';
 
 // Isolates per-frame viewport subscriptions so panning and zooming never re-render CanvasInner.
 
+// React Flow owns the drag classes. Require a live pointer as well so a lost
+// release (window blur, cancellation) cannot leave the controls invisible.
+export function useCanvasPointer(stageRef: React.RefObject<HTMLDivElement | null>) {
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    const controller = new AbortController();
+    const options = { signal: controller.signal, capture: true };
+    const release = () => stage.removeAttribute('data-pointer-held');
+    stage.addEventListener('pointerdown', () => stage.setAttribute('data-pointer-held', ''), options);
+    window.addEventListener('pointerup', release, options);
+    window.addEventListener('pointercancel', release, options);
+    window.addEventListener('blur', release, { signal: controller.signal });
+    document.addEventListener('visibilitychange', release, options);
+    return () => {
+      controller.abort();
+      release();
+    };
+  }, [stageRef]);
+}
+
 interface StageSize {
   w: number;
   h: number;
@@ -43,6 +64,7 @@ export const SelectedNodeDockOverlay = React.memo(function SelectedNodeDockOverl
 }: SelectedNodeDockOverlayProps) {
   const reactFlow = useReactFlow();
   const viewport = useViewport();
+  const panning = useStore(state => state.paneDragging);
   const fallback = getDefaultNodeDimensions(node.type, node.data.aspectRatio);
   const width = measuredWidth ?? fallback.width;
   const height = measuredHeight ?? fallback.height;
@@ -53,9 +75,11 @@ export const SelectedNodeDockOverlay = React.memo(function SelectedNodeDockOverl
   const rect = stage && !(stageSize.w && stageSize.h) ? stage.getBoundingClientRect() : null;
   const stageW = stage ? stageSize.w || rect?.width || 0 : 0;
   const stageH = stage ? stageSize.h || rect?.height || 0 : 0;
+  // Keep inline errors and the Stage 3D controls clear even on narrow canvases.
+  const allowCardOverlap = type !== 'stage3d' && node.data.status !== 'error' && invalidNodeId !== node.id;
   const dockAnchor = useMemo(
-    () => computeDockAnchor({ type, x, y, width, height, viewport, stageW, stageH, barTop }),
-    [type, x, y, width, height, viewport, stageW, stageH, barTop],
+    () => computeDockAnchor({ type, x, y, width, height, viewport, stageW, stageH, barTop, allowCardOverlap }),
+    [type, x, y, width, height, viewport, stageW, stageH, barTop, allowCardOverlap],
   );
 
   React.useLayoutEffect(() => {
@@ -113,10 +137,10 @@ export const SelectedNodeDockOverlay = React.memo(function SelectedNodeDockOverl
   }, [node.id, measuredHeight, stageSize, fitRevision]);
 
   useEffect(() => {
-    if (!dockAnchor.needsRoom || !measuredHeight) return;
+    if (panning || !dockAnchor.needsRoom || !measuredHeight) return;
     const timer = window.setTimeout(() => makeDockRoom(), 120);
     return () => window.clearTimeout(timer);
-  }, [dockAnchor.needsRoom, measuredHeight, viewport]);
+  }, [dockAnchor.needsRoom, measuredHeight, viewport, panning]);
 
   return (
     <NodeParamDock
