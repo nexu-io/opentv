@@ -2,6 +2,10 @@
 
 <p align="center"><strong>🎬 Alternatif Open-Source untuk Higgsfield &amp; LibTV — 💸 Pangkas Biaya Video AI 10×, 🚀 Rilis Video Viral 1 Juta Tayangan &amp; Drama $100K</strong></p>
 
+> [!TIP]
+> **☁️ Ingin buat drama pendek & komik gerak tanpa instalasi lokal? Coba [OpenTV di OpenDesign Cloud](https://open-design.ai/studio/studios/tv?utm_source=github&utm_medium=referral&utm_campaign=repo_to_cloud&utm_content=opentv_top_id).**
+> Remix 200+ template viral langsung di browser — tanpa GPU lokal atau setup API key. **[Buka Cloud Studio →](https://open-design.ai/studio/studios/tv?utm_source=github&utm_medium=referral&utm_campaign=repo_to_cloud&utm_content=opentv_top_id)**
+
 <p align="center">
   <img src="docs/assets/readme/opentv-hero.webp" width="100%" alt="OpenTV — Alternatif Open-Source untuk Higgsfield & LibTV. Sutradarai drama pendek 9:16, motion comic, dan film AI di kanvas tak terbatas dengan 22 agen AI lokal dan model multimodal berbiaya 1/10.">
 </p>
