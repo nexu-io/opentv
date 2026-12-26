@@ -1762,9 +1762,8 @@ function parseOpenDesignCapabilities(
 // Video models whose output geometry follows the input first_frame/last_frame image;
 // AMR enforces omitting `ratio` or setting `ratio: "adaptive"` when frame inputs are attached.
 const FIRST_FRAME_RATIO_VIDEO_MODELS = new Set([
-  'wan-2.7',
-  'doubao-seedance-2-5-260628',
-  'doubao-seedance-2-5-flash-261115',
+  'wan-2.7', 'doubao-seedance-2-5-260628',
+  'doubao-seedance-2-5-flash-261115', 'doubao-seedance-2-6-261215',
   'kling-4.5-preview',
 ]);
 
@@ -1776,11 +1775,9 @@ const NO_AUDIO_PARAM_VIDEO_MODELS = new Set(['wan-2.7']);
 
 // Video models known to produce native audio output.
 const NATIVE_AUDIO_VIDEO_MODELS = new Set([
-  'doubao-seedance-2-5-260628',
-  'doubao-seedance-2-5-flash-261115',
-  'magi-2',
-  'wan-2.7',
-  'happywan',
+  'doubao-seedance-2-5-260628', 'doubao-seedance-2-5-flash-261115',
+  'doubao-seedance-2-6-261215', 'magi-2', 'wan-2.7',
+  'happywan', 'happywan-prime', 'wan3.0-video', 'wan3.0-video-prime',
 ]);
 
 function buildOpenDesignParamSpecs(

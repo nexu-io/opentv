@@ -62,6 +62,107 @@ const MAGI_2_ROW = {
   },
 };
 
+// Parsed as JSON because unicorn/no-thenable flags object keys named after the Promise protocol.
+const FRAME_RATIO_RULE = JSON.parse(`{
+  "if": { "properties": { "images": { "contains": { "type": "object", "properties": { "role": { "enum": ["first_frame", "last_frame"] } }, "required": ["role"] } } }, "required": ["images"] },
+  "then": { "properties": { "ratio": { "const": "adaptive" } } }
+}`);
+
+const SEEDANCE_26_ROW = {
+  model: 'doubao-seedance-2-6-261215',
+  kind: 'video',
+  display_name: 'Seedance 2.6',
+  recommended_capabilities: ['text_to_video', 'image_to_video', 'long_duration', 'high_quality'],
+  capabilities: {
+    max_input_images: 30,
+    max_input_videos: 10,
+    max_input_audios: 10,
+    max_total_inputs: 50,
+    durations: {
+      values: [5, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30],
+      default: 5,
+    },
+    resolutions: { values: ['720p', '1080p', '4K'], default: '720p' },
+    ratios: { values: ['16:9', '4:3', '1:1', '3:4', '9:16', '21:9', 'adaptive'], default: '16:9' },
+  },
+  input_schema: {
+    type: 'object',
+    properties: {
+      generate_audio: { type: 'boolean' },
+      ratio: {
+        type: 'string',
+        enum: ['16:9', '4:3', '1:1', '3:4', '9:16', '21:9', 'adaptive'],
+        description: 'When images includes a first_frame or last_frame, omit ratio or set it to "adaptive" (output follows the first-frame image ratio).',
+      },
+      images: {
+        type: 'array',
+        maxItems: 30,
+        items: {
+          type: 'object',
+          properties: {
+            asset_id: { type: 'string', minLength: 1 },
+            role: { type: 'string', enum: ['first_frame', 'last_frame', 'reference'] },
+          },
+          required: ['asset_id'],
+        },
+      },
+      omni_reference_task_type: { type: 'string', enum: ['auto', 'reference', 'edit', 'extend'] },
+    },
+    allOf: [FRAME_RATIO_RULE],
+  },
+};
+
+const HAPPYWAN_PRIME_ROW = {
+  model: 'happywan-prime',
+  kind: 'video',
+  display_name: 'HappyWan Prime',
+  capabilities: {
+    max_input_images: 5,
+    max_input_videos: 1,
+    max_input_audios: 1,
+    max_total_inputs: 5,
+    durations: { values: [5, 2, 3, 4, 6, 7, 8, 9, 10], default: 5 },
+    resolutions: { values: ['480p', '720p', '1080p'], default: '480p' },
+    ratios: { values: ['adaptive', '21:9', '16:9', '4:3', '1:1', '3:4', '9:16'], default: 'adaptive' },
+  },
+  input_schema: {
+    type: 'object',
+    properties: {
+      generate_audio: { type: 'boolean' },
+      ratio: { type: 'string', enum: ['adaptive', '21:9', '16:9', '4:3', '1:1', '3:4', '9:16'] },
+      images: {
+        type: 'array',
+        maxItems: 5,
+        items: {
+          type: 'object',
+          properties: {
+            asset_id: { type: 'string', minLength: 1 },
+            role: { type: 'string', enum: ['first_frame', 'last_frame', 'reference'] },
+          },
+          required: ['asset_id'],
+        },
+      },
+      omni_reference_task_type: { type: 'string', enum: ['auto', 'reference', 'edit', 'extend'] },
+    },
+  },
+};
+
+const WAN3_VIDEO_ROW = {
+  ...HAPPYWAN_PRIME_ROW,
+  model: 'wan3.0-video',
+  display_name: 'Wan 3.0',
+  capabilities: {
+    ...HAPPYWAN_PRIME_ROW.capabilities,
+    durations: { values: [5, 2, 3, 4, 6, 7, 8, 9, 10], default: 5 },
+  },
+};
+
+const WAN3_VIDEO_PRIME_ROW = {
+  ...HAPPYWAN_PRIME_ROW,
+  model: 'wan3.0-video-prime',
+  display_name: 'Wan 3.0 Prime',
+};
+
 const NANO_BANANA_3_ROW = {
   model: 'nano-banana-3',
   kind: 'image',
@@ -206,6 +307,95 @@ describe('OpenDesign AMR media model contracts & wire parameter mapping', () => 
       multiRefSeedance,
     );
     assert.equal(refPayload.ratio, '16:9');
+  });
+
+  it('treats Seedance 2.6 as a native-audio, first-frame-ratio model from its live schema', () => {
+    const seedance = normalizeOpenDesignRow(SEEDANCE_26_ROW)!;
+    assert.equal(seedance.id, 'opendesign:doubao-seedance-2-6-261215');
+    assert.equal(seedance.supportsAudioOutput, true);
+    const audioSpec = seedance.paramSpecs?.find((s) => s.key === 'generateAudio');
+    assert.equal(audioSpec?.type, 'boolean');
+    const ratioSpec = seedance.paramSpecs?.find((s) => s.key === 'aspectRatio');
+    assert.ok(ratioSpec?.description?.includes('adaptive'));
+
+    const textToVideo = buildOpenDesignVideoPayload(
+      {
+        modelId: 'doubao-seedance-2-6-261215',
+        prompt: 'Wide 16:9 tracking shot over neon harbor',
+        aspectRatio: '16:9',
+        resolution: '1080p',
+        duration: 8,
+        generateAudio: true,
+      },
+      seedance,
+    );
+    assert.equal(textToVideo.ratio, '16:9');
+    assert.equal(textToVideo.resolution, '1080p');
+    assert.equal(textToVideo.duration, 8);
+    assert.equal(textToVideo.generate_audio, true);
+
+    for (const role of ['first_frame', 'last_frame']) {
+      const framePayload = buildOpenDesignVideoPayload(
+        {
+          modelId: 'doubao-seedance-2-6-261215',
+          prompt: 'Slow dolly push-in',
+          images: [{ asset_id: `asset-${role}`, role }],
+          aspectRatio: '16:9',
+          resolution: '720p',
+          duration: 5,
+          generateAudio: true,
+        },
+        seedance,
+      );
+      assert.equal(framePayload.ratio, 'adaptive', `schema forces adaptive ratio with ${role}`);
+      assert.equal(framePayload.generate_audio, true);
+    }
+
+    const audioOff = buildOpenDesignVideoPayload(
+      {
+        modelId: 'doubao-seedance-2-6-261215',
+        prompt: 'Quiet library pan',
+        aspectRatio: '16:9',
+        generateAudio: false,
+      },
+      seedance,
+    );
+    assert.equal(audioOff.generate_audio, false);
+  });
+
+  it('treats HappyWan Prime and Wan 3.0 variants as native-audio models without a first-frame ratio override', () => {
+    for (const row of [HAPPYWAN_PRIME_ROW, WAN3_VIDEO_ROW, WAN3_VIDEO_PRIME_ROW]) {
+      const desc = normalizeOpenDesignRow(row)!;
+      assert.equal(desc.supportsAudioOutput, true, row.model);
+      assert.equal(desc.paramSpecs?.find((s) => s.key === 'generateAudio')?.type, 'boolean', row.model);
+
+      const framePayload = buildOpenDesignVideoPayload(
+        {
+          modelId: row.model,
+          prompt: 'Rainy rooftop push-in',
+          images: [{ asset_id: 'frame-1', role: 'first_frame' }],
+          aspectRatio: '16:9',
+          resolution: '720p',
+          duration: 5,
+          generateAudio: true,
+        },
+        desc,
+      );
+      assert.equal(framePayload.ratio, '16:9', `${row.model} schema has no adaptive-only frame rule`);
+      assert.equal(framePayload.generate_audio, true, row.model);
+
+      const textToVideo = buildOpenDesignVideoPayload(
+        {
+          modelId: row.model,
+          prompt: 'Rainy rooftop push-in',
+          aspectRatio: '16:9',
+          generateAudio: false,
+        },
+        desc,
+      );
+      assert.equal(textToVideo.ratio, '16:9', row.model);
+      assert.equal(textToVideo.generate_audio, false, row.model);
+    }
   });
 
   it('switches away from Seedance 2.5 Flash to a reference-capable model when selecting reference-to-video', () => {
