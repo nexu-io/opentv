@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, open, readFile, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { identifyLibrary, LibraryError, verifyLibrary, withLibraryMaintenance } from '../../server/projects/library-lock.ts';
+import { identifyLibrary, LibraryError, reservationPath, verifyLibrary, withLibraryMaintenance } from '../../server/projects/library-lock.ts';
 import { readPreference, sameProjectRoot, type ProjectsLocation, type ProjectsLocationConfig } from '../../server/projects/location.ts';
 import { renameWithRetry } from '../../server/rename-with-retry.ts';
 import type { DesktopMaintenance } from './maintenance.ts';
@@ -95,12 +95,16 @@ export function commitProjectsLocation(current: ProjectsLocation, target: Root, 
             ...(pendingList && { lastStatus: { pendingList } }),
             schemaVersion: 1, revision: revision + 1, active: { ...target, updatedAt: now },
             knownRoots: [...current.knownRoots.filter(root =>
-              !sameProjectRoot(root.path, source.path) && !sameProjectRoot(root.path, target.path)),
+              !sameProjectRoot(root.path, source.path) && !sameProjectRoot(root.path, target.path) &&
+              (root.id !== target.id || root.volumeId !== target.volumeId)),
               { ...source, lastUsedAt: now }],
           };
           await mkdir(path.dirname(configPath), { recursive: true, mode: 0o700 });
           const before = current.source === 'config' ? await readFile(configPath) : undefined;
           const backup = before ?? Buffer.from(JSON.stringify({ schemaVersion: 1, revision, active: source, knownRoots: [] }));
+          if (pendingList) {
+            for (const root of [source, target]) await replace(reservationPath(root), Buffer.from(configPath), check);
+          }
           if (before || options.restart) await replace(configPath + '.previous', backup, check);
           const pending = Buffer.from(JSON.stringify(config) + '\n');
           try {
@@ -121,7 +125,9 @@ export function commitProjectsLocation(current: ProjectsLocation, target: Root, 
                 if (before) await replace(configPath, before, () => checkRoot(source));
                 else await unlink(configPath);
               }
-              if (!before) await unlink(configPath + '.previous');
+              if (!before) await unlink(configPath + '.previous').catch((cleanup: NodeJS.ErrnoException) => {
+                if (cleanup.code !== 'ENOENT') throw cleanup;
+              });
             }
             throw error;
           }
@@ -146,11 +152,14 @@ export function commitProjectsLocation(current: ProjectsLocation, target: Root, 
 // switch. The original root can be offline, so lock its persisted identity.
 export async function recoverLocation(
   saved: ProjectsLocation, target: Root, configPath: string, env: NodeJS.ProcessEnv,
-  validate: () => Promise<string>, mode: 'finish' | 'back' | 'locate',
+  validate: () => Promise<string>, mode: 'prepare' | 'finish' | 'back' | 'locate' | 'rollback',
 ) {
   const active = { id: saved.activeId, volumeId: saved.volumeId, path: saved.dir };
-  const expected = mode === 'back' ? saved.knownRoots.at(-1) : active;
-  if (!expected?.id || !expected.volumeId || expected.id !== target.id || expected.volumeId !== target.volumeId ||
+  const returning = mode === 'back' || mode === 'rollback';
+  const expected = returning ? saved.knownRoots.at(-1) : active;
+  if (!expected || ((!expected.id || !expected.volumeId) && !sameProjectRoot(expected.path, target.path)) ||
+      (expected.id !== undefined && expected.id !== target.id) ||
+      (expected.volumeId !== undefined && expected.volumeId !== target.volumeId) ||
       !Number.isSafeInteger(saved.revision + 1)) throw new LibraryError('library_replaced');
   const fromBackup = saved.configPath !== configPath;
   const check = () => {
@@ -159,16 +168,25 @@ export async function recoverLocation(
     if (!current?.ok || JSON.stringify(current) !== JSON.stringify(saved) ||
         (fromBackup && readPreference(configPath, true)?.ok)) throw new LibraryError('library_stale');
   };
-  return withLibraryMaintenance(active.id && active.volumeId ? [active as Root, target] : [target], {}, async () => {
+  const roots = active.id && active.volumeId ? [active as Root, target] : [target];
+  return withLibraryMaintenance(roots, { recoveryConfig: configPath }, async () => {
     check();
     const list = await validate();
-    if (mode !== 'back' && saved.pendingList !== undefined && saved.pendingList !== list) throw new LibraryError('library_stale');
+    if (!returning && saved.pendingList !== undefined && saved.pendingList !== list) throw new LibraryError('library_stale');
     const { syncLibraryTools } = await import('../../server/mcp/library-tools.ts');
     const receipt = await syncLibraryTools(path.dirname(configPath), target.path, env);
     if (!receipt.ok) throw Object.assign(new Error('Managed tool sync needs attention'), { code: 'library_tools', receipt });
+    if (mode === 'prepare') return;
     const knownRoots = saved.knownRoots.filter(item => !sameProjectRoot(item.path, target.path));
-    if (mode === 'back' && active.id && active.volumeId) knownRoots.push(active);
+    if (returning) knownRoots.push(active);
+    // An explicit choice in recovery must not bounce back to an unavailable
+    // library if this launch fails. Keep the same admission barrier until ready.
+    const manual = mode === 'back' || mode === 'locate';
+    if (manual) {
+      for (const root of roots) await replace(reservationPath(root), Buffer.from(configPath), check);
+    }
     const config: ProjectsLocationConfig = {
+      ...(manual && { lastStatus: { pendingList: list, manualRecovery: true } }),
       schemaVersion: 1, revision: saved.revision + (mode === 'finish' ? 0 : 1),
       active: { ...target, updatedAt: new Date().toISOString() }, knownRoots,
     };

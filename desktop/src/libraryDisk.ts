@@ -6,7 +6,7 @@ import { promisify } from 'node:util';
 import type { LibraryProblem } from '../../shared/library-contract.ts';
 import { isLibraryPath } from '../../server/projects/library-lock.ts';
 
-type Disk = 'fixed' | 'network' | 'removable' | 'cloud' | 'unknown';
+type Disk = 'fixed' | 'network' | 'removable' | 'cloud' | 'unknown' | 'diskCheck';
 const run = promisify(execFile);
 
 // Do not interpolate the selected path into PowerShell source. Check mapped
@@ -39,6 +39,7 @@ export async function diskType(dir: string, env: NodeJS.ProcessEnv): Promise<Dis
       const exe = path.join(env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
       const result = (await run(exe, ['-NoProfile', '-NonInteractive', '-Command', driveCheck], options)).stdout.trim();
       if (result === 'fixed' || result === 'network' || result === 'cloud' || result === 'removable') return result;
+      return 'diskCheck';
     } else if (process.platform === 'darwin') {
       // diskutil accepts a device or mount point, not an arbitrary subfolder.
       const volume = await run('/bin/df', ['-P', dir], options);
@@ -57,7 +58,7 @@ export async function diskType(dir: string, env: NodeJS.ProcessEnv): Promise<Dis
       if (/^disk\s+0\s+0/m.test(rows)) return 'fixed';
     }
   } catch {
-    return 'unknown';
+    return 'diskCheck';
   }
   return 'unknown';
 }
@@ -79,7 +80,7 @@ export async function checkDisk(dir: string, env: NodeJS.ProcessEnv, detect = di
     if (!info.isDirectory() || info.isSymbolicLink()) problem('unknown');
   }
   if (process.platform !== 'win32' && (await lstat(dir)).dev !== (await lstat(path.dirname(dir))).dev) problem('root');
-  const disk = await detect(dir, env);
+  const disk = await detect(dir, env).catch(() => problem('diskCheck'));
   if (disk !== 'fixed') problem(disk);
 }
 

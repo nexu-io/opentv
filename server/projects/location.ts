@@ -35,6 +35,7 @@ export interface ProjectsLocation {
   knownRoots: KnownProjectRoot[];
   overriddenByEnv: boolean;
   pendingList?: string;
+  manualRecovery?: boolean;
 }
 
 interface LocationError {
@@ -91,11 +92,12 @@ export function readPreference(configPath: string, inspectPending = false): Proj
       !config.knownRoots.every(root => validRoot(root, ['label', 'lastUsedAt']))) return invalid('invalid_config');
   // Only desktop recovery may inspect an unverified restart. Other writers
   // must stay out until the main process verifies the target and tools.
-  const status = config.lastStatus as { pendingList?: unknown } | undefined;
+  const status = config.lastStatus as { pendingList?: unknown; manualRecovery?: boolean } | undefined;
   if (status?.pendingList !== undefined && (!inspectPending || typeof status.pendingList !== 'string')) {
     return invalid('recovery_required');
   }
   return {
+    ...(status?.manualRecovery && { manualRecovery: true }),
     ...(typeof status?.pendingList === 'string' && { pendingList: status.pendingList }),
     ok: true, source: 'config', configPath, dir: path.resolve(config.active.path), revision: config.revision,
     ...(config.active.id !== undefined && { activeId: config.active.id }), overriddenByEnv: false,
@@ -128,7 +130,9 @@ export function resolveProjectsLocation(env: NodeJS.ProcessEnv, options: Locatio
     const dir = !path.isAbsolute(override) && path.win32.isAbsolute(override) && path.win32.parse(override).root.length > 1
       ? path.win32.resolve(override) : path.resolve(base, override);
     if (source === 'config') {
-      const saved = readPreference(configPath);
+      // A forwarded sidecar may bind its listener while admission stays closed.
+      // LibraryWriter still verifies the ordinary preference on every entry.
+      const saved = readPreference(configPath, env.OPENTV_DESKTOP_APP === '1' && !!env.OPENTV_PROJECTS_REVISION);
       if (saved?.ok && sameProjectRoot(saved.dir, dir)) return saved;
     }
     return { ...defaults, source, dir, overriddenByEnv: source === 'env' };

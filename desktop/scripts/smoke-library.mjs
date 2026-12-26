@@ -18,7 +18,7 @@ const electron = `
     isPackaged: true, getPath: () => process.resourcesPath, getVersion: () => '0.0.0', getLocale: () => 'en-US',
     setPath() {}, setName() {}, setAppUserModelId() {}, commandLine: { appendSwitch() {} },
     requestSingleInstanceLock: () => true, on(event) { calls.push(event); }, whenReady: () => waiting,
-    quit() { throw Error('Unexpected quit'); }, relaunch() { calls.push('relaunch'); }, exit() { calls.push('exit'); },
+    quit() { throw Error('Unexpected quit'); }, relaunch({ args }) { calls.push(['relaunch', ...args]); }, exit() { calls.push('exit'); },
   };
   export const nativeTheme = {};
   export const dialog = { showErrorBox() { throw Error('Unexpected dialog'); } };
@@ -46,7 +46,7 @@ async function check(state, home) {
   const name = copy['zh-CN'].label;
   const dir = join(home, 'synthetic & ' + name);
   const preference = JSON.stringify({
-    schemaVersion: 1, revision: 3, active: { path: dir, id: 'other', volumeId: 'other' },
+    schemaVersion: 1, revision: 3, active: { path: dir, id: 'other', ...(state !== 'partial' && { volumeId: 'other' }) },
     knownRoots: [{ path: join(home, 'old'), id: 'old', volumeId: 'old' }],
   });
   if (state === 'replaced') await mkdir(dir);
@@ -61,9 +61,10 @@ async function check(state, home) {
       return { shortCircuit: true, url: 'data:text/javascript,' + encodeURIComponent(electron) };
     },
   });
+  process.argv.push('--open-project', 'unconsumed', '--open-canvas=first');
   const { calls, release } = await import('electron');
   await import('../dist/main.mjs');
-  assert.deepEqual(calls, []);
+  assert.deepEqual(calls.splice(0), ['open-file', 'open-url', 'second-instance']);
   release();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(calls.length, 1);
@@ -75,6 +76,10 @@ async function check(state, home) {
   assert.ok(html.includes('library.invalid/retry'));
   if (state === 'corrupt') assert.ok(!html.includes('library.invalid/back'));
   else assert.ok(html.includes('library.invalid/back') && html.includes('synthetic &amp; ' + name));
+  if (state === 'partial') {
+    assert.ok(html.includes(copy['en-US'].legacy));
+    assert.ok(!html.includes('library.invalid/locate'));
+  }
   if (state === 'previous') assert.ok(html.includes('previous setting'));
   if (state === 'replaced') assert.deepEqual(await readdir(dir), []);
   else await assert.rejects(stat(dir), { code: 'ENOENT' });
@@ -83,7 +88,8 @@ async function check(state, home) {
     win.webContents.emit('will-navigate', { url, preventDefault() { denied++; } });
   }
   assert.equal(denied, 3);
-  assert.deepEqual(calls.slice(1), ['relaunch', 'exit']);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls.slice(1), [['relaunch', ...process.argv.slice(1)], 'exit']);
 }
 
 if (process.argv[2]) {
@@ -94,7 +100,7 @@ if (process.argv[2]) {
     await rm(home, { recursive: true, force: true, maxRetries: 5 });
   }
 } else {
-  for (const state of ['missing', 'replaced', 'corrupt', 'previous']) {
+  for (const state of ['missing', 'replaced', 'corrupt', 'previous', 'partial']) {
     execFileSync(process.execPath, [import.meta.filename, state], { stdio: 'inherit', timeout: 20000 });
     console.log('Recovery passed:', state);
   }

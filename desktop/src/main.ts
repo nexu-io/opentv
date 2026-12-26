@@ -98,11 +98,11 @@ const configPath = resolveDesktopConfigPath({ candidateHome: isolatedHome, apiEn
 const libraryDesktop = () => import('./libraryDesktop.ts');
 export let preReady: Promise<void> | undefined;
 if (!initialLocation.ok || initialLocation.source === 'config' && initialLocation.activeId) {
-  preReady = libraryDesktop().then(module => module.startLibrary(initialLocation, { appRoot, configPath, env }, startDesktop))
+  preReady = libraryDesktop().then(module => module.startLibrary(initialLocation, { appRoot, configPath, env, profile, isolated }, startDesktop))
     .catch(() => { dialog.showErrorBox(BRAND.displayName, nativeStrings['en-US'].serviceUnavailable); app.quit(); });
 } else startDesktop(initialLocation);
 
-function startDesktop(location: import('../../server/projects/location.ts').ProjectsLocation, firstList?: string) {
+function startDesktop(location: import('../../server/projects/location.ts').ProjectsLocation, confirmLibrary?: () => Promise<void>) {
 const projectsDir = location.dir;
 const updateCache = app.isPackaged && updateCacheRoot(os.homedir(), platform, updateChannel, env);
 // Gate all window requests during the probe, including second-instance and sidecar focus.
@@ -191,6 +191,7 @@ const sidecar: DesktopSidecarManager = new DesktopSidecarManager({
   },
 });
 
+sidecar.confirmLibrary = confirmLibrary;
 const startupPreferences = readPersistedDesktopPreferences({ configPath });
 const startup = startupPreferences.locale ? { locale: startupPreferences.locale, resume: false } : desktopLocaleFallback(profile, configPath, API_ENV, warmProfile);
 let nativeLocale: UiLocale = startup.locale;
@@ -323,14 +324,19 @@ shutdown = createShutdown(
 
 // open() joins this supervised launch and handles any failure with the window.
 void recovery.start().then(started => {
-  if (started) { firstList = undefined; boot.mark('sidecar_ready'); }
+  if (started) boot.mark('sidecar_ready');
 }, () => {});
 
 let afterCanvasSave: ReturnType<typeof guardCanvasLeave>;
 async function requestRelaunch(win: BrowserWindow | null, beforeRelaunch?: () => void) {
-  if (shutdown.requested) return false;
+  if (shutdown.requested || draining || pending.length || pendingOpenTarget) return false;
   const proceed = async () => {
-    relaunchAfterStop = { afterFailedStop: !beforeRelaunch, run() { beforeRelaunch?.(); app.relaunch(); } };
+    const { restartArgs } = await import('./updateRelaunch.ts');
+    relaunchAfterStop = { afterFailedStop: !beforeRelaunch, run() {
+      const args = restartArgs(profile, app.getVersion(), initialArgs, pending);
+      beforeRelaunch?.();
+      app.relaunch({ args });
+    } };
     await shutdown.quit();
     if (!shutdown.active) {
       relaunchAfterStop = undefined;
@@ -445,12 +451,13 @@ function registerIpc(): void {
   });
   handle('opentv:tracking-context', () => tracker?.getDesktopTrackingContext());
   ipcMain.handle('opentv:canvas-drafts', draftHandler(() => mainWindow,
-    async () => (await import('./canvasDraftIpc.ts')).createDraftHandler(profile, API_ENV, app)));
+    async () => (await import('./canvasDraftIpc.ts')).createDraftHandler(profile, API_ENV, app, location)));
   handle('opentv:storage', async (win, command: StorageCommand | 'library@1', group: unknown) => {
     const trusted = recheck(win);
     if (command === 'library@1') {
       return libraryDesktop().then(module => module.libraryRequest(win, group, {
         location, appRoot, env, storage, sidecar, trusted, afterCanvasSave, restore: recovery.restore,
+        hasPending: () => draining || !!pending.length || !!pendingOpenTarget,
         prepare: () => updates?.prepareRelaunch(),
       })).catch(() => ({ error: 'failed' }));
     }
@@ -1018,7 +1025,10 @@ async function failStartup(error: unknown) {
       await recovery.stop();
       const library = await libraryDesktop();
       mainWindow?.hide();
-      if (await library.failedLibraryStart(location, firstList, { appRoot, configPath, env })) return;
+      if (await library.failedLibraryStart(location, sidecar.confirmLibrary && location.pendingList, {
+        appRoot, configPath, env, profile, isolated,
+        queue: () => pendingOpenTarget ? [{ route: desktopTargetRoute(pendingOpenTarget) }, ...pending] : pending,
+      })) return;
     } catch {
       diagnostics.logger.log('main', 'warn', 'library_recovery_unavailable');
     }

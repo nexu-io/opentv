@@ -3,6 +3,9 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
+import { desktopDrafts } from '../desktop/src/canvasDrafts.ts';
+import { identifyLibrary } from '../server/projects/library-lock.ts';
+import type { DraftRequest } from '../shared/canvas-drafts.ts';
 import { libraryPage } from '../desktop/src/libraryPage.ts';
 import text from '../shared/library-text.json' with { type: 'json' };
 import { browserTestConfig, resolveChromeBinary } from './helpers/browser.ts';
@@ -50,9 +53,19 @@ test('desktop Settings, private paths, confirmation, return shortcut and offline
           library: { async manage(command: { action: string; id?: string }) {
             const { action, id } = command;
             if (action === 'info') {
-              if (location.pathname === '/projects') return { info: { dir: to, previous: from, source: 'config' } };
+              if (location.pathname === '/projects' || location.search.includes('offline')) {
+                return { info: { dir: to, previous: from, source: 'config', draftDirs: [from] } };
+              }
               return { info: { dir: from, source: location.search.includes('override') ? 'env' : 'default', free: 85 * 2 ** 30 } };
             }
+            if (action === 'locate') {
+              if (!document.body.dataset.retryLocate) {
+                document.body.dataset.retryLocate = 'yes';
+                return { error: 'replaced' };
+              }
+              return { plan: { id: '00000000-0000-4000-8000-000000000001', from: to, to: 'E' + from.slice(1), projects: 0, links: 0 } };
+            }
+            if (action === 'choose' && location.search.includes('offline')) return { error: 'diskCheck' };
             if (action === 'choose' || action === 'back') return { plan: {
               id: '00000000-0000-4000-8000-000000000000', from: action === 'choose' ? from : to,
               to: action === 'choose' ? to : from, projects: action === 'choose' ? 12 : 0, links: action === 'choose' ? 3 : 0,
@@ -85,12 +98,32 @@ test('desktop Settings, private paths, confirmation, return shortcut and offline
       await shot('confirmation');
       await page.locator('[data-testid="library-confirm-cancel"]').click();
       await page.waitForFunction(() => document.body.dataset.libraryAction?.startsWith('cancel/'));
+      await page.goto(url + '/settings/general?offline=1');
+      const locate = '[data-testid="library-locate"]';
+      await page.waitForSelector(locate + ':enabled');
+      await page.$eval(locate, el => el.scrollIntoView({ block: 'center' }));
+      const warning = await page.$eval('[data-testid="library-storage"] [data-testid="library-unsaved"]', el => el.textContent);
+      assert.ok(warning.includes(labels.unsaved.replace('{path}', current)));
+      await shot('drafts');
+      await page.locator(locate).click();
+      await page.waitForFunction(label => document.body.innerText.includes(label), {}, labels.replaced);
+      await page.locator(locate).click();
+      await page.waitForSelector(confirm);
+      assert.ok((await page.$eval(confirm, el => el.textContent)).includes('E' + current.slice(1)));
+      await shot('relocate');
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => document.body.dataset.libraryAction?.startsWith('cancel/'));
+      await page.locator(button).click();
+      await page.waitForFunction(label => document.body.innerText.includes(label), {}, labels.diskCheck);
+      await shot('disk-check');
       await page.goto(url + '/settings/general?override=1');
       await page.waitForFunction(() => document.body.innerText.includes('OPENTV_PROJECTS_DIR'));
       assert.ok(await page.$(button + ':disabled'));
       await page.goto(url + '/projects');
       await page.waitForSelector('[data-testid="library-back"]');
       assert.ok((await page.$eval('[data-testid="library-empty"]', el => el.textContent)).includes(target));
+      assert.ok((await page.$eval('[data-testid="library-empty"]', el => el.textContent))
+        .includes(labels.previousProjects.replace('{path}', current)));
       await shot('empty');
       await page.locator('[data-testid="library-back"]').click();
       await page.locator('[data-testid="library-confirm-confirm"]').click();
@@ -100,7 +133,44 @@ test('desktop Settings, private paths, confirmation, return shortcut and offline
       await page.goto('data:text/html;charset=utf-8,' + encodeURIComponent(libraryPage(locale, target, current, { error: 'replaced' })));
       assert.deepEqual(await page.$$eval('a', nodes => nodes.map(el => el.textContent)), [labels.retry, labels.locate, labels.back]);
       await shot('recovery');
+      await page.goto('data:text/html;charset=utf-8,' + encodeURIComponent(libraryPage(locale, target, current, {}, false, false, true)));
+      assert.deepEqual(await page.$$eval('a', nodes => nodes.map(el => el.textContent)), [labels.retry, labels.back]);
+      const legacy = await page.evaluate(() => document.body.innerText);
+      assert.ok(legacy.includes(target) && legacy.includes(labels.legacy));
+      await shot('legacy');
       await page.close();
     }
+  }
+
+  // Drive the real recovery UI against a native SQLite draft after returning.
+  const { project, canvas } = await studio.store.createProject({ name: 'Night train' });
+  const root = identifyLibrary(studio.store.projectsRoot);
+  const libraryLocation = { ...studio.store.library.location, activeId: root.id, volumeId: root.volumeId, revision: 3 };
+  const saved = desktopDrafts(home, 'prod', libraryLocation);
+  saved.run({
+    action: 'put', key: ['local', project.rootDir, project.id, canvas.id, 'old-window'], writeId: 'one',
+    payload: JSON.stringify({ canvas: { ...canvas, name: 'Recovered edit' }, base: canvas, past: [], future: [] }),
+  });
+  saved.close();
+  const returned = desktopDrafts(home, 'prod', { ...libraryLocation, revision: 5 });
+  const page = await browser.newPage();
+  try {
+    await page.exposeFunction('nativeDrafts', (command: DraftRequest) => returned.run(command));
+    await page.evaluateOnNewDocument(() => {
+      Object.assign(window, { __OPENTV_DESKTOP__: { platform: 'win32', canvasDrafts: Reflect.get(window, 'nativeDrafts') } });
+    });
+    await page.goto(url);
+    await page.locator('[data-testid="canvas-draft-open"]').click();
+    const restore = '[data-testid="canvas-draft-restore"]';
+    await page.waitForSelector(restore);
+    assert.ok((await page.evaluate(() => document.body.innerText)).includes('Recovered edit'));
+    const savedCanvas = page.waitForResponse(response => response.url().endsWith('/canvases/' + canvas.id)
+      && response.request().method() === 'PUT' && response.ok());
+    await page.locator(restore).click();
+    await savedCanvas;
+    assert.equal((await studio.store.getCanvas(project.id, canvas.id)).name, 'Recovered edit');
+  } finally {
+    await page.close();
+    returned.close();
   }
 });

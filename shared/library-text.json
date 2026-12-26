@@ -39,7 +39,13 @@
     "tools": "Tool sync failed. Check these tools and retry.",
     "list": "Cannot verify the project list or linked folders.",
     "restart": "Restart failed. The previous folder is still active.",
-    "backup": "The saved setting is unreadable. The folder below comes from the previous setting. Check it before restoring."
+    "backup": "The saved setting is unreadable. The folder below comes from the previous setting. Check it before restoring.",
+    "previousProjects": "Existing projects are still in the previous folder, {path}.",
+    "unsaved": "Unsaved edits in {path}",
+    "diskCheck": "The drive check failed. Check permissions and retry.",
+    "locatePrevious": "Locate previous folder",
+    "legacy": "This older setting has no complete folder identity. Reconnect the original folder at the saved path, then retry or switch back.",
+    "verifyPath": "Verify this saved path before continuing. The older setting has no complete folder identity."
   },
   "zh-CN": {
     "label": "本地项目目录",
@@ -81,7 +87,13 @@
     "tools": "工具同步失败，请检查以下工具后重试。",
     "list": "无法核对项目列表或关联目录。",
     "restart": "重启失败，已恢复原目录。",
-    "backup": "当前目录设置无法读取。下方显示上一次保存的目录，请核对后再恢复。"
+    "backup": "当前目录设置无法读取。下方显示上一次保存的目录，请核对后再恢复。",
+    "previousProjects": "已有项目仍保存在上一个目录 {path}。",
+    "unsaved": "目录 {path} 中有未保存的编辑。",
+    "diskCheck": "磁盘类型检查失败，请检查权限后重试。",
+    "locatePrevious": "重新定位原目录",
+    "legacy": "旧设置缺少完整的目录标识。请将原目录恢复到下方路径后重试，或切回原目录。",
+    "verifyPath": "旧设置缺少完整的目录标识。请核实下方路径后再继续。"
   },
   "ja-JP": {
     "label": "ローカルプロジェクトフォルダ",
@@ -123,7 +135,13 @@
     "tools": "ツールの同期に失敗しました。以下を確認して再試行してください。",
     "list": "プロジェクト一覧またはリンク先を確認できません。",
     "restart": "再起動に失敗しました。元のフォルダに戻しました。",
-    "backup": "保存した設定を読み込めません。以下は前回の設定です。フォルダを確認してから復元してください。"
+    "backup": "保存した設定を読み込めません。以下は前回の設定です。フォルダを確認してから復元してください。",
+    "previousProjects": "既存のプロジェクトは以前のフォルダー {path} に残っています。",
+    "unsaved": "{path} に未保存の編集があります。",
+    "diskCheck": "ドライブの確認に失敗しました。権限を確認して再試行してください。",
+    "locatePrevious": "以前のフォルダーを探す",
+    "legacy": "以前の設定には完全な識別情報がありません。元のフォルダーを保存済みのパスに戻して再試行するか、以前のフォルダーに切り替えてください。",
+    "verifyPath": "以前の設定には完全な識別情報がありません。続行する前に保存済みのパスを確認してください。"
   },
   "ko-KR": {
     "label": "로컬 프로젝트 폴더",
@@ -165,6 +183,12 @@
     "tools": "도구 동기화에 실패했습니다. 다음 도구를 확인하고 다시 시도하세요.",
     "list": "프로젝트 목록 또는 연결된 폴더를 확인할 수 없습니다.",
     "restart": "다시 시작하지 못했습니다. 이전 폴더로 복원했습니다.",
-    "backup": "저장된 설정을 읽을 수 없습니다. 아래 폴더는 이전 설정에서 가져왔습니다. 복원하기 전에 확인하세요."
+    "backup": "저장된 설정을 읽을 수 없습니다. 아래 폴더는 이전 설정에서 가져왔습니다. 복원하기 전에 확인하세요.",
+    "previousProjects": "기존 프로젝트는 이전 폴더 {path}에 그대로 있습니다.",
+    "unsaved": "{path}에 저장하지 않은 편집 내용이 있습니다.",
+    "diskCheck": "드라이브 확인에 실패했습니다. 권한을 확인하고 다시 시도하세요.",
+    "locatePrevious": "이전 폴더 찾기",
+    "legacy": "이전 설정에 폴더 식별 정보가 부족합니다. 원래 폴더를 저장된 경로에 다시 연결하고 재시도하거나 이전 폴더로 전환하세요.",
+    "verifyPath": "이전 설정에 폴더 식별 정보가 부족합니다. 계속하기 전에 저장된 경로를 확인하세요."
   }
 }

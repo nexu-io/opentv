@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from 'open-design-ui/button';
 import type { LibraryCommand, LibraryInfo, LibraryResult } from '@shared/library-contract';
 import text from '@shared/library-text.json';
@@ -25,7 +25,16 @@ export function LibrarySettings({ mode, refresh }: { mode: 'storage' | 'privacy'
   const [info, setInfo] = useState<LibraryInfo>();
   const [state, setState] = useState<LibraryResult>({});
   const [busy, setBusy] = useState(false);
-  const [last, setLast] = useState<'choose' | 'back'>('choose');
+  const [last, setLast] = useState<'choose' | 'back' | 'locate'>('choose');
+  const active = useRef(false);
+  const outstanding = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+      if (outstanding.current) void request({ action: 'cancel', id: outstanding.current });
+    };
+  }, []);
   useEffect(() => {
     if (!canManage || refresh) return;
     let alive = true;
@@ -56,10 +65,18 @@ export function LibrarySettings({ mode, refresh }: { mode: 'storage' | 'privacy'
 
   async function run(command: LibraryCommand) {
     if (busy) return;
-    if (command.action === 'choose' || command.action === 'back') setLast(command.action);
+    if (command.action === 'choose' || command.action === 'back' || command.action === 'locate') setLast(command.action);
     setBusy(true);
     try {
-      setState(await request(command));
+      outstanding.current = undefined;
+      const result = await request(command);
+      const id = result.plan?.id ?? result.retry;
+      if (!active.current) {
+        if (id) await request({ action: 'cancel', id });
+        return;
+      }
+      outstanding.current = id;
+      setState(result);
     } catch {
       setState({ error: 'failed' });
     } finally {
@@ -80,6 +97,8 @@ export function LibrarySettings({ mode, refresh }: { mode: 'storage' | 'privacy'
         </div>
       )}
       {mode === 'storage' && !disabled && <div>{t.hint}</div>}
+      {mode === 'empty' && info?.previous && <div>{t.previousProjects.replace('{path}', () => info.previous!)}</div>}
+      {info?.draftDirs?.map(dir => <div key={dir} data-testid="library-unsaved">{t.unsaved.replace('{path}', () => dir)}</div>)}
       {error && <div role="alert">{t[error]} {tools?.join(' · ')}</div>}
       <div style={{ display: 'flex', gap: 'var(--od-space-8)', flexWrap: 'wrap' }}>
         {mode === 'storage' && (
@@ -90,6 +109,10 @@ export function LibrarySettings({ mode, refresh }: { mode: 'storage' | 'privacy'
           <Button size="sm" variant="secondary" data-testid="library-back" disabled={disabled}
             onClick={() => void run({ action: 'back' })}>{t.back}</Button>
         )}
+        {mode === 'storage' && info?.previous && (
+          <Button size="sm" variant="secondary" data-testid="library-locate" disabled={disabled}
+            onClick={() => void run({ action: 'locate' })}>{t.locatePrevious}</Button>
+        )}
         {error && <Button size="sm" disabled={disabled} onClick={() => void run(state.retry ? { action: 'retry', id: state.retry } : { action: last })}>{t.retry}</Button>}
       </div>
       {plan && (
@@ -98,6 +121,7 @@ export function LibrarySettings({ mode, refresh }: { mode: 'storage' | 'privacy'
           details={<div style={{ display: 'grid', gap: 'var(--od-space-8)', ...pathStyle }}>
             <span className="otv-muted">{t.from}</span><code>{plan.from}</code>
             <span className="otv-muted">{t.to}</span><code>{plan.to}</code>
+            {plan.legacy && <strong>{t.verifyPath}</strong>}
             <strong>{t.hidden.replace('{projects}', String(plan.projects)).replace('{links}', String(plan.links))}</strong>
           </div>}
           description={t.warning} onConfirm={() => void run({ action: 'commit', id: plan.id })}
