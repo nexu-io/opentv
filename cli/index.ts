@@ -16,7 +16,7 @@ import {
 } from './args.ts';
 import { isStudioEndpoint } from '../server/mcp/session.ts';
 import { CliClient, formatExitError } from './client.ts';
-import { type BindingTarget, findProjectBindingFile, pinBinding, PROJECT_BINDING_FILENAME } from './context.ts';
+import { type BindingTarget, checkBindingLibrary, readProjectBinding, findProjectBindingFile, pinBinding, PROJECT_BINDING_FILENAME } from './context.ts';
 import { dispatchCommand, renderMainHelp } from './commands.ts';
 
 export interface RunCliOptions {
@@ -40,6 +40,7 @@ function formatHumanSummary(payload: Record<string, unknown>): string {
   const lines: string[] = [];
   if (typeof payload.studioUrl === 'string') lines.push(`Canvas: ${payload.studioUrl}`);
   if (typeof payload.projectId === 'string') lines.push(`Project: ${payload.projectId}`);
+  if (typeof payload.projectsDir === 'string') lines.push(`Library: ${payload.projectsDir}`);
   if (typeof payload.canvasId === 'string') lines.push(`Canvas ID: ${payload.canvasId}`);
   if (typeof payload.nodeId === 'string') lines.push(`Node: ${payload.nodeId}`);
   if (typeof payload.absolutePath === 'string') lines.push(`Output: ${payload.absolutePath}`);
@@ -137,6 +138,13 @@ export async function runCli(
         if (binding && !localLibrary && client.origin && !isStudioEndpoint(client.origin + '/mcp')) {
           // A remote server cannot identify a local project library.
           binding = { filePath: binding.filePath };
+        }
+        if (binding) {
+          const existing = await readProjectBinding(cwd);
+          const library = client.library;
+          if (existing) checkBindingLibrary(existing.binding, library);
+          binding = { ...binding, library };
+          binding.assertCurrent?.();
         }
         if (localLibrary) {
           writer = new LibraryWriter(location);

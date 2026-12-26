@@ -3,6 +3,7 @@ import { BRAND } from '../shared/brand.ts';
 import { isStudioEndpoint, liveRuntimeSession } from '../server/mcp/session.ts';
 import { loopbackFetch } from '../server/loopback-fetch.ts';
 import { standaloneApiPrefix } from '../shared/api-prefix.ts';
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { AspectRatio, ModelDescriptor, ProjectMetadata, CanvasDocument } from '../shared/types.ts';
@@ -45,6 +46,7 @@ export interface HealthProbeResult {
   origin: string;
   runtime: OpenTvRuntimeState | null;
   localProjectsDir?: string;
+  projectsDir?: string;
 }
 
 function checkLibraryFailure(body: { code?: unknown; error?: unknown } | null) {
@@ -94,16 +96,48 @@ async function readOriginHealth(
     await onUnhealthy(res);
     return null;
   }
-  if (res.headers.get('X-OpenTV-Auth') === 'required') return null;
-  // Older servers can return plain text "ok". A requested root still needs a positive match.
-  const health = await res.json().catch((error: unknown) => {
+  if (res.status !== 200 || res.headers.get('X-OpenTV-Auth') === 'required') return null;
+  if (res.headers.get('Content-Type')?.toLowerCase().startsWith('text/html')) return null;
+  const text = await res.text();
+  if (text === 'ok') return projectsRoot ? null : {};
+  let health: { ok?: unknown; projectsDir?: string; version?: unknown; pid?: number; code?: unknown };
+  try {
+    health = JSON.parse(text);
+  } catch (error) {
     if (error instanceof SyntaxError) return null;
     throw error;
-  }) as { projectsDir?: string; code?: string; error?: string } | null;
+  }
   checkLibraryFailure(health);
-  const dir = health?.projectsDir;
+  if (!health || typeof health !== 'object' || Array.isArray(health)) return null;
+  const dir = health.projectsDir;
+  if (dir !== undefined && (typeof dir !== 'string' || !(path.posix.isAbsolute(dir) || path.win32.isAbsolute(dir)))) return null;
+  // Legacy servers may report only the directory, or just {"ok":true}.
+  const minimal = Object.keys(health).length === 1;
+  if (health.ok !== true && !(minimal && dir)) return null;
+  if (!minimal && !dir && typeof health.version !== 'string' && !Number.isSafeInteger(health.pid)) return null;
   if (projectsRoot && !sameProjectRoot(dir, projectsRoot)) return null;
-  return { projectsDir: typeof dir === 'string' && path.isAbsolute(dir) ? dir : undefined };
+  return { projectsDir: dir, pid: health.pid };
+}
+
+function runtimeAlive(runtime: OpenTvRuntimeState) {
+  if (!Number.isSafeInteger(runtime.pid) || runtime.pid <= 0 || runtime.pid > 0x7fffffff) return false;
+  try {
+    process.kill(runtime.pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function runtimeHealth(runtime: OpenTvRuntimeState, onUnhealthy: typeof checkDiscoveredHealth) {
+  if (runtime.apiToken || runtime.mcpToken) {
+    return await liveRuntimeSession(runtime, onUnhealthy) ? { projectsDir: runtime.projectsDir } : null;
+  }
+  if (!runtimeAlive(runtime)) return null;
+  const health = await readOriginHealth(runtime.origin, undefined, undefined, onUnhealthy);
+  if (!health || !runtimeAlive(runtime) || (health.pid !== undefined && health.pid !== runtime.pid)) return null;
+  if (health.projectsDir && !sameProjectRoot(health.projectsDir, runtime.projectsDir)) return null;
+  return { projectsDir: runtime.projectsDir };
 }
 
 export async function probeOriginHealth(origin: string, timeoutMs = 1_500, projectsRoot?: string): Promise<boolean> {
@@ -137,7 +171,7 @@ export async function detectLiveRuntime(
     checkOfflineLibrary(runtime?.projectsDir, localProjectsDir);
     return { alive: false, origin, runtime: null, localProjectsDir };
   };
-  if (!origin) return offline();
+  if (!origin || (!explicitUrl && origin !== runtime?.origin)) return offline();
 
   const matching = runtime?.origin === origin ? runtime : null;
   const location = options.projectsRoot !== undefined || !explicitUrl ? requireProjectsLocation(env, options) : undefined;
@@ -148,17 +182,16 @@ export async function detectLiveRuntime(
     return options.previewOnly ? null : offline();
   }
   const onUnhealthy = explicitUrl ? unhealthyStudio : checkDiscoveredHealth;
-  let projectsDir = matching?.projectsDir;
-  if (matching?.apiToken || matching?.mcpToken) {
-    if (!await liveRuntimeSession(matching, onUnhealthy)) return offline();
-  } else {
-    const health = await readOriginHealth(origin, undefined, expected, onUnhealthy);
-    if (!health) return offline();
-    projectsDir = health.projectsDir ?? projectsDir;
-  }
+  const selected = explicitUrl && !matching?.apiToken && !matching?.mcpToken ? null : matching;
+  const health = selected
+    ? await runtimeHealth(selected, onUnhealthy)
+    : await readOriginHealth(origin, undefined, expected, onUnhealthy);
+  if (!health) return offline();
+  const projectsDir = health.projectsDir;
   // A remote server's filesystem is not the CLI's local filesystem.
-  const localProjectsDir = isStudioEndpoint(origin + '/mcp') ? projectsDir : undefined;
-  return { alive: true, origin, runtime: matching, localProjectsDir };
+  const localProjectsDir = isStudioEndpoint(origin + '/mcp') && projectsDir && path.isAbsolute(projectsDir)
+    ? projectsDir : undefined;
+  return { alive: true, origin, runtime: selected, localProjectsDir, projectsDir };
 }
 
 export class CliClient {
@@ -167,6 +200,7 @@ export class CliClient {
   readonly runtime: OpenTvRuntimeState | null;
   readonly localProjectsDir?: string;
 
+  private readonly reportedDir?: string;
   private readonly options: CliClientOptions;
   private localDeps: McpDeps | null = null;
   private tracker: OpenTvTracker | null = null;
@@ -179,7 +213,9 @@ export class CliClient {
     runtime: OpenTvRuntimeState | null,
     options: CliClientOptions,
     localProjectsDir?: string,
+    reportedDir?: string,
   ) {
+    this.reportedDir = reportedDir;
     this.localProjectsDir = localProjectsDir;
     this.mode = mode;
     this.origin = origin;
@@ -190,9 +226,18 @@ export class CliClient {
   static async connect(options: CliClientOptions = {}): Promise<CliClient> {
     const studio = options.forceLocal ? null : await detectLiveRuntime(options, 'connect');
     if (studio?.alive) {
-      return new CliClient('http', studio.origin, studio.runtime, options, studio.localProjectsDir);
+      return new CliClient('http', studio.origin, studio.runtime, options, studio.localProjectsDir, studio.projectsDir);
     }
     return new CliClient('local', null, null, options, studio?.localProjectsDir);
+  }
+
+  get library() {
+    if (!this.origin) return { projectsDir: this.getLocalDeps().projectStore.projectsRoot };
+    if (this.localProjectsDir) return { projectsDir: this.localProjectsDir };
+    // Keep remote paths separate from local ones. Never persist URL credentials.
+    const url = new URL(this.origin);
+    const serverId = createHash('sha256').update(url.origin + url.pathname).digest('hex');
+    return { projectsDir: this.reportedDir, serverId };
   }
 
   // Preferences can change between discovery and the first local tool call.
@@ -238,10 +283,10 @@ export class CliClient {
   private async request(url: string, init: RequestInit = {}) {
     const headers = new Headers(init.headers);
     const runtime = this.runtime;
+    if (runtime && !await runtimeHealth(runtime, unhealthyStudio)) {
+      throw new CliError('STUDIO_INSTANCE_CHANGED', 'Studio instance changed. Reconnect before retrying.');
+    }
     if (runtime && runtime.origin === this.origin && runtime.origin === 'http://127.0.0.1:' + runtime.port) {
-      if ((runtime.apiToken || runtime.mcpToken) && !await liveRuntimeSession(runtime, unhealthyStudio)) {
-        throw new CliError('STUDIO_INSTANCE_CHANGED', 'Studio instance changed. Reconnect before retrying.');
-      }
       if (url === runtime.origin + '/mcp' && runtime.mcpToken) headers.set('Authorization', 'Bearer ' + runtime.mcpToken);
       if (url.startsWith(runtime.origin + standaloneApiPrefix + '/') && runtime.apiToken) headers.set('X-OpenTV-Token', runtime.apiToken);
       return checkLibraryResponse(await loopbackFetch(url, { ...init, headers }));

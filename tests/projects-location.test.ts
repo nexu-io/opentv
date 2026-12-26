@@ -639,7 +639,7 @@ for (const state of ['missing', 'replaced', 'busy']) {
     for (const source of ['flag', 'environment', 'runtime']) {
       if (source === 'runtime') {
         await writeFile(path.join(profile, 'runtime.json'), JSON.stringify({
-          port, origin: url, mcpUrl: url + '/mcp', projectsDir: active,
+          pid: process.pid, port, origin: url, mcpUrl: url + '/mcp', projectsDir: active,
         }));
       }
       const environment = source === 'environment' ? { ...env, OPENTV_SERVER_URL: url } : env;
@@ -704,7 +704,7 @@ for (const source of ['flag', 'environment', 'runtime']) {
     try {
       await server.store.createProject({ id: 'same', name: 'Current cut' });
       if (source === 'runtime') {
-        await writeFile(runtime, JSON.stringify({ port, origin: url, mcpUrl: url + '/mcp', projectsDir: active }));
+        await writeFile(runtime, JSON.stringify({ pid: process.pid, port, origin: url, mcpUrl: url + '/mcp', projectsDir: active }));
       }
       assert.equal((await save()).exit, 0);
     } finally {
@@ -766,7 +766,7 @@ test('CLI distinguishes a reused runtime port from Studio health failures', asyn
     managedBy: 'desktop-sidecar', host: '127.0.0.1', pid: process.pid, instance: 'studio', mcpToken: 'fixture',
   }]) {
     await writeFile(path.join(profile, 'runtime.json'), JSON.stringify({
-      port: address.port, origin, mcpUrl: origin + '/mcp', projectsDir, ...session,
+      pid: process.pid, port: address.port, origin, mcpUrl: origin + '/mcp', projectsDir, ...session,
     }));
     marked = false;
     status = 404;

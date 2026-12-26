@@ -60,5 +60,16 @@ export async function liveRuntimeSession(
   // HEAD has no error body. CLI callers need the reason before deciding
   // whether local execution is safe. Never send credentials on this probe.
   if (!response.ok) await onUnhealthy?.(response);
-  if (response.status === 200 && response.headers.get('X-OpenTV-Instance') === instance) return session;
+  if (response.status !== 200 || response.headers.get('X-OpenTV-Instance') !== instance) return;
+  if (onUnhealthy) {
+    let health;
+    try {
+      health = await response.json();
+    } catch (error) {
+      if (error instanceof SyntaxError) return;
+      throw error;
+    }
+    if (health?.ok !== true || (health.pid !== undefined && health.pid !== runtime.pid)) return;
+  }
+  return session;
 }

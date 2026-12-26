@@ -389,7 +389,7 @@ async function handleQuickGenerate(
   }
 
   // Resolve target project/canvas: explicit flag > .opentv.json > auto Quick Studio.
-  const bound = await resolveProjectCanvas(parsed, rt.cwd, { required: false, env: rt.env });
+  const bound = await resolveProjectCanvas(parsed, rt, { preview: dryRun });
   let projectId = bound.projectId;
   let canvasId = bound.canvasId;
   let autoCreatedQuickProject = false;
@@ -705,10 +705,9 @@ export async function dispatchCommand(
           { exitCode: CLI_EXIT.USAGE },
         );
       }
-      const ctx = await resolveProjectCanvas(parsed, rt.cwd, {
+      const ctx = await resolveProjectCanvas(parsed, rt, {
         required: false,
         explicitProjectId: explicitProject,
-        env: rt.env,
       });
       return (await openStudioCanvas(rt.client, {
         projectId: viewRaw && !explicitProject && !hasFlag(parsed, 'project', 'project-id') ? undefined : ctx.projectId,
@@ -805,16 +804,16 @@ export async function dispatchCommand(
       }
       if (sub === 'export') {
         const explicitProject = rest[0]?.trim();
-        const ctx = await resolveProjectCanvas(parsed, rt.cwd, {
+        const ctx = await resolveProjectCanvas(parsed, rt, {
           required: true,
           explicitProjectId: explicitProject,
-          env: rt.env,
         });
         const outputPath = getStringFlag(parsed, 'output', 'out');
-        return await rt.client.callTool('opentv_export_project', {
+        const archive = await rt.client.callTool('opentv_export_project', {
           projectId: ctx.projectId,
           ...(outputPath ? { outputPath: path.resolve(rt.cwd, outputPath) } : {}),
         });
+        return { ...archive, projectsDir: rt.client.library.projectsDir };
       }
       if (sub === 'import') {
         const zipPath = rest[0]?.trim();
@@ -850,7 +849,7 @@ export async function dispatchCommand(
 
     // ==================== CANVAS ====================
     case 'canvas': {
-      const ctx = await resolveProjectCanvas(parsed, rt.cwd, { required: true, env: rt.env });
+      const ctx = await resolveProjectCanvas(parsed, rt, { required: true });
       if (sub === 'list') {
         return await rt.client.callTool('opentv_list_canvases', { projectId: ctx.projectId });
       }
@@ -906,10 +905,9 @@ export async function dispatchCommand(
         required: true,
         stdinReader: rt.stdinReader,
       }))!;
-      const ctx = await resolveProjectCanvas(parsed, rt.cwd, {
+      const ctx = await resolveProjectCanvas(parsed, rt, {
         required: !payload.projectId,
         explicitProjectId: typeof payload.projectId === 'string' ? payload.projectId : undefined,
-        env: rt.env,
       });
       const rawNodes = Array.isArray(payload.nodes)
         ? payload.nodes.map((node) => {
@@ -968,7 +966,7 @@ export async function dispatchCommand(
 
     // ==================== NODE ====================
     case 'node': {
-      const ctx = await resolveProjectCanvas(parsed, rt.cwd, { required: true, env: rt.env });
+      const ctx = await resolveProjectCanvas(parsed, rt, { required: true });
       if (sub === 'get') {
         const nodeId = rest[0]?.trim();
         if (!nodeId) {
@@ -1088,7 +1086,7 @@ export async function dispatchCommand(
 
     // ==================== EDGE ====================
     case 'edge': {
-      const ctx = await resolveProjectCanvas(parsed, rt.cwd, { required: true, env: rt.env });
+      const ctx = await resolveProjectCanvas(parsed, rt, { required: true });
       if (sub === 'connect') {
         const [source, target] = rest;
         if (!source || !target) {
@@ -1148,7 +1146,7 @@ export async function dispatchCommand(
           exitCode: CLI_EXIT.USAGE,
         });
       }
-      const ctx = await resolveProjectCanvas(parsed, rt.cwd, { required: true, env: rt.env });
+      const ctx = await resolveProjectCanvas(parsed, rt, { required: true });
       const nodeId = getStringFlag(parsed, 'node', 'node-id');
       let text = getStringFlag(parsed, 'text');
       const filePath = getStringFlag(parsed, 'file', 'input');
@@ -1206,7 +1204,7 @@ export async function dispatchCommand(
 
     // ==================== ASSETS & MEDIA ====================
     case 'asset': {
-      const ctx = await resolveProjectCanvas(parsed, rt.cwd, { required: true, env: rt.env });
+      const ctx = await resolveProjectCanvas(parsed, rt, { required: true });
       if (sub === 'list') {
         const kind = getStringFlag(parsed, 'kind');
         const category = getStringFlag(parsed, 'category');
@@ -1278,7 +1276,7 @@ export async function dispatchCommand(
           return inspected;
         });
       }
-      const ctx = await resolveProjectCanvas(parsed, rt.cwd, { required: true, env: rt.env });
+      const ctx = await resolveProjectCanvas(parsed, rt, { required: true });
       const looksLikePath = target.includes('/') || target.includes('\\') || /\.[a-z0-9]{2,5}$/i.test(target);
       return await rt.client.callTool('opentv_inspect_media', {
         projectId: ctx.projectId,
@@ -1289,7 +1287,7 @@ export async function dispatchCommand(
 
     // ==================== RUN / JOB / STITCH ====================
     case 'run': {
-      const ctx = await resolveProjectCanvas(parsed, rt.cwd, { required: true, env: rt.env });
+      const ctx = await resolveProjectCanvas(parsed, rt, { required: true });
       const nodeIds = parsed.positionals.slice(1).filter((id) => id.trim().length > 0);
       const runAll = getBoolFlag(parsed, 'all', false);
       if (nodeIds.length === 0 && !runAll) {
@@ -1389,7 +1387,7 @@ export async function dispatchCommand(
 
     case 'job': {
       if (sub === 'list') {
-        const ctx = await resolveProjectCanvas(parsed, rt.cwd, { required: false, env: rt.env });
+        const ctx = await resolveProjectCanvas(parsed, rt);
         const status = getStringFlag(parsed, 'status');
         const limit = getNumberFlag(parsed, 'limit');
         return await rt.client.callTool('opentv_list_jobs', {
@@ -1436,10 +1434,9 @@ export async function dispatchCommand(
 
     case 'stitch': {
       const payload = (await readJsonInput(parsed, rt.cwd, { stdinReader: rt.stdinReader })) ?? {};
-      const ctx = await resolveProjectCanvas(parsed, rt.cwd, {
+      const ctx = await resolveProjectCanvas(parsed, rt, {
         required: !payload.projectId,
         explicitProjectId: typeof payload.projectId === 'string' ? payload.projectId : undefined,
-        env: rt.env,
       });
       const clipFlags = getStringListFlag(parsed, 'clip', 'clips');
       const outputFilename = getStringFlag(parsed, 'output', 'out', 'output-filename');
@@ -1530,7 +1527,7 @@ export async function dispatchCommand(
           exitCode: CLI_EXIT.USAGE,
         });
       }
-      const ctx = await resolveProjectCanvas(parsed, rt.cwd, { required: true, env: rt.env });
+      const ctx = await resolveProjectCanvas(parsed, rt, { required: true });
       const isUrl = /^https?:\/\//i.test(target);
       const startSec = getNumberFlag(parsed, 'start', 'start-sec');
       const endSec = getNumberFlag(parsed, 'end', 'end-sec');
