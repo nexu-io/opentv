@@ -30,6 +30,18 @@ export const en = {
     confirm: 'The service may charge for this task. Send both files for Lip-Sync?',
     unavailable: 'Choose a configured Lip-Sync service and model that accept video and voice input.',
   },
+  imageExpand: {
+    action: 'AI expand',
+    hint: 'Drag an edge or a corner, or pick a ratio. The picture you have stays as it is; AI paints the area around it.',
+    stage: 'Expand area', edge: (names: string) => `Drag ${names}`,
+    edges: { left: 'left', right: 'right', top: 'top', bottom: 'bottom' },
+    ratio: 'Aspect ratio', free: 'Free', reset: 'Reset', model: 'Model', resolution: 'Resolution', count: 'Count',
+    prompt: 'What should appear? (optional)', promptHint: 'e.g. more beach on the left, a wide evening sky',
+    noModel: 'No image editing model is available. Add one in Settings.',
+    run: 'Expand', suffix: 'Expanded', failed: 'Could not prepare the picture. Try again.',
+    reshaped: 'The model returned another shape, so your original pixels could not be placed back. Try another ratio or model.',
+    instruction: 'Extend this picture outwards. Fill only the empty border around it with a natural continuation of the scene: same perspective, light, colours, texture and style. Do not move, resize, crop or change the existing picture, and do not add a frame, text or a visible seam.',
+  },
   imageMask: {
     first: 'First image', confirm: 'Send these inputs to the selected channel for masked editing?',
     upload: 'PNG mask',

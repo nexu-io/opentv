@@ -30,6 +30,18 @@ export const zh = {
     confirm: '服务可能收费。确认发送这两份素材进行唇形同步？',
     unavailable: '请选择已配置且支持视频和配音输入的唇形同步服务与模型。',
   },
+  imageExpand: {
+    action: 'AI 扩图',
+    hint: '拖动边缘或四角，或选择画幅比例。原图内容保持不变，AI 只绘制四周的新区域。',
+    stage: '扩展区域', edge: (names: string) => `拖动${names}`,
+    edges: { left: '左边', right: '右边', top: '上边', bottom: '下边' },
+    ratio: '画幅比例', free: '自由', reset: '重置', model: '模型', resolution: '分辨率', count: '张数',
+    prompt: '希望出现什么内容？（可选）', promptHint: '例如：左侧延伸海滩，上方是开阔的晚霞',
+    noModel: '没有可用的图片编辑模型，请先在设置中添加。',
+    run: '开始扩图', suffix: '扩图', failed: '图片处理失败，请重试。',
+    reshaped: '模型返回的画幅不同，无法还原原图像素。请更换比例或模型后重试。',
+    instruction: '向外扩展这张图片。只填充四周的空白区域，自然延续原有场景，保持透视、光线、色彩、质感和风格一致。不要移动、缩放、裁剪或修改原图内容，不要添加边框、文字或明显接缝。',
+  },
   imageMask: {
     first: '首图', confirm: '将以下素材发送到所选渠道进行局部重绘？',
     upload: 'PNG 蒙版',

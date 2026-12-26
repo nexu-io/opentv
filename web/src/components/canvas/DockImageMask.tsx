@@ -35,7 +35,7 @@ async function validMask(file: File, first: HTMLImageElement | null) {
 export function DockImageMask({ node, model, busy, setBusy }: {
   node: CanvasNode; model?: ModelDescriptor; busy: boolean; setBusy: (value: boolean) => void;
 }) {
-  const t = useI18n().imageMask;
+  const { imageMask: t, imageExpand: expandCopy } = useI18n();
   const projectId = useAppStore(s => s.activeProjectId);
   const canvas = useAppStore(s => s.getActiveCanvas());
   const entities = useAppStore(s => s.getActiveProject()?.entities);
@@ -46,7 +46,9 @@ export function DockImageMask({ node, model, busy, setBusy }: {
   const mask = node.data.imageMask;
   const destination = normalizeImageMode(node.data.mode) === 'image-to-image' && node.data.model === model?.id
     ? maskDestination(provider, model) : undefined;
-  if (!projectId || !canvas || (!destination && !mask)) return null;
+  const reshaped = node.data.imageExpand?.restored === false &&
+    <p className="otv-muted" role="status">{expandCopy.reshaped}</p>;
+  if (!projectId || !canvas || (!destination && !mask)) return reshaped || null;
   const images = collectConsumedNodeMediaRefs(canvas, node, { entities, editImagesOnly: true });
   const first = images[0];
   const stale = mask && (!destination || mask.route !== destination.route || mask.imageCount !== images.length ||
@@ -106,5 +108,6 @@ export function DockImageMask({ node, model, busy, setBusy }: {
       <bdi>{destination.name} · {destination.host}</bdi>
       <span>{first ? t.summary(images.length - 1, mask ? 1 : 0) : t.missing}</span>
     </>}</span>
+    {reshaped}
   </div>;
 }

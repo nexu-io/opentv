@@ -9,7 +9,7 @@ import type { ReferenceReview } from '../../shared/video-references.ts';
 import { workflowLevels, referencePlan, withReferenceDependencies } from '../../shared/canvas-inputs.ts';
 import { usesRunway } from '../../shared/runway.ts';
 import { imageAspectRatio } from '../../shared/image-ratios.ts';
-import { resolveImageMask } from './image-inputs.ts';
+import { resolveEditInputs, type ImageEditInputs } from './image-inputs.ts';
 import { toAssetRef } from '../projects/asset-paths.ts';
 import { GenerationTrace, generationStep } from '../generation-tracking.ts';
 import { markAssetAccessFailure } from '../media/asset-access.ts';
@@ -82,6 +82,7 @@ import { getOpenDesignVideoQueue } from '../providers/opendesign-video-queue.ts'
 import { castVoices, compatibleVoice, speechVoices } from '../../shared/speech-voices.ts';
 import { emitEvent, type WorkflowOutcome } from '../events.ts';
 import { buildEditorSrt, ffmpegMedia, type MediaProbeResult } from '../media/ffmpeg.ts';
+import { restoreExpanded } from '../media/expand-image.ts';
 import { enrichAssetRefsWithDimensions } from '../media/image-dimensions.ts';
 import { assertValidMediaInputs, type MediaInputCheckItem } from '../media/validate-media.ts';
 import { type AudioModelSource, prepareAudioModelUpdate, reconcileAudioNodeModelUpdate } from '../projects/account-models.ts';
@@ -1147,7 +1148,7 @@ export class WorkflowExecutor {
   ): Promise<{
     promptParts: string[];
     shots: EditorShot[];
-    resolvedMask?: NodeModelValidationContext['resolvedMask'];
+    editInputs: ImageEditInputs;
     directImagePaths: string[];
     missingImageInput: boolean;
     frameIssue?: ReturnType<typeof explicitFrameIssue>;
@@ -1553,7 +1554,7 @@ export class WorkflowExecutor {
       : [...consistency.refImagePaths, ...handleRefImages.map(img => img.path), ...directImagePaths]);
 
     return {
-      resolvedMask: await resolveImageMask(this.store, projectId, node, resolvedImages[0]?.ref,
+      editInputs: await resolveEditInputs(this.store, projectId, node, resolvedImages[0],
         mergedRefPaths, canAccessProject),
       promptParts: [...promptParts, ...consistency.promptSnippets],
       missingDirectInput: missingImageInput,
@@ -1647,7 +1648,7 @@ export class WorkflowExecutor {
         mode: node.data.mode || imageMode,
         hasReferenceImages: imagePaths.length > 0,
         imagePaths,
-        resolvedMask: upstream.resolvedMask,
+        ...upstream.editInputs,
         consistencyImagePaths,
         missingImageInput: upstream.missingImageInput,
         aspectRatio: imageAspectRatio(node.data.aspectRatio, project.aspectRatio),
@@ -2597,13 +2598,12 @@ export class WorkflowExecutor {
           trace.batchCompleted(costUsd);
           trace.move('save');
           const batchRefs: AssetRef[] = [];
-          for (let i = 0; i < res.outputs.length; i++) {
-            const out = res.outputs[i];
+          const outputs = await restoreExpanded(res.outputs, validationContext.expandInput, updatePatch);
+          for (const [i, out] of outputs.entries()) {
             const ext = extFromMime(out.mimeType, '.png');
-            const outIdx = anyResultOutputs + i + 1;
             const saved = await this.store.saveAssetBuffer(project.id, {
               buffer: out.buffer,
-              filename: out.filename || `${effectiveNode.id}-${outIdx}${ext}`,
+              filename: out.filename || `${effectiveNode.id}-${anyResultOutputs + i + 1}${ext}`,
               kind: 'image',
               category: 'image',
               role: savedRefs.length === 0 && i === 0 ? 'first_frame' : 'reference',
