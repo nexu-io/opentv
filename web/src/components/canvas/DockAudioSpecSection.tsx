@@ -70,7 +70,7 @@ export const DockAudioSpecSection: React.FC<DockAudioSpecSectionProps> = ({
   const modelDurations = effectiveModel?.capabilities?.durations;
   const musicDurations = modelDurations?.length ? modelDurations : MUSIC_DURATION_PRESETS;
   const sfxDurations = modelDurations?.length ? modelDurations : SFX_DURATION_PRESETS;
-  const activeMusicDuration = node.data.durationSec ?? effectiveModel?.capabilities?.defaultDuration ?? 30;
+  const activeMusicDuration = node.data.durationSec ?? effectiveModel?.capabilities?.defaultDuration;
   const activeSfxDuration = node.data.durationSec ?? effectiveModel?.capabilities?.defaultDuration ?? 5;
 
   const trackRoles = [
