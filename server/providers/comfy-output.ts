@@ -144,14 +144,21 @@ function matchingComfyMime(buffer: Buffer, header: string | null, filename: stri
   return mime.startsWith(image ? 'image/' : 'video/') ? mime : undefined;
 }
 
-const extraSidecars = new Set(['.jsonl', '.xml', '.yaml', '.yml', '.log']);
+const extraSidecars = new Set([
+  '.jsonl', '.xml', '.yaml', '.yml', '.log',
+  '.mpg', '.mpeg', '.ts', '.m2ts', '.aiff', '.wma', '.wmv', '.flv',
+]);
 
 // ComfyUI can list different media under the same key. Use the history metadata even when /view fails.
 function couldBeImage({ filename, format }: ComfyHistoryOutputItem) {
-  const kind = classifyDroppedFile(filename, typeof format === 'string' ? format : undefined)?.assetKind;
+  const ext = path.extname(filename).toLowerCase();
+  const mime = typeof format === 'string' ? format.trim() : '';
+  // Custom video nodes also use .gif for movies. Real GIF bytes are still accepted on download.
+  if (ext === '.gif' && /^video\//i.test(mime)) return false;
+  const kind = classifyDroppedFile(filename, mime)?.assetKind;
   if (kind) return kind === 'image';
   // Keep unlabelled candidates in the batch so a failed download cannot shift later frames.
-  return !extraSidecars.has(path.extname(filename).toLowerCase());
+  return !extraSidecars.has(ext);
 }
 
 // Preview files can expire independently. Only fall back to them if no saved result succeeded.

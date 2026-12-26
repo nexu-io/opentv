@@ -280,6 +280,59 @@ for (const engine of ['comfyui', 'freevideo']) {
   }
 }
 
+for (const [name, format] of [['still.gif'], ['still.mpg', 'image/png'], ['unknown']] as const) {
+  it('keeps a failed ' + name + ' in the image batch', async t => {
+    await assert.rejects(generateLocalImage(await workflow(t, [
+      ['first.png', png], [name, Buffer.alloc(0), undefined, 502, 'output', format], ['last.png', png],
+    ])), /HTTP 502/);
+  });
+}
+
+it('keeps a genuine GIF even if history labels it as video', async t => {
+  const result = await generateLocalImage(await workflow(t, [
+    ['still.gif', Buffer.from('GIF89a'), 'video/mp4', 200, 'output', 'video/h264-mp4'],
+  ]));
+  assert.deepEqual(result.outputs.map(output => output.mimeType), ['image/gif']);
+});
+
+for (const engine of ['comfyui', 'freevideo']) {
+  for (const type of ['output', 'temp']) {
+    const extras: Candidate[] = [
+      ['clip.gif', mp4, 'video/mp4', 200, type, 'video/h264-mp4'],
+      ['expired.gif', Buffer.alloc(0), undefined, 404, type, 'video/h264-mp4'],
+    ];
+    for (const ext of ['mpg', 'mpeg', 'ts', 'm2ts', 'AIFF', 'wma', 'wmv', 'flv']) {
+      extras.push(['aux.' + ext, Buffer.alloc(0), undefined, 404, type]);
+    }
+    for (const extra of extras) {
+      it(engine + ' keeps both ' + type + ' frames in order around ' + extra[0], async t => {
+        const dir = await mkdtemp(join(tmpdir(), 'mixed-output-'));
+        t.after(() => rm(dir, { recursive: true, force: true }));
+        const paths = [join(dir, 'frame.png'), join(dir, 'frame-2.png')];
+        const frames = [makeValidPng(21), makeValidPng(42)];
+        const first: Candidate = ['first.png', frames[0], 'image/png', 200, type];
+        const other: Candidate = type === 'output'
+          ? ['preview.png', makeValidPng(99), 'image/png', 200, 'temp']
+          : ['expired.png', Buffer.alloc(0), undefined, 404, 'output'];
+        const { baseUrl } = await workflow(t, [other, first, extra, ['last.png', frames[1], 'image/png', 200, type]]);
+        const service = new ProviderService(join(dir, 'config.json'));
+        const providerId = 'local-minimax-h3';
+        await service.upsertProvider({ id: providerId, kind: 'local-video', name: 'Test', enabled: true,
+          baseUrl, notes: 'engine=' + engine });
+        const run = () => service.generateImage({
+          providerId, model: 'local/minimax-h3-image', prompt: 'blue', saveToPath: paths[0],
+        });
+        const result = await run();
+        assert.deepEqual(result.outputs.map(output => output.savedPath), paths);
+        const saved = () => Promise.all(paths.map(file => readFile(file)));
+        assert.deepEqual(await saved(), frames);
+        first[3] = 502;
+        await assert.rejects(run(), /HTTP 502/);
+        assert.deepEqual(await saved(), frames);
+      });
+    }
+  }
+}
 it('uses a complete preview batch when all saved images fail and previews include sidecars', async t => {
   const frames = [makeValidPng(1), makeValidPng(2)];
   const result = await generateLocalImage(await workflow(t, [
