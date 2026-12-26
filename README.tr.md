@@ -110,11 +110,11 @@ cd opentv && npm install && npm run build
 npm --prefix desktop install && npm --prefix desktop run dev
 ```
 
-### 2. 22 Yerel Kodlama Ajanını Tek Komutla Bağlayın (BYOA)
+### 2. Yerel Bir Kodlama Ajanını Bağlayın (BYOA)
 
-İki komutu da deponun kök dizininde (`desktop/` klasörünü içeren dizinde) çalıştırın. Masaüstü uygulaması hâlâ çalışıyorsa kök dizinde ikinci bir terminal açın. Başka bir ajan için `codex` yerine `claude`, `agy`, `cursor`, `opencode`, `workbuddy`, `deepseek` veya `chatgpt` gibi tek bir ana makine adı yazın.
+İki komutu da deponun kök dizininde (`desktop/` klasörünü içeren dizinde) çalıştırın. Masaüstü uygulaması hâlâ çalışıyorsa kök dizinde ikinci bir terminal açın. Başka bir ajan için `codex` yerine `claude`, `agy`, `cursor`, `opencode`, `workbuddy` veya `dsh` gibi tek bir ana makine adı yazın.
 
-Kurulum, yerleşik Skill’leri yükler ve MCP bağlantısını denetler. Çıktıda `agentRegistration` varsa bu JSON verisini ajanınızın MCP ayarlarına yapıştırın. Ayrıntılar için [`install.md`](install.md) dosyasına bakın veya Studio’da `/mcp-hub` sayfasını açın.
+Kurulum, yerleşik Skill’leri yükler ve yerel MCP sunucusunu sınar. Çıktıda `agentRegistration` varsa Studio’da `/mcp-hub` sayfasından istemcinize uygun yapılandırmayı seçin veya aktarım ayarlarını [`install.md`](install.md) dosyasındaki yönergelere göre girin. Bağlantıyı doğrulamak için istemcide MCP’yi yenileyip `opentv_list_projects` komutunu çalıştırın.
 
 ```sh
 npm run setup -- --host codex
@@ -436,9 +436,9 @@ OpenTV’yi arayüz açmadan, yönetilen Stdio (`~/.opentv/run-mcp.mjs`) veya St
 - <a id="codex-setup"></a>**Codex CLI**: `npm run setup -- --host codex` (veya `http://127.0.0.1:41730/mcp` + `tool_timeout_sec = 1200`)
 - <a id="claude-setup"></a>**Claude Code**: `npm run setup -- --host claude`, ardından `/mcp`
 - <a id="antigravity-setup"></a>**Antigravity**: `npm run setup -- --host agy`
-- <a id="deepseek-setup"></a>**DeepSeek (DSH)** — `npm run setup -- --host deepseek` veya `/mcp-hub` sayfasından kopyalayın
+- <a id="deepseek-setup"></a>**DeepSeek (DSH)** — `npm run setup -- --host dsh` veya `/mcp-hub` sayfasından kopyalayın
 - **WorkBuddy** — `npm run setup -- --host workbuddy`
-- **ChatGPT** — `npm run setup -- --host chatgpt`
+- **[ChatGPT ↗](https://developers.openai.com/plugins/deploy/connect-chatgpt)**
 
 <a id="manual-mcp"></a>
 
@@ -446,8 +446,8 @@ OpenTV’yi arayüz açmadan, yönetilen Stdio (`~/.opentv/run-mcp.mjs`) veya St
 {
   "mcpServers": {
     "opentv": {
-      "command": "node",
-      "args": ["--experimental-strip-types", "/absolute/path/to/opentv/mcp/index.ts"]
+      "command": "/absolute/path/to/node",
+      "args": ["/absolute/path/to/.opentv/run-mcp.mjs"]
     }
   }
 }

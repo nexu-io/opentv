@@ -20,18 +20,29 @@ npm run build
 
 Keep project data outside the checkout (default `~/OpenTVProjects`, overridable via `OPENTV_PROJECTS_DIR`).
 
-## 2. Connect your local Agent (one command)
+## 2. Connect your local Agent
 
-From the repository root (the directory containing `desktop/`), run the setup command for **one** agent host. Setup creates `~/.opentv/run-mcp.mjs`, installs the built-in Skills and checks the MCP connection. Supported adapters register `opentv` without overwriting unrelated entries. For other hosts, paste the returned `agentRegistration` JSON into your agent’s MCP settings.
+From the repository root (the directory containing `desktop/`), run the setup command for **one** agent host. Setup creates `~/.opentv/run-mcp.mjs`, installs the built-in Skills and checks the MCP connection. Supported adapters register `opentv` without overwriting unrelated entries. When setup prints `agentRegistration`, use the matching configuration from Studio’s `/mcp-hub` if available. Then refresh MCP in the client and run `opentv_list_projects` there. OpenTV’s own check only tests the server.
 
-| Current Agent | One-command setup | Notes |
+| Current Agent | Setup command | Notes |
 | --- | --- | --- |
 | **Codex CLI** | `npm run setup -- --host codex` | Updates `~/.codex/config.toml` (respects `CODEX_HOME`) |
 | **Claude Code** | `npm run setup -- --host claude` | Updates `~/.claude.json` (respects `CLAUDE_CONFIG_DIR`) |
 | **Antigravity (`agy`)** | `npm run setup -- --host agy` | Updates `~/.gemini/config/mcp_config.json` (respects `AGY_CONFIG_DIR`) |
 | **Cursor** | `npm run setup -- --host cursor` | Updates `~/.cursor/mcp.json` |
 | **OpenCode** | `npm run setup -- --host opencode` | Updates `~/.config/opencode/opencode.json` |
-| **WorkBuddy / DeepSeek / ChatGPT / Others** | `npm run setup -- --host workbuddy` | Generates `~/.opentv/run-mcp.mjs` and prints ready-to-paste `agentRegistration` JSON (or copy from Studio `/mcp-hub`) |
+| **WorkBuddy** | `npm run setup -- --host workbuddy` | In Studio, choose WorkBuddy and copy the Stdio configuration into the client's MCP settings |
+| **DeepSeek Harness (DSH)** | `npm run setup -- --host dsh` | Choose DSH in Studio to keep its tool timeout |
+
+### Manual registration
+
+`setup.agentRegistration` describes how to start the server. Pasting the entire object into client settings skips the client’s configuration format.
+
+For a local client that uses `mcpServers` JSON and a registration with `transport.type` set to `stdio`, add or update just `mcpServers.opentv`. Copy `transport.command` to `command`, `transport.args` to `args` (keep the array), and `transport.env` to `env` if present. Use the absolute paths from setup in place of the [example paths](README.md#manual-mcp). Leave other server entries intact. `skillsDirectory` is separate from the launch settings.
+
+For hosted ChatGPT, follow [OpenAI’s connection guide](https://developers.openai.com/plugins/deploy/connect-chatgpt). The local launcher alone cannot register a hosted connection. Keep Studio’s local port and session credentials private.
+
+### Transport options
 
 - Default transport is **`stdio`** (via `~/.opentv/run-mcp.mjs`), which stays stable across Studio/Desktop restarts and works even before Studio starts.
 - Long-running video generation and multi-shot workflows default to a **1200s (20 min)** MCP tool timeout on Codex (`tool_timeout_sec`) and Antigravity (`timeoutSeconds`) so renders are not cut off at 60s.

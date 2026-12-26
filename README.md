@@ -110,11 +110,11 @@ cd opentv && npm install && npm run build
 npm --prefix desktop install && npm --prefix desktop run dev
 ```
 
-### 2. Connect 22 Local Coding Agents in One Command (BYOA)
+### 2. Connect a Local Coding Agent (BYOA)
 
-Run both commands from the repository root (the folder containing `desktop/`). If the desktop app is running, open a second terminal there. For another agent, replace `codex` with one host name such as `claude`, `agy`, `cursor`, `opencode`, `workbuddy`, `deepseek` or `chatgpt`.
+Run both commands from the repository root (the folder containing `desktop/`). If the desktop app is running, open a second terminal there. For another agent, replace `codex` with one host name such as `claude`, `agy`, `cursor`, `opencode`, `workbuddy` or `dsh`.
 
-Setup installs the built-in Skills and checks the MCP connection. If it prints `agentRegistration`, paste that JSON into your agent’s MCP settings. See [`install.md`](install.md) or open `/mcp-hub` in Studio.
+Setup installs the built-in Skills and tests the local MCP server. If you see `agentRegistration`, choose your client’s configuration in Studio at `/mcp-hub` or map the transport fields as shown in [`install.md`](install.md). Refresh MCP in your client and run `opentv_list_projects` there to verify the connection.
 
 ```sh
 npm run setup -- --host codex
@@ -433,9 +433,9 @@ Exposes full headless control via managed Stdio (`~/.opentv/run-mcp.mjs`) or Str
 - <a id="codex-setup"></a>**Codex CLI**: `npm run setup -- --host codex` (or `http://127.0.0.1:41730/mcp` + `tool_timeout_sec = 1200`)
 - <a id="claude-setup"></a>**Claude Code**: `npm run setup -- --host claude`, then `/mcp`
 - <a id="antigravity-setup"></a>**Antigravity**: `npm run setup -- --host agy`
-- <a id="deepseek-setup"></a>**DeepSeek (DSH)** — `npm run setup -- --host deepseek` or copy from `/mcp-hub`
+- <a id="deepseek-setup"></a>**DeepSeek (DSH)** — `npm run setup -- --host dsh` or copy from `/mcp-hub`
 - **WorkBuddy** — `npm run setup -- --host workbuddy`
-- **ChatGPT** — `npm run setup -- --host chatgpt`
+- **[ChatGPT ↗](https://developers.openai.com/plugins/deploy/connect-chatgpt)**
 
 <a id="manual-mcp"></a>
 
@@ -443,8 +443,8 @@ Exposes full headless control via managed Stdio (`~/.opentv/run-mcp.mjs`) or Str
 {
   "mcpServers": {
     "opentv": {
-      "command": "node",
-      "args": ["--experimental-strip-types", "/absolute/path/to/opentv/mcp/index.ts"]
+      "command": "/absolute/path/to/node",
+      "args": ["/absolute/path/to/.opentv/run-mcp.mjs"]
     }
   }
 }

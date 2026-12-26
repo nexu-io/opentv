@@ -110,11 +110,11 @@ cd opentv && npm install && npm run build
 npm --prefix desktop install && npm --prefix desktop run dev
 ```
 
-### 2. เชื่อมต่อ Local Coding Agent 22 ตัวด้วยคำสั่งเดียว (BYOA)
+### 2. เชื่อมต่อเอเจนต์เขียนโค้ดในเครื่อง (BYOA)
 
-เรียกใช้ทั้งสองคำสั่งจากโฟลเดอร์หลักของที่เก็บโค้ด (โฟลเดอร์ที่มี `desktop/` อยู่ข้างใน) หากแอปเดสก์ท็อปยังทำงานอยู่ ให้เปิดเทอร์มินัลอีกหน้าต่างที่โฟลเดอร์หลัก หากใช้เอเจนต์อื่น ให้แทนที่ `codex` ด้วยชื่อโฮสต์เพียงชื่อเดียว เช่น `claude`, `agy`, `cursor`, `opencode`, `workbuddy`, `deepseek` หรือ `chatgpt`
+เรียกใช้ทั้งสองคำสั่งจากโฟลเดอร์หลักของที่เก็บโค้ด (โฟลเดอร์ที่มี `desktop/` อยู่ข้างใน) หากแอปเดสก์ท็อปยังทำงานอยู่ ให้เปิดเทอร์มินัลอีกหน้าต่างที่โฟลเดอร์หลัก หากใช้เอเจนต์อื่น ให้แทนที่ `codex` ด้วยชื่อโฮสต์เพียงชื่อเดียว เช่น `claude`, `agy`, `cursor`, `opencode`, `workbuddy` หรือ `dsh`
 
-คำสั่งนี้จะติดตั้ง Skills ที่มาพร้อมกับระบบและตรวจสอบการเชื่อมต่อ MCP หากผลลัพธ์มี `agentRegistration` ให้คัดลอก JSON ส่วนนั้นไปวางในการตั้งค่า MCP ของเอเจนต์ ดูรายละเอียดใน [`install.md`](install.md) หรือเปิด `/mcp-hub` ใน Studio
+คำสั่งนี้ติดตั้ง Skills ที่มาพร้อมกับระบบและทดสอบเซิร์ฟเวอร์ MCP ในเครื่อง หากผลลัพธ์มี `agentRegistration` ให้เลือกการตั้งค่าที่ตรงกับไคลเอนต์ของคุณในหน้า `/mcp-hub` ของ Studio หรือกรอกค่าการเชื่อมต่อตาม [`install.md`](install.md) จากนั้นรีเฟรช MCP ในไคลเอนต์และเรียกใช้ `opentv_list_projects` เพื่อตรวจสอบการเชื่อมต่อ
 
 ```sh
 npm run setup -- --host codex
@@ -433,9 +433,9 @@ ID ช่วยจัดกลุ่มโมเดลในรายการ�
 - <a id="codex-setup"></a>**Codex CLI**: `npm run setup -- --host codex` (หรือ `http://127.0.0.1:41730/mcp` + `tool_timeout_sec = 1200`)
 - <a id="claude-setup"></a>**Claude Code**: `npm run setup -- --host claude` แล้วพิมพ์ `/mcp`
 - <a id="antigravity-setup"></a>**Antigravity**: `npm run setup -- --host agy`
-- <a id="deepseek-setup"></a>**DeepSeek (DSH)** — `npm run setup -- --host deepseek` หรือคัดลอกจาก `/mcp-hub`
+- <a id="deepseek-setup"></a>**DeepSeek (DSH)** — `npm run setup -- --host dsh` หรือคัดลอกจาก `/mcp-hub`
 - **WorkBuddy** — `npm run setup -- --host workbuddy`
-- **ChatGPT** — `npm run setup -- --host chatgpt`
+- **[ChatGPT ↗](https://developers.openai.com/plugins/deploy/connect-chatgpt)**
 
 <a id="manual-mcp"></a>
 
@@ -443,8 +443,8 @@ ID ช่วยจัดกลุ่มโมเดลในรายการ�
 {
   "mcpServers": {
     "opentv": {
-      "command": "node",
-      "args": ["--experimental-strip-types", "/absolute/path/to/opentv/mcp/index.ts"]
+      "command": "/absolute/path/to/node",
+      "args": ["/absolute/path/to/.opentv/run-mcp.mjs"]
     }
   }
 }

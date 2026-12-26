@@ -110,11 +110,11 @@ cd opentv && npm install && npm run build
 npm --prefix desktop install && npm --prefix desktop run dev
 ```
 
-### 2. 한 줄 명령으로 22개 로컬 에이전트 연결 (BYOA)
+### 2. 로컬 코딩 에이전트 연결 (BYOA)
 
-저장소 루트(`desktop/` 폴더가 있는 디렉터리)에서 다음 두 명령을 실행하세요. 데스크톱 앱이 실행 중이면 루트에서 새 터미널을 여세요. 다른 에이전트를 사용하려면 `codex`를 `claude`, `agy`, `cursor`, `opencode`, `workbuddy`, `deepseek`, `chatgpt` 등의 호스트 이름 중 하나로 바꾸세요.
+저장소 루트(`desktop/` 폴더가 있는 디렉터리)에서 다음 두 명령을 실행하세요. 데스크톱 앱이 실행 중이면 루트에서 새 터미널을 여세요. 다른 에이전트를 사용하려면 `codex`를 `claude`, `agy`, `cursor`, `opencode`, `workbuddy`, `dsh` 등의 호스트 이름 중 하나로 바꾸세요.
 
-설치 명령은 기본 Skill을 설치하고 MCP 연결을 확인합니다. 출력에 `agentRegistration`이 있으면 해당 JSON을 에이전트의 MCP 설정에 붙여넣으세요. 자세한 내용은 [`install.md`](install.md) 또는 Studio의 `/mcp-hub`에서 확인하세요.
+설치 명령은 내장 Skill을 설치하고 로컬 MCP 서버를 테스트합니다. `agentRegistration`이 표시되면 Studio의 `/mcp-hub`에서 해당 클라이언트의 설정을 선택하거나 [`install.md`](install.md)에 따라 전송 설정을 입력하세요. 클라이언트에서 MCP를 새로 고친 후 `opentv_list_projects`를 실행해 연결을 확인하세요.
 
 ```sh
 npm run setup -- --host codex
@@ -350,9 +350,9 @@ Stdio (`~/.opentv/run-mcp.mjs`) 및 Streamable HTTP (`http://127.0.0.1:41730/mcp
 - <a id="codex-setup"></a>**Codex CLI**: `npm run setup -- --host codex`
 - <a id="claude-setup"></a>**Claude Code**: `npm run setup -- --host claude` 실행 후 `/mcp` 확인
 - <a id="antigravity-setup"></a>**Antigravity**: `npm run setup -- --host agy`
-- <a id="deepseek-setup"></a>**DeepSeek (DSH)** — `npm run setup -- --host deepseek`
+- <a id="deepseek-setup"></a>**DeepSeek (DSH)** — `npm run setup -- --host dsh`
 - **WorkBuddy** — `npm run setup -- --host workbuddy`
-- **ChatGPT** — `npm run setup -- --host chatgpt`
+- **[ChatGPT ↗](https://developers.openai.com/plugins/deploy/connect-chatgpt)**
 
 <a id="manual-mcp"></a>
 
@@ -360,8 +360,8 @@ Stdio (`~/.opentv/run-mcp.mjs`) 및 Streamable HTTP (`http://127.0.0.1:41730/mcp
 {
   "mcpServers": {
     "opentv": {
-      "command": "node",
-      "args": ["--experimental-strip-types", "/absolute/path/to/opentv/mcp/index.ts"]
+      "command": "/absolute/path/to/node",
+      "args": ["/absolute/path/to/.opentv/run-mcp.mjs"]
     }
   }
 }

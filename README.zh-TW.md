@@ -110,11 +110,11 @@ cd opentv && npm install && npm run build
 npm --prefix desktop install && npm --prefix desktop run dev
 ```
 
-### 2. 用一行指令連接 22 種本機程式設計代理（BYOA）
+### 2. 連接本機程式設計代理（BYOA）
 
-請在儲存庫根目錄（含有 `desktop/` 的那一層）執行以下兩個指令。若桌面版仍在執行，請在根目錄另開一個終端機視窗。若使用其他代理，請將 `codex` 換成一個主程式名稱，例如 `claude`、`agy`、`cursor`、`opencode`、`workbuddy`、`deepseek` 或 `chatgpt`。
+請在儲存庫根目錄（含有 `desktop/` 的那一層）執行以下兩個指令。若桌面版仍在執行，請在根目錄另開一個終端機視窗。若使用其他代理，請將 `codex` 換成一個主程式名稱，例如 `claude`、`agy`、`cursor`、`opencode`、`workbuddy` 或 `dsh`。
 
-安裝指令會加入內建技能並檢查 MCP 連線。若輸出中有 `agentRegistration`，請將這段 JSON 貼到代理的 MCP 設定中。詳見 [`install.md`](install.md) 或 Studio 的 `/mcp-hub` 頁面。
+安裝指令會加入內建技能並測試本機 MCP 服務。若輸出包含 `agentRegistration`，請在 Studio 的 `/mcp-hub` 選取對應用戶端的設定，或依照 [`install.md`](install.md) 填入傳輸參數。接著在用戶端重新整理 MCP，並呼叫 `opentv_list_projects` 確認連線。
 
 ```sh
 npm run setup -- --host codex
@@ -433,9 +433,9 @@ OpenTV 提供**超過 210 種可直接改編的影片範本**，涵蓋短劇、�
 - <a id="codex-setup"></a>**Codex CLI**　執行 `npm run setup -- --host codex`，或使用 `http://127.0.0.1:41730/mcp` 並設定 `tool_timeout_sec = 1200`。
 - <a id="claude-setup"></a>**Claude Code**　執行 `npm run setup -- --host claude`，接著執行 `/mcp`。
 - <a id="antigravity-setup"></a>**Antigravity**　執行 `npm run setup -- --host agy`。
-- <a id="deepseek-setup"></a>**DeepSeek（DSH）** — `npm run setup -- --host deepseek`，或從 `/mcp-hub` 複製設定。
+- <a id="deepseek-setup"></a>**DeepSeek（DSH）** — `npm run setup -- --host dsh`，或從 `/mcp-hub` 複製設定。
 - **WorkBuddy** — `npm run setup -- --host workbuddy`
-- **ChatGPT** — `npm run setup -- --host chatgpt`
+- **[ChatGPT ↗](https://developers.openai.com/plugins/deploy/connect-chatgpt)**
 
 <a id="manual-mcp"></a>
 
@@ -443,8 +443,8 @@ OpenTV 提供**超過 210 種可直接改編的影片範本**，涵蓋短劇、�
 {
   "mcpServers": {
     "opentv": {
-      "command": "node",
-      "args": ["--experimental-strip-types", "/absolute/path/to/opentv/mcp/index.ts"]
+      "command": "/absolute/path/to/node",
+      "args": ["/absolute/path/to/.opentv/run-mcp.mjs"]
     }
   }
 }

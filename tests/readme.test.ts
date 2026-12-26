@@ -68,6 +68,19 @@ test('each MCP setup example takes one concrete host name', async () => {
   }
 });
 
+test('manual setup points to client settings and a tool to check inside the host', async () => {
+  for (const file of [...readmes, 'install.md']) {
+    const markdown = await readFile(join(root, file), 'utf8');
+    const handoff = markdown.split('\n').find(line => line.includes('`agentRegistration`')) ?? '';
+    assert.ok(handoff.includes('/mcp-hub') && handoff.includes('opentv_list_projects'), file);
+    assert.doesNotMatch(markdown, /npm run setup -- --host chatgpt/, file);
+  }
+  const guide = await readFile(join(root, 'install.md'), 'utf8');
+  for (const field of ['mcpServers.opentv', 'transport.command', 'transport.args', 'transport.env']) {
+    assert.ok(guide.includes('`' + field + '`'), field);
+  }
+});
+
 test('all localized READMEs cover the published MCP tools and resources', async () => {
   const catalog = [
     ...listMcpToolCatalog().map((tool) => tool.name),
