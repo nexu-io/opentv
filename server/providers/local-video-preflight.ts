@@ -1,3 +1,4 @@
+import videoWarning from '../../shared/local-video-warning.json' with { type: 'json' };
 import copy from '../../shared/local-video-errors.json' with { type: 'json' };
 import { comfyPromptNodeLabel } from './comfy-output.ts';
 import { localFailure, LocalVideoRequestError } from './local-diagnostics.ts';
@@ -9,7 +10,7 @@ export class LocalVideoError extends LocalVideoRequestError {
   readonly code: string;
   readonly status?: number;
 
-  constructor(reason: Exclude<keyof typeof copy, 'probeNode'>, status?: number, label?: string) {
+  constructor(reason: keyof typeof copy, status?: number, label?: string) {
     super([label, status && 'HTTP ' + status, copy[reason]['en-US']].filter(Boolean).join(' · '));
     const missing = reason === 'node' || reason === 'model' || reason === 'endpoint' ? reason : undefined;
     const source = reason === 'node' || reason === 'endpoint' ? 'endpoint_unsupported'
@@ -153,6 +154,6 @@ export async function probeVideoNodes(base: string, headers: Record<string, stri
   } catch (error) {
     if (!(error instanceof LocalVideoError) || !error.missingVideoNodes) throw error;
     const missingVideoNodes = error.missingVideoNodes;
-    return { missingVideoNodes, message: missingVideoNodes.join(', ') + ' · ' + copy.probeNode['en-US'] };
+    return { missingVideoNodes, message: missingVideoNodes.join(', ') + ' · ' + videoWarning['en-US'] };
   }
 }
