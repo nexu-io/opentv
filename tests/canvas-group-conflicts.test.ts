@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { computeCanvasRevision } from '../server/projects/canvas-revision.ts';
 import type { CanvasDocument, CanvasGroup } from '../shared/types.ts';
-import { droppedGroups } from '../shared/group-layout.ts';
+import { droppedGroups, groupFrames, resizePadding } from '../shared/group-layout.ts';
 import { loadCanvasStore } from './helpers/canvas-store.ts';
 
 function group(id: string, ...nodeIds: string[]): CanvasGroup {
@@ -157,6 +157,66 @@ test('undo and redo of a node move preserve newer remote groups', async t => {
   assert.ok(await canvasSaves.flushAll());
   assert.equal(disk.nodes[0].position.y, 10);
   assert.deepEqual(disk.groups, [changed]);
+});
+
+async function duplicateInResizedGroup(t: TestContext) {
+  const store = await loadCanvasStore(t);
+  const owner = group('A', '0', '1');
+  const base = scene(owner);
+  base.nodes = base.nodes.slice(0, 2);
+  base.nodes[1].position.x = 528;
+  store.api.saveCanvas = async (_: string, doc: CanvasDocument) => doc;
+  store.useAppStore.setState({
+    activeProjectId: 'p', activeCanvasId: 'a', canvases: { 'p:a': base },
+    accountStatus: { signedIn: false }, projects: [{ id: 'p', rootDir: '/films' }],
+  });
+  const state = store.useAppStore.getState();
+  const resized = { ...owner, padding: resizePadding(owner, 'se', 600, 0) };
+  state.editGroups([resized]);
+  state.duplicateNode('1');
+  const copied: CanvasDocument = state.getActiveCanvas();
+  assert.notDeepEqual(copied.groups![0].padding, resized.padding);
+  assert.ok(await store.canvasSaves.flushAll());
+  return { ...store, state, base, resized, copied };
+}
+
+for (const recover of [false, true]) {
+  test('member duplication preserves resized bounds through two undos and redos, draft=' + recover, async t => {
+    const { state, base, resized, copied, useAppStore, server, canvasSaves } = await duplicateInResizedGroup(t);
+    if (recover) {
+      const { encodeDraft, decodeDraft } = await server.ssrLoadModule('/src/store/canvasDrafts.ts');
+      const key = ['local', '/films', 'p', 'a', 'writer'];
+      const draft = decodeDraft(key, encodeDraft(copied, useAppStore.getState().historyPast['p:a'], [], base));
+      useAppStore.setState({ canvases: { 'p:a': base }, historyPast: {} });
+      assert.ok(state.restoreCanvasDraft(key, draft, base));
+    }
+    const frame = (doc: CanvasDocument) => groupFrames(doc.groups!, doc.nodes, {})[0];
+    const expanded = frame({ ...base, groups: [resized] });
+    assert.equal(frame(copied).width, expanded.width);
+    state.undo();
+    assert.deepEqual(frame(state.getActiveCanvas()), expanded);
+    assert.deepEqual(state.getActiveCanvas().nodes, base.nodes);
+    state.undo();
+    assert.deepEqual(frame(state.getActiveCanvas()), frame(base));
+    state.redo();
+    assert.deepEqual(frame(state.getActiveCanvas()), expanded);
+    state.redo();
+    assert.deepEqual(frame(state.getActiveCanvas()), frame(copied));
+    assert.ok(await canvasSaves.flushAll());
+  });
+}
+
+test('undo and redo of member duplication preserve a later remote resize', async t => {
+  const { state, copied, canvasSaves } = await duplicateInResizedGroup(t);
+  const owner = copied.groups![0];
+  const padding = resizePadding(owner, 'se', 150, 80);
+  const canvas = { ...copied, revision: 'two', groups: [{ ...owner, padding }] };
+  state.handleAppEvent({ type: 'canvas:updated', projectId: 'p', canvasId: 'a', payload: { canvas } });
+  state.undo();
+  assert.deepEqual(state.getActiveCanvas().groups, [{ ...owner, nodeIds: ['0', '1'], padding }]);
+  state.redo();
+  assert.deepEqual(state.getActiveCanvas().groups, canvas.groups);
+  assert.ok(await canvasSaves.flushAll());
 });
 
 test('undoing a node deletion restores its membership alongside remote additions', async t => {

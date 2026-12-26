@@ -1,6 +1,7 @@
 import { groupPasteOffset, placeMemberCopy, type GroupPlacement, type Measurements } from '@shared/group-placement';
-import { includesWholeGroup, remapGroups, type CanvasGraph } from '@shared/canvas-groups';
+import { remapGroups, type CanvasGraph } from '@shared/canvas-groups';
 import type { CanvasDocument, CanvasEdge } from '@shared/types';
+import { groupHistory } from './canvasHistory';
 
 export function pasteCanvas(
   current: CanvasDocument, clipboard: CanvasGraph, suffix: string,
@@ -48,15 +49,18 @@ export function pasteCanvas(
     })
     .filter((e): e is CanvasEdge => e !== null);
 
-  const pastedIds = pastedNodes.map((n) => n.id);
   // Only direct single-card duplication inherits membership. Clipboard paste is independent.
   let groups = current.groups;
+  let history;
   if (clipboard.groups?.length) {
     groups = [...(groups ?? []), ...remapGroups(clipboard.groups, idMap)];
   } else if (duplicateSizes && pastedNodes.length === 1) {
     const [source] = clipboard.nodes;
     const owner = groups?.find(g => g.nodeIds.includes(source.id));
-    if (owner) groups = placeMemberCopy(current, owner, source, pastedNodes[0], duplicateSizes);
+    if (owner) {
+      groups = placeMemberCopy(current, owner, source, pastedNodes[0], duplicateSizes);
+      if (owner.padding) history = groupHistory(current, { ...current, groups }, true);
+    }
   }
   const nextCanvasDoc: CanvasDocument = {
     ...current,
@@ -65,6 +69,5 @@ export function pasteCanvas(
     ...(groups && { groups }),
     updatedAt: new Date().toISOString(),
   };
-  const groupSelection = includesWholeGroup(nextCanvasDoc.groups, new Set(pastedIds));
-  return { nextCanvasDoc, pastedIds, pastedNodes, groupSelection };
+  return { nextCanvasDoc, pastedNodes, history };
 }

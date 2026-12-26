@@ -4,11 +4,11 @@ import type { CanvasHistorySnapshot } from './useAppStore';
 
 // Group commands own membership, presentation and the positions they moved.
 // Keep the live graph when undoing them, even after another editor has saved.
-export function groupHistory(before: CanvasDocument, after: CanvasHistorySnapshot): CanvasHistorySnapshot {
+export function groupHistory(before: CanvasDocument, after: CanvasHistorySnapshot, copy?: boolean): CanvasHistorySnapshot {
   const { nodes, edges, groups = [] } = before;
-  const moved = after.nodes.flatMap(({ id, position }, i) =>
+  const moved = copy ? [] : after.nodes.flatMap(({ id, position }, i) =>
     nodes[i]?.position === position ? [] : [{ id, position }]);
-  return { nodes, edges, groups, groupEdit: { groups: after.groups ?? [], moved } };
+  return { nodes, edges, groups, groupEdit: { groups: after.groups ?? [], moved, copy } };
 }
 
 export function groupOwners(groups: CanvasDocument['groups']) {
@@ -26,7 +26,8 @@ export function restoreGroupEdit(current: CanvasDocument, snapshot: CanvasHistor
   // nodes. Project the old groups onto the live nodes to detect remote edits.
   const groups = edit?.groups ?? normalizeGroups(snapshot.groups, current.nodes);
   let { nodes, edges } = snapshot;
-  if (edit) {
+  // A member copy also adds a node, so restore the graph from the snapshot.
+  if (edit && !edit.copy) {
     const moved = new Map(edit.moved.map(n => [n.id, n.position]));
     const previous = new Map(nodes.map(n => [n.id, n.position]));
     nodes = current.nodes.map(n => {

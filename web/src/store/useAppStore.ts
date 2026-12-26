@@ -194,7 +194,7 @@ export function normalizeSettingsSection(section?: string): SettingsSection {
 
 export interface CanvasHistorySnapshot {
   groups?: CanvasDocument['groups'];
-  groupEdit?: { groups: NonNullable<CanvasDocument['groups']>; moved: Pick<CanvasNode, 'id' | 'position'>[] };
+  groupEdit?: { groups: NonNullable<CanvasDocument['groups']>; moved: Pick<CanvasNode, 'id' | 'position'>[]; copy?: boolean };
   fields?: Pick<CanvasDocument, 'name' | 'viewport' | 'consistencyLock'>;
   nodes: CanvasNode[];
   edges: CanvasEdge[];
@@ -1307,7 +1307,7 @@ function createAppStore(
     if (!snapshot) return;
 
     const target = restoreGroupEdit(current, snapshot);
-    const inverse = structuredClone(snapshot.groupEdit ? groupHistory(current, target) : {
+    const inverse = structuredClone(snapshot.groupEdit ? groupHistory(current, target, snapshot.groupEdit.copy) : {
       fields: target.fields && recoveryFields(current),
       nodes: current.nodes, edges: current.edges, groups: current.groups,
     });
@@ -2810,30 +2810,27 @@ function createAppStore(
   },
 
   pasteClipboardNodes: (anchorFlowPos, placement, mode) => {
-    const { activeProjectId, activeCanvasId, canvases, clipboard, locale } = get();
-    if (!activeProjectId || !activeCanvasId || !clipboard || clipboard.nodes.length === 0) return [];
-    const key = canvasKey(activeProjectId, activeCanvasId);
-    const current = canvases[key];
-    if (!current) return [];
+    const { clipboard, locale } = get();
+    const current = get().getActiveCanvas();
+    if (!current || !clipboard?.nodes.length) return [];
+    const key = canvasKey(current.projectId, current.id);
 
-    get().pushHistorySnapshot();
     const suffix = locale === 'zh-CN' ? ' (副本)' : ' (Copy)';
 
     const duplicateSizes = mode === 'duplicate' ? placement?.measured ?? get().canvasMeasurements ?? {} : undefined;
-    const { nextCanvasDoc, pastedIds, pastedNodes, groupSelection } = pasteCanvas(current, clipboard, suffix, anchorFlowPos, placement, duplicateSizes);
+    const { nextCanvasDoc, pastedNodes, history } = pasteCanvas(current, clipboard, suffix, anchorFlowPos, placement, duplicateSizes);
+    get().pushHistorySnapshot(history);
     set((state) => ({
       canvases: {
         ...state.canvases,
         [key]: nextCanvasDoc,
       },
-      selectedNodeId: groupSelection ? null : pastedIds[0] ?? null,
-      groupSelection,
-      selectedNodeIds: pastedIds,
+      ...nodeSelectionChange(state, nextCanvasDoc, pastedNodes.map(n => n.id), true),
       selectedEdgeIds: [],
     }));
     void get().saveActiveCanvas();
     if (pastedNodes.some((n) => (n.data.inputAssets?.length ?? 0) > 0 || (n.data.outputAssets?.length ?? 0) > 0)) {
-      void get().refreshCanvasMediaHealth(activeProjectId, activeCanvasId, nextCanvasDoc);
+      void get().refreshCanvasMediaHealth(current.projectId, current.id, nextCanvasDoc);
     }
     return pastedNodes;
   },
