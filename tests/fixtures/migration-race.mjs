@@ -3,7 +3,7 @@ import promises from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { mock } from 'node:test';
-import { getEnvironmentData, isMainThread, setEnvironmentData, workerData } from 'node:worker_threads';
+import { getEnvironmentData, isMainThread, parentPort, setEnvironmentData, workerData } from 'node:worker_threads';
 
 if (isMainThread) {
   const fault = process.argv[3];
@@ -24,6 +24,20 @@ if (isMainThread) {
 } else {
   const fault = getEnvironmentData('migrationFault');
   const { source, target } = workerData.op;
+  // Run inside the worker before the traversal starts. The parent's progress callback may arrive after verification.
+  if (workerData.action === 'copy' && (fault === 'change' || fault === 'corrupt')) {
+    const publish = parentPort.postMessage.bind(parentPort);
+    let injected = false;
+    mock.method(parentPort, 'postMessage', message => {
+      const phase = fault === 'change' ? 'copying' : 'verifying';
+      if (!injected && message.progress?.phase === phase) {
+        injected = true;
+        if (fault === 'change') fs.writeFileSync(path.join(source.path, 'new'), 'external edit');
+        else fs.writeFileSync(path.join(target.path, 'a/assets/x'), 'corrupt', { flag: 'r+' });
+      }
+      publish(message);
+    });
+  }
   if (fault === 'tight') {
     // A 2 MiB file, 1 MiB reserve and 1 KiB receipt fit only after releasing the 4 KiB partial.
     mock.method(fs, 'statfsSync', () => ({

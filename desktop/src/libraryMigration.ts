@@ -152,18 +152,77 @@ export function migration(location: ProjectsLocation, context: Context) {
     if (previous?.copy !== op.id || previous.result !== 'rolledBack') stop('stale');
   }
 
-  async function validate(op: Operation, action: 'start' | 'resume' | 'abandon') {
+  async function validate(op: Operation, action: 'start' | 'resume') {
     const { source, target } = await destination(location, op.target.path, context, action === 'start');
     match(op.target, target);
-    if (action !== 'abandon') match(op.source, source);
+    match(op.source, source);
     const current = await inventory(source.path);
     if (current.records.some(r => overlaps(r.rootDir, target.path))) stop('nested');
-    if (action === 'abandon' && !sameProjectRoot(source.path, op.source.path)) {
-      match(op.source, identifyLibrary(op.source.path));
-      if (overlaps(op.source.path, target.path) ||
-          (await inventory(op.source.path)).records.some(r => overlaps(r.rootDir, target.path))) stop('nested');
-    }
     return current;
+  }
+
+  async function checkAbandon(op: Ticket) {
+    const { source, target } = await destination(location, op.target.path, context, false);
+    match(op.target, target);
+    const roots = new Map([[source.path, source]]);
+    for (const root of [op.source, ...location.knownRoots]) {
+      if (!root.id || !root.volumeId) stop('replaced');
+      const actual = identifyLibrary(root.path);
+      match({ path: root.path, id: root.id, volumeId: root.volumeId }, actual);
+      roots.set(actual.path, actual);
+    }
+    for (const root of roots.values()) {
+      const registry = path.join(root.path, '.linked-projects.json');
+      const entry = await lstat(registry).catch(error => {
+        if (error.code !== 'ENOENT') throw error;
+        return undefined;
+      });
+      if (entry && !entry.isFile()) stop('registry');
+      if (overlaps(root.path, target.path) ||
+          (await inventory(root.path)).records.some(r => overlaps(r.rootDir, target.path))) stop('nested');
+    }
+    await checkJournal(op);
+    return [...roots.values(), target];
+  }
+
+  async function abandon(id: string): Promise<Result> {
+    const ticket = await readTicket(location, id);
+    const roots = await checkAbandon(ticket);
+    let result: Result | undefined;
+    await context.save(async () => {
+      let stopped = false;
+      let resume: (() => Promise<void>) | undefined;
+      try {
+        // Keep registry writers and source edits out through the last unlink.
+        await withLibraryMaintenance(roots, {
+          signal: context.signal,
+          async stop() {
+            const pause = await context.sidecar.quiesce(false);
+            if (pause.state !== 'idle') stop('library_busy');
+            resume = pause.resume;
+            const clean = await pause.stopForSwitch();
+            stopped = true;
+            if (!clean) stop('library_unavailable');
+          },
+        }, async () => {
+          const current = await readTicket(location, id);
+          match(ticket.target, current.target);
+          await checkAbandon(current);
+          const { plan } = await worker('abandon', current, context, manifest(current));
+          match(current.target, identifyLibrary(current.target.path));
+          const folder = await opendir(current.target.path);
+          let retained: boolean;
+          try { retained = !!(await folder.read()); } finally { await folder.close(); }
+          await cleanup(location, current);
+          result = { status: 'abandoned', retained, problems: plan.problems };
+        });
+      } finally {
+        if (stopped) await context.restore();
+        else await resume?.();
+      }
+    });
+    if (!result) stop('drafts');
+    return result;
   }
 
   async function status() {
@@ -177,8 +236,7 @@ export function migration(location: ProjectsLocation, context: Context) {
         const op = await readTicket(location, id);
         item.from = op.source.path;
         item.to = op.target.path;
-        await validate(op, 'abandon');
-        await checkJournal(op);
+        await checkAbandon(op);
         item.actions.unshift('abandon');
         await checkRevision(op);
         match(op.source, identifyLibrary(location.dir));
@@ -212,19 +270,10 @@ export function migration(location: ProjectsLocation, context: Context) {
     try {
       if (!context.trusted()) stop('invalid');
       if (action === 'forget') return await context.maintenance.run(() => forget(id));
+      if (action === 'abandon') return await context.maintenance.run(() => abandon(id));
       const op = action === 'start' ? selected : await readTicket(location, id);
       if (!op || op.id !== id) stop('stale');
       selected = undefined;
-      if (action === 'abandon') {
-        return await context.maintenance.run(() => withLibraryMaintenance([op.target], {}, async () => {
-          const ticket = await readTicket(location, id);
-          match(op.target, ticket.target);
-          await validate(ticket, 'abandon');
-          const { plan } = await worker('abandon', ticket, context, await checkJournal(ticket));
-          await cleanup(location, ticket);
-          return { status: 'abandoned' as const, retained: plan.problems.length > 0, problems: plan.problems };
-        }));
-      }
       await checkRevision(op);
       check();
       let reused: number | undefined;
@@ -258,8 +307,9 @@ export function migration(location: ProjectsLocation, context: Context) {
       if (reused === undefined) stop('drafts');
       return { status: 'pendingRestart', problems: [], reused };
     } catch (error) {
-      if (context.signal?.aborted) return { status: 'cancelled', problems: [] };
-      return { status: 'failed', problems: [issue(error)] };
+      const retained = action === 'abandon' ? { retained: true } : {};
+      if (context.signal?.aborted) return { status: 'cancelled', problems: [], ...retained };
+      return { status: 'failed', problems: [issue(error)], ...retained };
     }
   }
   return { plan, execute, status };

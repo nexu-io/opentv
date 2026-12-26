@@ -75,6 +75,12 @@ async function restart() {
 
 async function run() {
   if (action === 'restart') return restart();
+  if (action === 'link') {
+    const { ProjectStore } = await import('../../server/projects/store.ts');
+    const store = new ProjectStore();
+    await store.linkFolder(path.join(target, 'a'));
+    return { root: (await store.getProject('a')).rootDir };
+  }
   if (action === 'prepare') {
     const ready = await prepareLibrary(file, env);
     return { dir: ready.dir, status: await copyResult(ready) };
@@ -115,12 +121,16 @@ async function run() {
       if (phases.at(-1) === phase) return;
       phases.push(phase);
       kill(phase);
+      if (phase === 'abandoning') {
+        for (const dir of [location.dir, ...location.knownRoots.map(root => root.path), target]) {
+          const writer = new LibraryWriter(requireProjectsLocation(env, { projectsRoot: dir }));
+          assert.throws(() => writer.enter(), { code: 'library_busy' });
+        }
+      }
       if (phase === 'copying') {
         assert.throws(() => new LibraryWriter(location).enter(), { code: 'library_busy' });
-        if (fault === 'change') fs.writeFileSync(path.join(source, 'new'), 'external edit');
         if (fault === 'cancel') controller.abort();
       }
-      if (phase === 'verifying' && fault === 'corrupt') fs.writeFileSync(path.join(target, 'a/assets/x'), 'corrupt');
       if (phase === 'stopping' && fault === 'gone') fs.renameSync(target, target + '-gone');
       if (phase === 'stopping' && fault === 'intruder') fs.writeFileSync(path.join(target, 'other'), 'keep');
       if (phase === 'switching' && fault === 'lateDraft') db.run({

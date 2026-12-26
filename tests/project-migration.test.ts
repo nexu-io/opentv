@@ -63,7 +63,7 @@ function fixture(t: TestContext) {
   fs.mkdirSync(path.join(source, '.empty'));
   function run(action: string, fault = '', killed = false) {
     const args = ['--experimental-strip-types'];
-    if (['addProject', 'editTarget', 'unwatched', 'tight', 'noSpace', 'cleanup'].includes(fault)) {
+    if (['addProject', 'editTarget', 'unwatched', 'tight', 'noSpace', 'cleanup', 'change', 'corrupt'].includes(fault)) {
       args.push('--import', new URL('./fixtures/migration-race.mjs', import.meta.url).href);
     }
     if (fault === 'full') args.push('--import', new URL('./fixtures/migration-full.mjs', import.meta.url).href);
@@ -149,6 +149,8 @@ for (const fault of ['full', 'change', 'corrupt', 'gone', 'cancel', 'drafts']) {
     else {
       assert.equal(result.status, fault === 'cancel' ? 'cancelled' : 'failed', JSON.stringify(result));
       if (fault === 'full') assert.equal(result.problems[0].code, 'ENOSPC');
+      if (fault === 'corrupt') assert.equal(result.problems[0].code, 'corrupt');
+      if (fault === 'change') assert.equal(result.problems[0].code, 'changed');
     }
     assert.equal(readPreference(file), undefined);
     if (fault === 'change') fs.unlinkSync(path.join(source, 'new'));
@@ -474,4 +476,99 @@ test('discovery retries interrupted ticket cleanup without touching completed pr
   assert.ok(!fs.existsSync(file + '.copy-' + plan.id));
   assert.ok(!fs.existsSync(path.join(path.dirname(target), '.opentv-copy-' + plan.id + '.sqlite')));
   assert.equal(snapshot(target), before);
+});
+
+for (const remove of [false, true]) {
+  test('abandon preserves a linked copy after switching back, original ' + (remove ? 'removed' : 'kept'), t => {
+    const { run, source, target } = fixture(t);
+    run('start', 'switching', true);
+    run('choose');
+    const project = path.join(target, 'a');
+    assert.equal(run('link').root, project);
+    run('back');
+    if (remove) fs.rmSync(path.join(source, 'a'), { recursive: true });
+    const before = snapshot(project);
+    const { result } = run('abandon');
+    assert.equal(snapshot(project), before);
+    assert.equal(result.retained, true);
+    assert.deepEqual(run('status').pending[0].actions, ['forget']);
+  });
+}
+
+for (const fault of ['offline', 'corrupt', 'unreadable', 'linked']) {
+  test('abandon rechecks every registered library after preview on ' + fault, t => {
+    const { run, target } = fixture(t);
+    const other = path.join(path.dirname(target), 'other');
+    const registry = path.join(other, '.linked-projects.json');
+    run('start', 'switching', true);
+    run('choose');
+    run('back');
+    assert.ok(run('status').pending[0].actions.includes('abandon'));
+    const before = snapshot(target);
+    if (fault === 'offline') fs.renameSync(other, other + '-offline');
+    if (fault === 'corrupt') fs.writeFileSync(registry, '{');
+    if (fault === 'unreadable') fs.mkdirSync(registry);
+    if (fault === 'linked') fs.writeFileSync(registry, JSON.stringify([{ id: 'a', rootDir: path.join(target, 'a') }]));
+    const { result } = run('abandon');
+    assert.equal(snapshot(target), before);
+    assert.equal(result.status, 'failed');
+    assert.equal(result.retained, true);
+    assert.deepEqual(run('status').pending[0].actions, ['forget']);
+    assert.equal(run('forget').result.status, 'forgotten');
+    assert.equal(snapshot(target), before);
+  });
+}
+
+for (const fault of ['removed', 'changed', 'unreadable']) {
+  test('abandon keeps the copy when its original is ' + fault, t => {
+    const { run, target, source } = fixture(t);
+    run('start', 'switching', true);
+    const original = path.join(source, 'a/assets/x');
+    if (fault === 'changed') fs.writeFileSync(original, '"altered"');
+    else fs.unlinkSync(original);
+    if (fault === 'unreadable') fs.mkdirSync(original);
+    const before = snapshot(source);
+    const { result } = run('abandon');
+    assert.equal(fs.readFileSync(path.join(target, 'a/assets/x'), 'utf8'), '"content"');
+    assert.equal(result.retained, true);
+    assert.equal(snapshot(source), before);
+  });
+}
+
+for (const fault of ['changed', 'missing']) {
+  test('abandon leaves the entire project intact when copied metadata is ' + fault, t => {
+    const { run, target } = fixture(t);
+    run('start', 'switching', true);
+    const project = path.join(target, 'a');
+    const metadata = path.join(project, 'project.json');
+    if (fault === 'changed') fs.appendFileSync(metadata, ' ');
+    else fs.unlinkSync(metadata);
+    const before = snapshot(project);
+    const { result } = run('abandon');
+    assert.equal(snapshot(project), before);
+    assert.equal(result.retained, true);
+  });
+}
+
+test('abandon reports retained bytes when a partial file has lost its original', t => {
+  const { run, target, source } = fixture(t);
+  fs.writeFileSync(path.join(source, 'large.mp4'), Buffer.alloc(2 * 1024 * 1024, 9));
+  run('start', 'midfile', true);
+  fs.unlinkSync(path.join(source, 'large.mp4'));
+  const { result } = run('abandon');
+  assert.equal(fs.statSync(path.join(target, 'large.mp4')).size, 4096);
+  assert.equal(result.retained, true);
+});
+
+test('abandon reports unrelated files left behind and can empty an untouched copy with a live sidecar', t => {
+  const { run, target, source } = fixture(t);
+  const before = snapshot(source);
+  run('start', 'switching', true);
+  assert.deepEqual(run('abandon', 'live').result, { status: 'abandoned', problems: [], retained: false });
+  assert.deepEqual(fs.readdirSync(target), []);
+  run('start', 'switching', true);
+  fs.writeFileSync(path.join(target, 'foreign'), 'keep');
+  assert.equal(run('abandon').result.retained, true);
+  assert.deepEqual(fs.readdirSync(target), ['foreign']);
+  assert.equal(snapshot(source), before);
 });

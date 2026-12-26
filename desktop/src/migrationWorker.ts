@@ -172,26 +172,73 @@ function removeOwned(ownership: StatementSync, rel: string, before: fs.BigIntSta
   fs.unlinkSync(dest);
 }
 
+function checkOriginal(rel: string, original: unknown) {
+  // A partial receipt has no copy-time source digest. A matching prefix alone cannot prove the original survived.
+  if (!original) stop('unverified');
+  checkRoot(source);
+  for (let dir = path.posix.dirname(rel); dir !== '.'; dir = path.posix.dirname(dir)) {
+    const parent = fs.lstatSync(path.join(source.path, dir), { bigint: true });
+    regular(parent, source.volumeId);
+    if (!parent.isDirectory()) stop('changed');
+  }
+  const file = path.join(source.path, rel);
+  const before = fs.lstatSync(file, { bigint: true });
+  regular(before, source.volumeId);
+  if (!before.isFile() || stream(file, check) !== original ||
+      version(fs.lstatSync(file, { bigint: true })) !== version(before)) stop('changed');
+}
+
+function checkProject(ownership: StatementSync, dir: string) {
+  const rel = dir + '/project.json';
+  parentOwned(ownership, rel);
+  const file = path.join(target.path, rel);
+  const stat = fs.lstatSync(file, { bigint: true, throwIfNoEntry: false });
+  if (!stat) {
+    if (ownership.get(rel)) stop('missing');
+    return;
+  }
+  const receipt = assertOwned(ownership, rel, stat);
+  if (!stat.isFile() || !receipt.hash || stream(file, check) !== receipt.hash) stop('changed');
+  checkOriginal(rel, receipt.original);
+}
+
 function abandon(db: DatabaseSync) {
   const ownership = db.prepare('SELECT * FROM owned WHERE rel=?');
   progress(0, 'abandoning');
-  for (const row of db.prepare('SELECT * FROM owned ORDER BY rel DESC').iterate()) {
+  // Check project ownership before touching any sibling, including files sorted after project.json.
+  let group: string | undefined;
+  let keep = false;
+  const rows = db.prepare(`SELECT *, substr(rel, 1, instr(rel || '/', '/') - 1) AS folder
+    FROM owned ORDER BY folder, rel DESC`);
+  for (const row of rows.iterate()) {
     check();
     const rel = String(row.rel);
     const dest = path.join(target.path, rel);
+    if (group !== row.folder) {
+      group = String(row.folder);
+      keep = false;
+      if (row.dir || group !== rel) {
+        try { checkProject(ownership, group); }
+        catch (error) {
+          report(error, group + '/project.json');
+          keep = true;
+        }
+      }
+    }
+    if (keep) continue;
     try {
       parentOwned(ownership, rel);
-      const s = fs.lstatSync(dest, { bigint: true });
+      const s = fs.lstatSync(dest, { bigint: true, throwIfNoEntry: false });
+      if (!s) continue;
       assertOwned(ownership, rel, s);
       if (row.dir) fs.rmdirSync(dest);
       else {
-        if (row.hash && stream(dest, check) !== row.hash) stop('changed');
-        if (!row.hash) checkPartial(rel, Number(s.size));
+        if (!row.hash) stop('unverified');
+        if (stream(dest, check) !== row.hash) stop('changed');
+        checkOriginal(rel, row.original);
         removeOwned(ownership, rel, s);
       }
-    } catch (error) {
-      if (issue(error).code !== 'ENOENT') report(error, rel);
-    }
+    } catch (error) { report(error, rel); }
   }
 }
 
