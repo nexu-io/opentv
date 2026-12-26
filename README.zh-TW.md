@@ -107,15 +107,17 @@
 ```sh
 git clone https://github.com/nexu-io/opentv.git
 cd opentv && npm install && npm run build
-cd desktop && npm install && npm run dev
+npm --prefix desktop install && npm --prefix desktop run dev
 ```
 
 ### 2. 用一行指令連接 22 種本機程式設計代理（BYOA）
 
-下列指令會設定主程式、安裝內建技能並確認 MCP 連線。詳見 [`install.md`](install.md) 或 Studio 內的 `/mcp-hub`。
+請在儲存庫根目錄（含有 `desktop/` 的那一層）執行以下兩個指令。若桌面版仍在執行，請在根目錄另開一個終端機視窗。若使用其他代理，請將 `codex` 換成一個主程式名稱，例如 `claude`、`agy`、`cursor`、`opencode`、`workbuddy`、`deepseek` 或 `chatgpt`。
+
+安裝指令會加入內建技能並檢查 MCP 連線。若輸出中有 `agentRegistration`，請將這段 JSON 貼到代理的 MCP 設定中。詳見 [`install.md`](install.md) 或 Studio 的 `/mcp-hub` 頁面。
 
 ```sh
-npm run setup -- --host codex   # 也支援 claude | agy | cursor | opencode | workbuddy | deepseek
+npm run setup -- --host codex
 npm run mcp:check
 ```
 
@@ -393,7 +395,7 @@ OpenTV 提供**超過 210 種可直接改編的影片範本**，涵蓋短劇、�
 
 ### 連接本機代理工具（無需掃碼，提供專用的 `/mcp-hub`）
 
-透過代管的 Stdio（`~/.opentv/run-mcp.mjs`）或 Streamable HTTP（`http://127.0.0.1:41730/mcp`）即可在無介面的環境中完整操作 OpenTV。無需掃描 OAuth QR Code，可直接匯入本機素材，不限制本機同時執行的工作數，並支援 SHA-256 樂觀鎖定。算圖逾時上限為 1,200 秒。請執行 `npm run setup -- --host <agent>` 或開啟 `/mcp-hub`。
+透過代管的 Stdio（`~/.opentv/run-mcp.mjs`）或 Streamable HTTP（`http://127.0.0.1:41730/mcp`）即可在無介面的環境中完整操作 OpenTV。無需掃描 OAuth QR Code，可直接匯入本機素材，不限制本機同時執行的工作數，並支援 SHA-256 樂觀鎖定。算圖逾時上限為 1,200 秒。請執行 `npm run setup -- --host codex` 或開啟 `/mcp-hub`。
 
 <p>
   <a href="#codex-setup"><img src="docs/assets/readme/agents/codex-badge.svg" width="138" height="32" alt="Codex CLI" /></a>&nbsp;&nbsp;
@@ -431,7 +433,9 @@ OpenTV 提供**超過 210 種可直接改編的影片範本**，涵蓋短劇、�
 - <a id="codex-setup"></a>**Codex CLI**　執行 `npm run setup -- --host codex`，或使用 `http://127.0.0.1:41730/mcp` 並設定 `tool_timeout_sec = 1200`。
 - <a id="claude-setup"></a>**Claude Code**　執行 `npm run setup -- --host claude`，接著執行 `/mcp`。
 - <a id="antigravity-setup"></a>**Antigravity**　執行 `npm run setup -- --host agy`。
-- <a id="deepseek-setup"></a>**DeepSeek（DSH）/ WorkBuddy / ChatGPT**　執行 `npm run setup -- --host deepseek|workbuddy|chatgpt`（擇一），或從 `/mcp-hub` 複製設定。
+- <a id="deepseek-setup"></a>**DeepSeek（DSH）** — `npm run setup -- --host deepseek`，或從 `/mcp-hub` 複製設定。
+- **WorkBuddy** — `npm run setup -- --host workbuddy`
+- **ChatGPT** — `npm run setup -- --host chatgpt`
 
 <a id="manual-mcp"></a>
 

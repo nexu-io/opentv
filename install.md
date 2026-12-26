@@ -22,11 +22,11 @@ Keep project data outside the checkout (default `~/OpenTVProjects`, overridable 
 
 ## 2. Connect your local Agent (one command)
 
-Run `npm run setup` for the **current** Agent host. It creates a fixed managed launcher at `~/.opentv/run-mcp.mjs`, registers the `opentv` MCP server without overwriting unrelated entries, installs built-in Skills (`opentv-director`, `opentv-short-drama`, `opentv-comic-drama`), and runs a real MCP handshake check.
+From the repository root (the directory containing `desktop/`), run the setup command for **one** agent host. Setup creates `~/.opentv/run-mcp.mjs`, installs the built-in Skills and checks the MCP connection. Supported adapters register `opentv` without overwriting unrelated entries. For other hosts, paste the returned `agentRegistration` JSON into your agent’s MCP settings.
 
 | Current Agent | One-command setup | Notes |
 | --- | --- | --- |
-| **Codex CLI** | `npm run setup -- --host codex` | Updates `~/.codex/config.toml` (pass `--use-cli` to register via `codex mcp add`) |
+| **Codex CLI** | `npm run setup -- --host codex` | Updates `~/.codex/config.toml` (respects `CODEX_HOME`) |
 | **Claude Code** | `npm run setup -- --host claude` | Updates `~/.claude.json` (respects `CLAUDE_CONFIG_DIR`) |
 | **Antigravity (`agy`)** | `npm run setup -- --host agy` | Updates `~/.gemini/config/mcp_config.json` (respects `AGY_CONFIG_DIR`) |
 | **Cursor** | `npm run setup -- --host cursor` | Updates `~/.cursor/mcp.json` |
@@ -43,9 +43,13 @@ Run `npm run setup` for the **current** Agent host. It creates a fixed managed l
 
 ```sh
 npm start
-# Open http://127.0.0.1:41730 (or run Desktop from `cd desktop && npm run dev`)
+```
 
-# Real initialize -> tools/list -> resources/list -> opentv_list_projects check (redacts secrets):
+Open http://127.0.0.1:41730. To run the desktop app instead, use `npm --prefix desktop install` followed by `npm --prefix desktop run dev` from the repository root.
+
+Leave Studio running. In a second terminal at the repository root, verify both transports. This checks initialization, the tool and resource lists and `opentv_list_projects` with secrets redacted.
+
+```sh
 npm run mcp:check -- --transport both
 ```
 

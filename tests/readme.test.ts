@@ -4,6 +4,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { isGenericHostName } from '../server/mcp/hosts.ts';
 import { listMcpResourceCatalog, listMcpToolCatalog } from '../server/mcp/tools.ts';
 import { importProjectZip } from '../server/projects/archive.ts';
 import { ProjectStore } from '../server/projects/store.ts';
@@ -44,6 +45,26 @@ test('each Quick Start links to stable desktop installers before the GitHub fall
     assert.match(links[0][1], /Apple/, file);
     assert.match(links[1][1], /Intel/, file);
     assert.match(links[2][1], /Windows/, file);
+  }
+});
+
+test('desktop quick starts leave the shell at the repository root for MCP setup', async () => {
+  for (const file of readmes) {
+    const markdown = await readFile(join(root, file), 'utf8');
+    const quick = markdown.split('<a id="quick-start"></a>')[1];
+    const [desktop, setup] = [...quick.matchAll(/```sh\r?\n([\s\S]*?)```/g)].map(m => m[1]);
+    assert.doesNotMatch(desktop, /\bcd\s+desktop\b/, file);
+    assert.match(desktop, /npm --prefix desktop run dev/, file);
+    assert.match(setup, /^npm run setup -- --host [a-z][a-z0-9-]*\r?\nnpm run mcp:check$/m, file);
+  }
+});
+
+test('each MCP setup example takes one concrete host name', async () => {
+  for (const file of [...readmes, 'install.md']) {
+    const markdown = await readFile(join(root, file), 'utf8');
+    const examples = [...markdown.matchAll(/npm run setup -- --host ([^`\r\n]+)/g)];
+    assert.ok(examples.length, file);
+    for (const [, host] of examples) assert.ok(isGenericHostName(host), file + ' host: ' + host);
   }
 });
 

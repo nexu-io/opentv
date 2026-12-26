@@ -107,15 +107,17 @@ Um OpenTV aus dem Quellcode auszuführen, installiere **Node.js `>= 22.19.0`** u
 ```sh
 git clone https://github.com/nexu-io/opentv.git
 cd opentv && npm install && npm run build
-cd desktop && npm install && npm run dev
+npm --prefix desktop install && npm --prefix desktop run dev
 ```
 
 ### 2. 22 lokale Coding-Agenten mit einem Befehl verbinden (BYOA)
 
-Der Befehl richtet deinen Host ein, installiert die integrierten Skills und prüft den MCP-Handshake (siehe [`install.md`](install.md) oder `/mcp-hub` in Studio):
+Führe beide Befehle im Stammverzeichnis des Repositorys aus (dort, wo der Ordner `desktop/` liegt). Wenn die Desktop-App noch läuft, öffne dort ein zweites Terminal. Für einen anderen Agenten ersetze `codex` durch einen einzelnen Hostnamen, etwa `claude`, `agy`, `cursor`, `opencode`, `workbuddy`, `deepseek` oder `chatgpt`.
+
+Die Einrichtung installiert die integrierten Skills und prüft die MCP-Verbindung. Falls die Ausgabe `agentRegistration` enthält, füge dieses JSON in die MCP-Einstellungen deines Agenten ein. Weitere Informationen findest du in [`install.md`](install.md) oder im Studio unter `/mcp-hub`.
 
 ```sh
-npm run setup -- --host codex   # auch: claude | agy | cursor | opencode | workbuddy | deepseek
+npm run setup -- --host codex
 npm run mcp:check
 ```
 
@@ -375,7 +377,7 @@ Schreib Drehbuch und Storyboard einmal und erzeuge mit OpenTV lokalisierte Synch
 
 ### Lokalen Agenten verbinden (ohne QR-Code · eigener `/mcp-hub`)
 
-Volle Headless-Steuerung über verwaltetes Stdio (`~/.opentv/run-mcp.mjs`) oder Streamable HTTP (`http://127.0.0.1:41730/mcp`): ohne OAuth-QR-Code, mit direktem Import lokaler Assets, unbegrenzter lokaler Ausführung, optimistischem SHA-256-Locking und Render-Timeouts von 1200 s. Führe `npm run setup -- --host <agent>` aus oder öffne `/mcp-hub`:
+Volle Headless-Steuerung über verwaltetes Stdio (`~/.opentv/run-mcp.mjs`) oder Streamable HTTP (`http://127.0.0.1:41730/mcp`): ohne OAuth-QR-Code, mit direktem Import lokaler Assets, unbegrenzter lokaler Ausführung, optimistischem SHA-256-Locking und Render-Timeouts von 1200 s. Führe `npm run setup -- --host codex` aus oder öffne `/mcp-hub`:
 
 <p>
   <a href="#codex-setup"><img src="docs/assets/readme/agents/codex-badge.svg" width="138" height="32" alt="Codex CLI" /></a>&nbsp;&nbsp;
@@ -413,7 +415,9 @@ Volle Headless-Steuerung über verwaltetes Stdio (`~/.opentv/run-mcp.mjs`) oder 
 - <a id="codex-setup"></a>**Codex CLI**: `npm run setup -- --host codex` (oder `http://127.0.0.1:41730/mcp` + `tool_timeout_sec = 1200`)
 - <a id="claude-setup"></a>**Claude Code**: `npm run setup -- --host claude`, danach `/mcp`
 - <a id="antigravity-setup"></a>**Antigravity**: `npm run setup -- --host agy`
-- <a id="deepseek-setup"></a>**DeepSeek (DSH) / WorkBuddy / ChatGPT**: `npm run setup -- --host deepseek|workbuddy|chatgpt` oder aus `/mcp-hub` kopieren
+- <a id="deepseek-setup"></a>**DeepSeek (DSH)** — `npm run setup -- --host deepseek` oder aus `/mcp-hub` kopieren
+- **WorkBuddy** — `npm run setup -- --host workbuddy`
+- **ChatGPT** — `npm run setup -- --host chatgpt`
 
 <a id="manual-mcp"></a>
 

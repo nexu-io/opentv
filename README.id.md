@@ -107,15 +107,17 @@ Untuk menjalankan dari kode sumber, instal **Node.js `>= 22.19.0`** dan **FFmpeg
 ```sh
 git clone https://github.com/nexu-io/opentv.git
 cd opentv && npm install && npm run build
-cd desktop && npm install && npm run dev
+npm --prefix desktop install && npm --prefix desktop run dev
 ```
 
 ### 2. Hubungkan 22 Agen Coding Lokal dalam Satu Perintah (BYOA)
 
-Mengonfigurasi host Anda, menginstal Skills bawaan, dan memverifikasi handshake MCP (lihat [`install.md`](install.md) atau `/mcp-hub` di dalam Studio):
+Jalankan kedua perintah dari direktori utama repositori (folder yang berisi `desktop/`). Jika aplikasi desktop masih berjalan, buka terminal kedua di direktori tersebut. Untuk agen lain, ganti `codex` dengan satu nama host seperti `claude`, `agy`, `cursor`, `opencode`, `workbuddy`, `deepseek`, atau `chatgpt`.
+
+Perintah ini memasang Skills bawaan dan memeriksa koneksi MCP. Jika muncul `agentRegistration`, tempelkan JSON tersebut ke pengaturan MCP agen Anda. Lihat [`install.md`](install.md) atau buka `/mcp-hub` di Studio.
 
 ```sh
-npm run setup -- --host codex   # juga: claude | agy | cursor | opencode | workbuddy | deepseek
+npm run setup -- --host codex
 npm run mcp:check
 ```
 
@@ -342,7 +344,7 @@ Susun naskah dan storyboard sekali saja — gunakan OpenTV untuk menghasilkan su
 
 ### Hubungkan Agen Lokal Anda (Tanpa QR · `/mcp-hub` Khusus)
 
-Tersedia kontrol headless penuh melalui Stdio terkelola (`~/.opentv/run-mcp.mjs`) atau Streamable HTTP (`http://127.0.0.1:41730/mcp`): tanpa OAuth QR, impor aset lokal langsung, eksekusi lokal tanpa batas, SHA-256 optimistic locking, dan batas waktu render 1200 detik. Jalankan `npm run setup -- --host <agent>` atau buka `/mcp-hub`:
+Tersedia kontrol headless penuh melalui Stdio terkelola (`~/.opentv/run-mcp.mjs`) atau Streamable HTTP (`http://127.0.0.1:41730/mcp`): tanpa OAuth QR, impor aset lokal langsung, eksekusi lokal tanpa batas, SHA-256 optimistic locking, dan batas waktu render 1200 detik. Jalankan `npm run setup -- --host codex` atau buka `/mcp-hub`:
 
 <p>
   <a href="#codex-setup"><img src="docs/assets/readme/agents/codex-badge.svg" width="138" height="32" alt="Codex CLI" /></a>&nbsp;&nbsp;
@@ -380,7 +382,9 @@ Tersedia kontrol headless penuh melalui Stdio terkelola (`~/.opentv/run-mcp.mjs`
 - <a id="codex-setup"></a>**Codex CLI**: `npm run setup -- --host codex` (atau `http://127.0.0.1:41730/mcp` + `tool_timeout_sec = 1200`)
 - <a id="claude-setup"></a>**Claude Code**: `npm run setup -- --host claude`, lalu `/mcp`
 - <a id="antigravity-setup"></a>**Antigravity**: `npm run setup -- --host agy`
-- <a id="deepseek-setup"></a>**DeepSeek (DSH) / WorkBuddy / ChatGPT**: `npm run setup -- --host deepseek|workbuddy|chatgpt` atau salin dari `/mcp-hub`
+- <a id="deepseek-setup"></a>**DeepSeek (DSH)** — `npm run setup -- --host deepseek` atau salin dari `/mcp-hub`
+- **WorkBuddy** — `npm run setup -- --host workbuddy`
+- **ChatGPT** — `npm run setup -- --host chatgpt`
 
 <a id="manual-mcp"></a>
 
