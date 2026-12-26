@@ -1,3 +1,4 @@
+import { sameLocalEndpoint } from '@shared/local-video-engine';
 import { useLocalVideoWarnings } from '../../store/useLocalVideoWarnings';
 import { useI18n } from '../../store/useI18n';
 import { BRAND } from '@shared/brand';
@@ -175,7 +176,7 @@ export function LocalH3Card() {
   const activeEngine = isNcnnSelected && h3NcnnService?.running ? 'h3-ncnn' : (report?.activeEngine ?? runningService?.engine);
   const activeEndpoint = isNcnnSelected && h3NcnnService?.endpoint ? h3NcnnService.endpoint : (report?.activeEndpoint ?? runningService?.endpoint);
 
-  const connected = !warning && localProvider?.baseUrl === activeEndpoint && Boolean(localProvider);
+  const connected = !warning && sameLocalEndpoint(localProvider?.baseUrl, activeEndpoint);
   const handleConnect = async () => {
     if (!activeEndpoint && !activeEngine) return;
     trackUiClick('settings_local_h3', 'connect_local_h3', {

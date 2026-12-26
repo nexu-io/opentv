@@ -2322,7 +2322,7 @@ export async function createServer(
       (body.catalogOnly !== undefined && typeof body.catalogOnly !== 'boolean')) {
       return c.json({ error: 'Invalid provider test input.' }, 400);
     }
-    const result = await providers.testProvider(c.req.param('id'), body);
+    const result = await providers.testProvider(c.req.param('id'), body, c.req.raw.signal);
     return c.json(result);
   });
 
@@ -2532,7 +2532,7 @@ export async function createServer(
     await initialPolicy;
     if (!h3Enabled()) return unavailable(c);
     const body = (await c.req.json().catch(() => ({}))) as ConnectLocalH3Input;
-    const outcome = await connectLocalH3Provider(providers, REPO_ROOT, body, h3Enabled);
+    const outcome = await connectLocalH3Provider(providers, REPO_ROOT, body, h3Enabled, c.req.raw.signal);
     if (!outcome.ok) return outcome.unavailable ? unavailable(c) : c.json({ error: outcome.error }, outcome.status);
     return c.json({ provider: outcome.provider, report: outcome.report, missingVideoNodes: outcome.missingVideoNodes });
   });

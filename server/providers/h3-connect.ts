@@ -27,7 +27,7 @@ export async function connectLocalH3Provider(
   providers: ProviderService,
   repoRoot: string,
   body: ConnectLocalH3Input,
-  isEnabled: () => boolean,
+  isEnabled: () => boolean, signal?: AbortSignal,
 ): Promise<ConnectLocalH3Outcome> {
   const report = await runLocalH3Doctor(repoRoot, { refresh: true });
   const rawBaseUrl = body.baseUrl?.trim();
@@ -83,13 +83,14 @@ export async function connectLocalH3Provider(
       baseUrl,
       ...(trimmedApiKey ? { apiKey: trimmedApiKey } : {}),
       notes: `engine=${engine}`,
-    });
+    }, undefined, signal);
     missingVideoNodes = check.missingVideoNodes;
     if (!check.ok) {
       return { ok: false, status: 400, error: check.message };
     }
   }
 
+  signal?.throwIfAborted();
   if (!isEnabled()) {
     return { ok: false, status: 503, unavailable: true };
   }

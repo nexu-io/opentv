@@ -180,7 +180,7 @@ function resolveH3cPaths(baseUrl?: string, notes?: string): { bin: string; model
 
 export async function testLocalVideoConnection(
   provider: ProviderConfig,
-  env?: NodeJS.ProcessEnv,
+  env?: NodeJS.ProcessEnv, signal?: AbortSignal,
 ): Promise<ProviderTestResult> {
   const startedAt = Date.now();
   const engine = detectLocalVideoEngine(provider);
@@ -228,7 +228,7 @@ export async function testLocalVideoConnection(
       const res = await fetch(modelsUrl, {
         method: 'GET',
         headers: buildAuthHeaders(provider.apiKey, { Accept: 'application/json' }),
-        signal: AbortSignal.timeout(5_000),
+        signal: withTimeout(signal, 5_000),
       });
       if (!res.ok) {
         return {
@@ -250,7 +250,7 @@ export async function testLocalVideoConnection(
     const res = await fetch(`${baseUrl}/system_stats`, {
       method: 'GET',
       headers: buildAuthHeaders(provider.apiKey, { Accept: 'application/json' }),
-      signal: AbortSignal.timeout(5_000),
+      signal: withTimeout(signal, 5_000),
     });
     if (!res.ok) {
       return {
@@ -260,10 +260,11 @@ export async function testLocalVideoConnection(
       };
     }
     return await probeComfyVideo(res, {
-      baseUrl, headers: buildAuthHeaders(provider.apiKey), engine, modelCount, startedAt,
+      baseUrl, headers: buildAuthHeaders(provider.apiKey), engine, modelCount, startedAt, signal,
       customWorkflow: Boolean(workflowSpec('video', env)),
     });
   } catch (err) {
+    signal?.throwIfAborted();
     return buildProviderConnectionFailure(err, {
       providerKind: 'local-video',
       baseUrl: cleanHttpBaseUrl(provider.baseUrl),

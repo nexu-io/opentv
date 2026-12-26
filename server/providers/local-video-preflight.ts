@@ -9,7 +9,7 @@ export class LocalVideoError extends LocalVideoRequestError {
   readonly code: string;
   readonly status?: number;
 
-  constructor(reason: keyof typeof copy, status?: number, label?: string) {
+  constructor(reason: Exclude<keyof typeof copy, 'probeNode'>, status?: number, label?: string) {
     super([label, status && 'HTTP ' + status, copy[reason]['en-US']].filter(Boolean).join(' · '));
     const missing = reason === 'node' || reason === 'model' || reason === 'endpoint' ? reason : undefined;
     const source = reason === 'node' || reason === 'endpoint' ? 'endpoint_unsupported'
@@ -144,4 +144,15 @@ export async function comfyVideoPlan(base: string, headers: Record<string, strin
   const options = complete ? modelOptions(catalog[loader], freeVideoNode ? 'model' : 'model_name') : undefined;
   const fallback = freeVideoNode ? model : model.includes('ref2va') ? 'minimax-h3-ref2va' : 'minimax-h3-fl2va';
   return { freeVideoNode, output, checkpoint: (options && resolveVideoModel(options, model, true)) ?? fallback };
+}
+
+export async function probeVideoNodes(base: string, headers: Record<string, string>, signal: AbortSignal) {
+  try {
+    // Checkpoints and image inputs depend on the job.
+    await comfyVideoPlan(base, headers, '', false, signal);
+  } catch (error) {
+    if (!(error instanceof LocalVideoError) || !error.missingVideoNodes) throw error;
+    const missingVideoNodes = error.missingVideoNodes;
+    return { missingVideoNodes, message: missingVideoNodes.join(', ') + ' · ' + copy.probeNode['en-US'] };
+  }
 }
