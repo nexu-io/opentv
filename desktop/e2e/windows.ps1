@@ -144,6 +144,18 @@ function Assert-Installed {
     if (!$apps.Count) { Write-Warning 'Get-StartApps has not indexed the shortcut' }
   }
 }
+function Wait-LockTestUninstaller($Process, $Record) {
+  if ($Process.WaitForExit(15000)) { return }
+  $Record.lockTimeout = $true
+  # Target only the process tree of the copy started by this test.
+  try {
+    if (!$Process.HasExited) { $Process.Kill($true) }
+  } catch {
+    if (!$Process.HasExited) { Write-Warning "Failed to stop uninstaller tree: $_" }
+  }
+  if (!$Process.WaitForExit(5000)) { throw 'Uninstaller exceeded lock test deadline and did not stop' }
+  throw 'Uninstaller exceeded lock test deadline'
+}
 if ($Action -eq 'Preflight') { Assert-Clean; return }
 # Opt-in only. Run each case on a fresh VM snapshot with the same elevated user.
 if ($Action -eq 'Migrate') {
@@ -271,7 +283,7 @@ try {
         $lock.Dispose()
         $lock = $null
       }
-      if (!$process.WaitForExit(15000)) { throw 'Uninstaller exceeded lock test deadline' }
+      Wait-LockTestUninstaller $process $record
     } else {
       $process = Start-Process -FilePath $Installer -ArgumentList $argsLine -Wait -PassThru
     }
@@ -299,7 +311,12 @@ try {
     Sort-Object LastWriteTime | ForEach-Object { Get-Content -Raw -LiteralPath $_.FullName } |
     Where-Object { $_ -match '^(install-init|installed|uninstall-init|uninstalled|executable-busy|executable-delete-failed)$' })
   $record | ConvertTo-Json -Compress | Add-Content -LiteralPath $log
-  if ($created) { Remove-Item -LiteralPath $dir -Recurse -Force }
+  if ($created) {
+    try { Remove-Item -LiteralPath $dir -Recurse -Force } catch {
+      if (!$record.lockTimeout) { throw }
+      Write-Warning "Temporary directory cleanup after lock timeout failed: $_"
+    }
+  }
 }
 if ($ExecutableLock -and 'executable-busy' -notin $record.stages) { throw 'Lock was not exercised' }
 if ($ExecutableLock -eq 'Persistent') {
