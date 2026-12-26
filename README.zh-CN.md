@@ -306,6 +306,8 @@ OpenTV 内置 **210+ 套一键复刻视频模板**（覆盖短剧、国风漫剧
 
 > OpenTV 本地栈完全免费，支持在 **设置 → 模型供应商** 填入自有 Key（AtlasCloud、Fal、WaveSpeed、OpenRouter、OpenAI 兼容接口），或一键登录 **[OpenDesign Go](https://go.open-design.ai/?utm_source=github&utm_medium=referral&utm_campaign=opentv&utm_content=readme_zh)**。
 
+如需**直连 ElevenLabs 配音**，请添加 OpenAI 兼容供应商，地址填 `https://api.elevenlabs.io/v1`，使用能读取模型列表和合成语音的 ElevenLabs 专用密钥。刷新模型列表，在配音节点选择语音模型，填入该账号的**音色 ID**，再确认本镜音色。每位说话人使用单独的节点。可以使用已获授权的现有克隆音色，OpenTV 不会上传样本或创建克隆。
+
 ### 3. 工程化自动化成片闭环
 
 1. **自动拆镜与选角**：从小说或梗概提取角色、场景、道具并分配音色。

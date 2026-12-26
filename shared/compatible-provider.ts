@@ -25,8 +25,13 @@ export function isArkProvider(providerId: string, baseUrl: string): boolean {
     Boolean(endpoint && /^ark\.[\w-]+\.(?:volces|bytepluses)\.com$/i.test(endpoint.hostname));
 }
 
+export function isElevenLabsHost(baseUrl: string) {
+  return URL.parse(baseUrl)?.hostname.replace(/\.$/, '') === 'api.elevenlabs.io';
+}
+
 export function requiresCompatibleKey(id: string, baseUrl = ''): boolean {
-  return KEY_REQUIRED_PRESETS.has(id) || isArkProvider(id, baseUrl) || isAgnesEndpoint(baseUrl) || isRunwayEndpoint(baseUrl) || isSyncHost(baseUrl);
+  return KEY_REQUIRED_PRESETS.has(id) || isArkProvider(id, baseUrl) || isAgnesEndpoint(baseUrl) ||
+    isRunwayEndpoint(baseUrl) || isSyncHost(baseUrl) || isElevenLabsHost(baseUrl);
 }
 
 export function isRunwayEndpoint(baseUrl: string) {

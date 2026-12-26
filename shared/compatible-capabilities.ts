@@ -2,7 +2,7 @@ import { isSyncHost } from './sync-lipsync.ts';
 import { videoUpscaleCapabilities, videoUpscaleProtocol } from './video-upscale.ts';
 import { referenceProtocol } from './video-references.ts';
 import { arkImageFeatures, relaySizeProfile, standardImageFeatures } from './ark-image.ts';
-import { agnesVideoFeatures, arkVideoModes, compatibleVideoProtocol, isArkProvider, isManualCompatibleModel, permitsOpenAIVideo, runwayFrameCapabilities } from './compatible-provider.ts';
+import { agnesVideoFeatures, arkVideoModes, compatibleVideoProtocol, isArkProvider, isElevenLabsHost, isManualCompatibleModel, permitsOpenAIVideo, runwayFrameCapabilities } from './compatible-provider.ts';
 import { canonicalizeImageMode, canonicalizeVideoMode } from './model-capabilities.ts';
 import { customGptSize, relaySizeCapabilities } from './image-ratios.ts';
 import { compatibleProtocols } from './model-types.ts';
@@ -299,7 +299,18 @@ function resolveModel(
   };
   const requested = declared.supportedModes;
   const upscale = videoUpscaleProtocol(id);
-  if (upscale) {
+  if (isElevenLabsHost(baseUrl) || declared.protocol === 'elevenlabs-speech' || row?.protocol === 'elevenlabs-speech') {
+    // Only the live native catalog can enable a direct request. A saved gateway
+    // model must not retain its protocol or default voice after a channel edit.
+    if (!ark && isElevenLabsHost(baseUrl) && row?.protocol === 'elevenlabs-speech' &&
+        declared.protocol === 'elevenlabs-speech' && modality === 'audio' && declared.supportsAudioOutput !== false &&
+        (!declared.audioTask || declared.audioTask === 'speech') &&
+        (!requested?.length || requested.some(mode => audioTask(mode) === 'speech'))) {
+      info.protocol = 'elevenlabs-speech';
+      model.supportedModes = ['text-to-speech'];
+      model.capabilities = { voiceRequired: true, acceptsVoiceId: true, maxTextLength: manual?.capabilities?.maxTextLength };
+    } else declared.available = false;
+  } else if (upscale) {
     const capabilities = videoUpscaleCapabilities(id, declared, row, manual);
     if (modality === 'video' && video === upscale && capabilities) {
       info.protocol = upscale;
