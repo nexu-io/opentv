@@ -160,5 +160,21 @@ test('selecting unconfigured video and BGM nodes renders effective specs and mod
   assert.equal(savedVideo.data.durationSec, undefined);
   assert.equal(savedVideo.data.resolution, undefined);
   assert.equal(await page.$eval('[data-testid="undo-btn"]', el => (el as HTMLButtonElement).disabled), true);
+  const selectedDurations = () => page.$$eval('[data-testid^="dock-music-duration-"]', buttons =>
+    buttons.map(el => [el.textContent, el.getAttribute('aria-pressed'), el.classList.contains('active')])
+      .filter(([, pressed, active]) => pressed !== 'false' || active),
+  );
+  assert.equal(saved.nodes.find(n => n.id === 'bgm1')!.data.durationSec, undefined);
+  assert.deepEqual(await selectedDurations(), []);
+  for (const seconds of [30, 90]) {
+    const save = page.waitForResponse(res =>
+      res.request().method() === 'PUT' && res.url().endsWith('/canvases/' + canvas.id) && res.ok(),
+    );
+    await page.locator(`[data-testid="dock-music-duration-${seconds}"]`).click();
+    await save;
+    assert.deepEqual(await selectedDurations(), [[seconds + 's', 'true', true]]);
+    const updated = await studio.store.getCanvas(project.id, canvas.id);
+    assert.equal(updated.nodes.find(n => n.id === 'bgm1')!.data.durationSec, seconds);
+  }
   await page.close();
 });
