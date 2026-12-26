@@ -113,7 +113,7 @@
     {
       "id": "vo-1",
       "type": "audio",
-      "position": { "x": 1870, "y": 720 },
+      "position": { "x": 1870, "y": 688 },
       "data": {
         "label": "01 · 内心旁白",
         "nodeType": "audio",
@@ -158,7 +158,7 @@
     {
       "id": "vo-2",
       "type": "audio",
-      "position": { "x": 1870, "y": 1700 },
+      "position": { "x": 1870, "y": 1668 },
       "data": {
         "label": "02 · 内心旁白",
         "nodeType": "audio",
@@ -203,7 +203,7 @@
     {
       "id": "vo-3",
       "type": "audio",
-      "position": { "x": 1870, "y": 2680 },
+      "position": { "x": 1870, "y": 2648 },
       "data": {
         "label": "03 · 内心旁白",
         "nodeType": "audio",
