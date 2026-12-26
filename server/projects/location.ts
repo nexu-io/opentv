@@ -34,6 +34,7 @@ export interface ProjectsLocation {
   volumeId?: string;
   knownRoots: KnownProjectRoot[];
   overriddenByEnv: boolean;
+  pendingList?: string;
 }
 
 interface LocationError {
@@ -61,7 +62,7 @@ function validRoot(root: unknown, fields: string[]): root is ProjectRoot {
   return ['id', 'volumeId', ...fields].every(key => !(key in root) || typeof Reflect.get(root, key) === 'string');
 }
 
-export function readPreference(configPath: string): ProjectsLocation | LocationError | undefined {
+export function readPreference(configPath: string, inspectPending = false): ProjectsLocation | LocationError | undefined {
   const invalid = (errorCode: LocationError['errorCode']): LocationError => ({
     ok: false, errorCode, configPath, source: 'config', message: `Cannot load projects-location.json (${errorCode}).`,
   });
@@ -88,7 +89,14 @@ export function readPreference(configPath: string): ProjectsLocation | LocationE
   if (!Number.isSafeInteger(config.revision) || config.revision < 0 ||
       !validRoot(config.active, ['updatedAt']) || !Array.isArray(config.knownRoots) ||
       !config.knownRoots.every(root => validRoot(root, ['label', 'lastUsedAt']))) return invalid('invalid_config');
+  // Only desktop recovery may inspect an unverified restart. Other writers
+  // must stay out until the main process verifies the target and tools.
+  const status = config.lastStatus as { pendingList?: unknown } | undefined;
+  if (status?.pendingList !== undefined && (!inspectPending || typeof status.pendingList !== 'string')) {
+    return invalid('recovery_required');
+  }
   return {
+    ...(typeof status?.pendingList === 'string' && { pendingList: status.pendingList }),
     ok: true, source: 'config', configPath, dir: path.resolve(config.active.path), revision: config.revision,
     ...(config.active.id !== undefined && { activeId: config.active.id }), overriddenByEnv: false,
     ...(config.active.volumeId !== undefined && { volumeId: config.active.volumeId }),

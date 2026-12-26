@@ -101,6 +101,15 @@ export function superviseSidecar(manager: Manager, events: {
       pending = launch('retry');
       return pending;
     },
+    async restore() {
+      if (shutdown.signal.aborted) return;
+      clearTimeout(timer);
+      current = undefined;
+      pending = launch('retry');
+      const started = await pending;
+      if (!started) throw new Error('Service restore failed');
+      events.recovered(started.appUrl);
+    },
     async stop() {
       shutdown.abort();
       clearTimeout(timer);

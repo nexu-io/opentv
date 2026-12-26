@@ -79,7 +79,8 @@ export function openDrafts(filename: string) {
     }
     return {};
   }
-  return { run, close: () => db.close() };
+  const hasDrafts = () => !!db.prepare('SELECT 1 FROM drafts WHERE saved >= ? LIMIT 1').get(Date.now() - draftRetention);
+  return { run, hasDrafts, close: () => db.close() };
 }
 
 export function desktopDrafts(profile: string, environment: string) {
