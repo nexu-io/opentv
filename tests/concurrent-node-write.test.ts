@@ -3,8 +3,14 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { createPiExtraTools } from '../server/agents/pi-tools.ts';
+import { computeStructuralCanvasRevision, TurnGuard } from '../server/agents/turn-guard.ts';
+import { diagnosticMessage, toolFailure } from '../server/mcp/tool-failure.ts';
+import { callOpenTvMcpTool } from '../server/mcp/tools.ts';
+import { extractProjectEntities } from '../server/projects/entities.ts';
 import { CanvasRevisionConflictError, ProjectStore } from '../server/projects/store.ts';
 import { WorkflowExecutor, type ProviderGatewayLike } from '../server/workflows/executor.ts';
+import { formatAgentToolSummary, formatConsumerAgentError } from '../shared/agent-utils.ts';
 import { sanitizeUserErrorMessage } from '../shared/media-limit.ts';
 import { VALID_PNG_BUFFER } from './fixtures/media.ts';
 
@@ -131,4 +137,257 @@ test('sanitizeUserErrorMessage replaces raw Canvas revision conflict SHA copy wi
   assert.ok(en && !/[0-9a-f]{16,}/i.test(en) && !en.includes('57f5d3'));
   assert.equal(sanitizeUserErrorMessage('Network timeout', false), 'Network timeout');
   assert.equal(sanitizeUserErrorMessage(undefined, true), undefined);
+
+  const timelineZh = formatAgentToolSummary({ tool: 'opentv_update_canvas_node', summary: raw }, true);
+  const timelineEn = formatAgentToolSummary({ tool: 'opentv_update_canvas_node', summary: raw }, false);
+  const consumerZh = formatConsumerAgentError(raw, true);
+  assert.ok(timelineZh && !/[0-9a-f]{16,}/i.test(timelineZh) && !timelineZh.includes('Canvas revision conflict'));
+  assert.ok(timelineEn && !/[0-9a-f]{16,}/i.test(timelineEn) && !timelineEn.includes('57f5d3'));
+  assert.ok(!/[0-9a-f]{16,}/i.test(consumerZh.summary) && !consumerZh.summary.includes('Canvas revision conflict'));
+  assert.equal(formatAgentToolSummary({ tool: 'opentv_update_canvas_node', summary: 'Plain error' }, true), 'Plain error');
+
+  const lockedRaw = new CanvasRevisionConflictError('57f5d3'.padEnd(64, '0'), '998877'.padEnd(64, '0'), { turnLocked: true }).message;
+  const lockedZh = formatAgentToolSummary({ tool: 'opentv_update_node', summary: lockedRaw }, true)!;
+  const lockedEn = formatAgentToolSummary({ tool: 'opentv_update_node', summary: lockedRaw }, false)!;
+  assert.match(lockedZh, /新消息/);
+  assert.doesNotMatch(lockedZh, /已为你更新到最新画布/);
+  assert.match(lockedEn, /Send a new message/i);
+  assert.doesNotMatch(lockedEn, /Updated to the latest canvas/i);
+  assert.match(sanitizeUserErrorMessage(lockedRaw, false) ?? '', /Send a new message/i);
+});
+
+test('TurnGuard preserves dragged layout on same-node MCP updates, serializes concurrent edits, and locks on real conflicts', async t => {
+  const { ids, store } = await setupTwoShotCanvas(t);
+  await store.updateNode(...ids, 'shot-1', { position: { x: 440, y: 100 } });
+  const initial = await store.getCanvas(...ids);
+  const makeGuard = (canvas: typeof initial) => new TurnGuard(
+    {
+      projectId: ids[0], canvasId: ids[1], revision: canvas.revision!,
+      structuralRevision: computeStructuralCanvasRevision(canvas),
+      nonTransientRevision: computeStructuralCanvasRevision(canvas, { ignoreLayout: false }),
+      mode: 'auto', selectedNodeIds: [], initialNodeIds: ['shot-1', 'shot-2'], requiredProviderIds: {},
+    },
+    'update shot',
+  );
+
+  // Same-node drag: MCP update carrying a stale position must NOT move shot-1 back to (440, 100).
+  const stalePosGuard = makeGuard(initial);
+  const dragged = await store.updateNode(...ids, 'shot-1', { position: { x: 420, y: 260 } });
+  const fakeProviders = {
+    getAccountStatus: async () => ({ signedIn: false }),
+    listModels: async () => [],
+  } as unknown as Parameters<typeof callOpenTvMcpTool>[2]['providers'];
+  const stalePosRes = await callOpenTvMcpTool(
+    'opentv_update_node',
+    { projectId: ids[0], canvasId: ids[1], nodeId: 'shot-1', expectedRevision: initial.revision, position: { x: 440, y: 100 }, prompt: 'stale pos' },
+    { projectStore: store, providers: fakeProviders, executor: {} as never, templateStore: {} as never, turn: stalePosGuard },
+  );
+  assert.equal(stalePosRes.isError, true);
+  assert.equal(stalePosGuard.revisionConflict, true);
+  const afterRejected = (await store.getCanvas(...ids)).nodes.find((n) => n.id === 'shot-1')!;
+  assert.deepEqual(afterRejected.position, { x: 420, y: 260 });
+  assert.equal(afterRejected.data.prompt, 'shot 1');
+
+  // Same-node data-only MCP update after drag succeeds and preserves the dragged position (420, 260).
+  const guard = makeGuard(initial);
+  const dataOnlyRes = await callOpenTvMcpTool(
+    'opentv_update_node',
+    { projectId: ids[0], canvasId: ids[1], nodeId: 'shot-1', expectedRevision: initial.revision, prompt: 'updated after drag' },
+    { projectStore: store, providers: fakeProviders, executor: {} as never, templateStore: {} as never, turn: guard },
+  );
+  assert.notEqual(dataOnlyRes.isError, true);
+  const afterDataOnly = (await store.getCanvas(...ids)).nodes.find((n) => n.id === 'shot-1')!;
+  assert.equal(afterDataOnly.data.prompt, 'updated after drag');
+  assert.deepEqual(afterDataOnly.position, { x: 420, y: 260 });
+  assert.notEqual(dragged.canvas.revision, initial.revision);
+
+  // After a structural commit clears transient drift aliases, a sequential stale pre-drift revision is rejected.
+  await assert.rejects(
+    guard.invoke(store, 'delete_node', { nodeId: 'shot-2', expectedRevision: initial.revision }, async () => ({ ok: true })),
+    CanvasRevisionConflictError,
+  );
+
+  // Concurrent graph edits sharing the same base serialize; a later sequential call with that stale revision is rejected.
+  const batchBase = guard.binding.revision;
+  await Promise.all([
+    guard.invoke(store, 'update_node', { nodeId: 'shot-1', expectedRevision: batchBase }, async () => {
+      const res = await store.updateNode(...ids, 'shot-1', { data: { label: 'S1' } }, { expectedRevision: guard.binding.revision });
+      return { node: res.node, canvasRevision: res.canvas.revision, canvas: res.canvas };
+    }),
+    guard.invoke(store, 'update_node', { nodeId: 'shot-2', expectedRevision: batchBase }, async () => {
+      const res = await store.updateNode(...ids, 'shot-2', { data: { label: 'S2' } }, { expectedRevision: guard.binding.revision });
+      return { node: res.node, canvasRevision: res.canvas.revision, canvas: res.canvas };
+    }),
+  ]);
+  const afterBatch = await store.getCanvas(...ids);
+  assert.equal(afterBatch.nodes.find((n) => n.id === 'shot-1')?.data.label, 'S1');
+  assert.equal(afterBatch.nodes.find((n) => n.id === 'shot-2')?.data.label, 'S2');
+  await assert.rejects(
+    guard.invoke(store, 'delete_node', { nodeId: 'shot-2', expectedRevision: batchBase }, async () => ({ ok: true })),
+    CanvasRevisionConflictError,
+  );
+
+  // Store-layer layout-only drag mid-write must NOT lock the turn, whereas a structural edit mid-write MUST lock it.
+  let layoutRaceErr: unknown;
+  try {
+    await guard.invoke(store, 'update_node', { nodeId: 'shot-1' }, async () => {
+      await store.updateNode(...ids, 'shot-2', { position: { x: 520, y: 180 } });
+      await store.updateNode(...ids, 'shot-1', { data: { label: 'S1b' } }, { expectedRevision: guard.binding.revision });
+      return {};
+    });
+  } catch (err) {
+    layoutRaceErr = err;
+  }
+  assert.ok(layoutRaceErr instanceof CanvasRevisionConflictError && !layoutRaceErr.turnLocked);
+  assert.equal(guard.revisionConflict, false);
+
+  // Manual take/output switch must lock the turn without a retry-loop hint.
+  await store.updateNode(...ids, 'shot-2', { data: { activeTakeIndex: 1 } });
+  let caught: unknown;
+  try {
+    await guard.invoke(store, 'update_node', { nodeId: 'shot-1' }, async () => ({ ok: true }));
+  } catch (err) {
+    caught = err;
+  }
+  assert.ok(caught instanceof CanvasRevisionConflictError);
+  assert.equal(caught.turnLocked, true);
+  assert.equal(guard.revisionConflict, true);
+  assert.equal(guard.writesClosed, true);
+  const failed = toolFailure(caught, diagnosticMessage(caught, true), {});
+  const text = failed.content.map((p) => p.text).join('\n');
+  assert.match(text, /CANVAS_REVISION_CONFLICT/);
+  assert.doesNotMatch(text, /opentv_get_canvas|Re-read the canvas before writing/);
+  const unbound = toolFailure(new CanvasRevisionConflictError(initial.revision!, dragged.canvas.revision!), 'conflict', {});
+  assert.match(unbound.content.map((p) => p.text).join('\n'), /opentv_get_canvas/);
+
+  // Store-layer structural race inside run() locks a fresh guard.
+  const raceGuard = makeGuard(await store.getCanvas(...ids));
+  let structRaceErr: unknown;
+  try {
+    await raceGuard.invoke(store, 'update_node', { nodeId: 'shot-1' }, async () => {
+      await store.updateNode(...ids, 'shot-2', { data: { prompt: 'concurrent outside edit' } });
+      await store.updateNode(...ids, 'shot-1', { data: { label: 'L' } }, { expectedRevision: raceGuard.binding.revision });
+      return {};
+    });
+  } catch (err) {
+    structRaceErr = err;
+  }
+  assert.ok(structRaceErr instanceof CanvasRevisionConflictError && structRaceErr.turnLocked);
+  assert.equal(raceGuard.revisionConflict, true);
+
+  const [updateCanvasTool] = await createPiExtraTools({
+    specs: [{ function: { name: 'update_canvas_node', description: 'update', parameters: { type: 'object', properties: {} } } }],
+    projectId: ids[0], projectDir: (await store.getProject(ids[0])).rootDir,
+    signal: new AbortController().signal, guard,
+    executeNative: async () => { throw caught; },
+    onPlanUpdate: () => {}, onFileOp: () => {},
+  });
+  const extraRes = await updateCanvasTool.execute({ nodeId: 'shot-1' }, {
+    projectId: ids[0], canvasId: ids[1], mode: 'auto', confirm: async () => false,
+  });
+  assert.equal(extraRes.isError, true);
+  assert.match(extraRes.content[0].type === 'text' ? extraRes.content[0].text : '', /CANVAS_REVISION_CONFLICT/);
+
+  // After layout drift is accepted, a stale layout patch with an explicit expectedRevision returns a refreshable conflict.
+  const driftBase = await store.getCanvas(...ids);
+  const driftGuard = makeGuard(driftBase);
+  await store.updateNode(...ids, 'shot-2', { position: { x: 640, y: 310 } });
+  const nonLayoutRes = await callOpenTvMcpTool(
+    'opentv_update_node',
+    { projectId: ids[0], canvasId: ids[1], nodeId: 'shot-1', expectedRevision: driftBase.revision, prompt: 'refresh prompt' },
+    { projectStore: store, providers: fakeProviders, executor: {} as never, templateStore: {} as never, turn: driftGuard },
+  );
+  assert.notEqual(nonLayoutRes.isError, true);
+  await assert.rejects(
+    driftGuard.invoke(store, 'update_node', { nodeId: 'shot-2', expectedRevision: driftBase.revision, position: { x: 10, y: 10 } }, async () => ({ ok: true })),
+    (err: unknown) => err instanceof CanvasRevisionConflictError && !err.turnLocked,
+  );
+  assert.equal(driftGuard.revisionConflict, false);
+});
+
+test('extract_entities preserves result on mid-flight node drag and locks on structural conflict with exactly one provider call', async t => {
+  const { ids, store } = await setupTwoShotCanvas(t);
+  await store.updateNode(...ids, 'shot-1', { position: { x: 120, y: 80 }, data: { prompt: 'Detective Lin investigates the rainy alley.' } });
+  const initial = await store.getCanvas(...ids);
+  const makeGuard = (canvas: typeof initial) => new TurnGuard(
+    {
+      projectId: ids[0], canvasId: ids[1], revision: canvas.revision!,
+      structuralRevision: computeStructuralCanvasRevision(canvas),
+      nonTransientRevision: computeStructuralCanvasRevision(canvas, { ignoreLayout: false }),
+      mode: 'auto', selectedNodeIds: [], initialNodeIds: ['shot-1', 'shot-2'], requiredProviderIds: {},
+    },
+    'extract entities',
+  );
+
+  // Case 1: dragging a node while generateText is in flight saves the extracted character node while keeping the dragged position and calling generateText once.
+  let dragCalls = 0;
+  const dragGuard = makeGuard(initial);
+  const dragProviders: ProviderGatewayLike = {
+    async generateText() {
+      dragCalls += 1;
+      await store.updateNode(...ids, 'shot-1', { position: { x: 580, y: 340 } });
+      return {
+        model: 'mock-text',
+        text: JSON.stringify({
+          entities: [{ name: 'Lin Ye', kind: 'character', description: 'Detective', visualPrompt: 'rainy trench coat', voiceId: 'Fenrir' }],
+        }),
+      };
+    },
+    async generateImage() { throw new Error('unexpected image call'); },
+    async generateVideo() { throw new Error('unexpected video call'); },
+    async generateAudio() { throw new Error('unexpected audio call'); },
+  };
+  const dragResult = await dragGuard.invoke(store, 'extract_entities', { expectedRevision: initial.revision }, async () => {
+    const out = await extractProjectEntities(store, dragProviders, ids[0], {
+      canvasId: ids[1],
+      expectedRevision: dragGuard.binding.revision,
+      createCharacterNodes: true,
+      createMaterialPresets: false,
+      text: 'Detective Lin investigates the rainy alley.',
+    });
+    return { entities: out.entities, canvasRevision: out.canvas?.revision, canvas: out.canvas, createdNodes: out.createdNodes };
+  });
+  assert.equal(dragCalls, 1);
+  assert.equal(dragResult.entities.length, 1);
+  assert.equal(dragResult.createdNodes.length, 1);
+  const canvasAfterDrag = await store.getCanvas(...ids);
+  assert.deepEqual(canvasAfterDrag.nodes.find((n) => n.id === 'shot-1')?.position, { x: 580, y: 340 });
+  assert.equal(canvasAfterDrag.nodes.some((n) => n.id === dragResult.createdNodes[0].id), true);
+  assert.equal(dragGuard.binding.revision, canvasAfterDrag.revision);
+
+  // Case 2: structural canvas edit while generateText is in flight locks the turn instead of recommending a retry that would charge again.
+  const structStart = await store.getCanvas(...ids);
+  const structGuard = makeGuard(structStart);
+  let structCalls = 0;
+  const structProviders: ProviderGatewayLike = {
+    async generateText() {
+      structCalls += 1;
+      await store.updateNode(...ids, 'shot-2', { data: { prompt: 'edited structurally mid-extraction' } });
+      return {
+        model: 'mock-text',
+        text: JSON.stringify({
+          entities: [{ name: 'Mina', kind: 'character', description: 'Witness', visualPrompt: 'red umbrella', voiceId: 'Kore' }],
+        }),
+      };
+    },
+    async generateImage() { throw new Error('unexpected image call'); },
+    async generateVideo() { throw new Error('unexpected video call'); },
+    async generateAudio() { throw new Error('unexpected audio call'); },
+  };
+  await assert.rejects(
+    structGuard.invoke(store, 'extract_entities', { expectedRevision: structStart.revision }, async () => {
+      const out = await extractProjectEntities(store, structProviders, ids[0], {
+        canvasId: ids[1],
+        expectedRevision: structGuard.binding.revision,
+        createCharacterNodes: true,
+        createMaterialPresets: false,
+        text: 'Witness Mina holds a red umbrella.',
+      });
+      return { entities: out.entities, canvasRevision: out.canvas?.revision, canvas: out.canvas };
+    }),
+    (err: unknown) => err instanceof CanvasRevisionConflictError && err.turnLocked,
+  );
+  assert.equal(structCalls, 1);
+  assert.equal(structGuard.revisionConflict, true);
+  assert.equal(structGuard.writesClosed, true);
 });
