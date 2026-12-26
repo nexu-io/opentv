@@ -42,6 +42,7 @@ import {
   computeAlignedPositions,
   computeNonOverlappingPosition,
   markDownstreamStale,
+  remapClonedShotBindings,
   type AlignMode,
 } from '@shared/canvas-graph';
 import {
@@ -2859,15 +2860,7 @@ function createAppStore(
       return node;
     });
 
-    for (const { data } of pastedNodes) {
-      for (const shot of data.scriptShots ?? []) {
-        const hadVisual = shot.imageNodeId || shot.videoNodeId;
-        if (shot.imageNodeId) shot.imageNodeId = idMap.get(shot.imageNodeId);
-        if (shot.videoNodeId) shot.videoNodeId = idMap.get(shot.videoNodeId);
-        if (hadVisual && !shot.imageNodeId && !shot.videoNodeId) shot.visualBindingDetached = true;
-        if (shot.audioNodeId) shot.audioNodeId = idMap.get(shot.audioNodeId);
-      }
-    }
+    remapClonedShotBindings(pastedNodes, idMap);
     const pastedEdges: CanvasEdge[] = clipboard.edges
       .map((e, idx) => {
         const s = idMap.get(e.source);

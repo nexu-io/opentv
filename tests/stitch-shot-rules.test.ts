@@ -8,6 +8,7 @@ import { promisify } from 'node:util';
 import { canvasSources, matchStitchAssets, resolveStitchShots, stitchSources } from '../shared/stitch-sources.ts';
 import type { AssetRef, CanvasDocument } from '../shared/types.ts';
 import { ffmpegMedia, type StitchAudioInput } from '../server/media/ffmpeg.ts';
+import { exportProjectZip, importCanvasFromZip } from '../server/projects/archive.ts';
 import { WorkflowExecutor } from '../server/workflows/executor.ts';
 import { createServer } from './fixtures/server.ts';
 import { makeValidPng, makeValidWav, VALID_MP4_BUFFER } from './fixtures/media.ts';
@@ -143,6 +144,72 @@ test('rendered voiceovers follow cuts without moving background tracks or explic
     const actual = await renderCase(server, doc, body, project.rootDir, row.clips);
     assert.deepEqual(actual, { sub: row.sub, voice: row.voice }, id);
   }
+});
+
+test('a saved template keeps captions and the second voice at its cut on a new canvas', async t => {
+  const { server, canvas, project, media } = await fixture(t, true);
+  const row = stitchCases.find(r => r.id === 'E3')!;
+  const { doc, body } = stitchCase(row, canvas, media);
+  const saved = await server.templateStore.saveTemplate({ name: 'Two cuts', nodes: doc.nodes, edges: doc.edges });
+  const copy = await server.templateStore.instantiateCanvas(server.store, project.id, saved.id);
+  const nodeId = copy.canvas.nodes.find(n => n.type === 'editor')!.id;
+  const actual = await renderCase(server, copy.canvas, { ...body, nodeId }, project.rootDir, row.clips);
+  assert.deepEqual(actual, { sub: 'A/B', voice: '-/B' });
+});
+
+test('shared and template bundles keep shot links, captions and voices in another project', async t => {
+  const { server, project, canvas, media } = await fixture(t, true);
+  const { store, templateStore } = server;
+  const row = stitchCases.find(r => r.id === 'E3')!;
+  const { doc, body } = stitchCase({ ...row, shots: 'A1 B2 C!' }, canvas, media);
+  await store.updateCanvas(project.id, canvas.id, { nodes: doc.nodes, edges: doc.edges });
+  const { buffer } = await exportProjectZip(store, project.id);
+  const original = Buffer.from(buffer);
+  // Only the remote catalog and download are stubbed. Both paths parse the real archive.
+  t.mock.method(templateStore, 'getTemplate', async () => ({ id: 'episode', bundleSha256: 'a'.repeat(64) }));
+  t.mock.method(templateStore.prismCatalog, 'downloadVerifiedBundle', async () => buffer);
+
+  for (const kind of ['shared canvas', 'bundle template']) {
+    const target = (await store.createProject({ name: kind })).project;
+    const copy = kind === 'shared canvas'
+      ? await importCanvasFromZip(store, target.id, buffer)
+      : (await templateStore.instantiateCanvas(store, target.id, 'episode')).canvas;
+    const byLabel = new Map(copy.nodes.map(n => [n.data.label, n.id]));
+    const shots = copy.nodes.find(n => n.type === 'script')!.data.scriptShots!;
+    for (const [index, key] of ['A', 'B'].entries()) {
+      assert.equal(shots[index].imageNodeId, byLabel.get('p' + key), kind);
+      assert.equal(shots[index].videoNodeId, byLabel.get('v' + (index + 1)), kind);
+      assert.equal(shots[index].audioNodeId, byLabel.get('a' + key), kind);
+    }
+    assert.equal(shots[2].visualBindingDetached, true, kind);
+    assert.equal(shots[2].audioNodeId, byLabel.get('aC'), kind);
+    assert.ok(resolveStitchShots(copy.nodes, body.clipPaths!, copy.edges).omittedAudio.has(shots[2].audioNodeId!), kind);
+    const actual = await renderCase(server, copy, { ...body, nodeId: byLabel.get('edit') }, target.rootDir, row.clips);
+    assert.deepEqual(actual, { sub: 'A/B', voice: '-/B' }, kind);
+    assert.deepEqual(buffer, original);
+  }
+});
+
+test('a template project remaps surviving shot links without reassigning a removed panel by position', async t => {
+  const { server, canvas, media } = await fixture(t);
+  const { doc } = stitchCase({
+    id: 'partial', shots: 'Ad Bz C-', voices: 'A', clips: '', sub: '', voice: '',
+  }, canvas, media);
+  const saved = await server.templateStore.saveTemplate({ name: 'Panels', nodes: doc.nodes, edges: doc.edges });
+  const copy = await server.templateStore.instantiateProject(server.store, saved.id);
+  const nodes = copy.canvas.nodes;
+  const [first, missing, unbound] = nodes.find(n => n.type === 'script')!.data.scriptShots!;
+  assert.equal(first.imageNodeId, nodes.find(n => n.type === 'image')!.id);
+  assert.equal(first.audioNodeId, nodes.find(n => n.type === 'audio')!.id);
+  assert.equal(first.videoNodeId, undefined);
+  assert.equal(first.visualBindingDetached, undefined);
+  assert.equal(missing.imageNodeId, undefined);
+  assert.equal(missing.videoNodeId, undefined);
+  assert.equal(missing.audioNodeId, undefined);
+  assert.equal(missing.visualBindingDetached, true);
+  assert.equal(unbound.visualBindingDetached, undefined);
+  assert.deepEqual(copy.template.nodes.find(n => n.type === 'script')!.data.scriptShots,
+    doc.nodes.find(n => n.type === 'script')!.data.scriptShots);
 });
 
 test('comic template keeps positional captions and independent narration after offline generation', async t => {
