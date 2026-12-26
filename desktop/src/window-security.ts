@@ -1,4 +1,5 @@
 import type { BrowserWindow, Session } from 'electron';
+import { streamingAsrPath } from '../../shared/streaming-asr.ts';
 import { isAllowedWebExternalUrl } from '../../shared/web-external-url.ts';
 
 export function isUiUrl(raw: string, uiUrl: string | null | undefined) {
@@ -47,7 +48,11 @@ export function guardNavigation(win: BrowserWindow, currentUrl: () => string | u
 export function sidecarHeaders(headers: Record<string, string>, url: string, origin: string | null, token?: string) {
   // Chromium can carry custom headers across redirects.
   for (const key of Object.keys(headers)) if (key.toLowerCase() === 'x-opentv-token') delete headers[key];
-  if (token && isUiUrl(url, origin) && new URL(url).pathname.startsWith('/api/')) headers['X-OpenTV-Token'] = token;
+  const ui = origin && URL.parse(origin);
+  const stream = ui && ui.protocol === 'http:' && url === 'ws://' + ui.host + streamingAsrPath;
+  if (token && (stream || (isUiUrl(url, origin) && new URL(url).pathname.startsWith('/api/')))) {
+    headers['X-OpenTV-Token'] = token;
+  }
   return headers;
 }
 
