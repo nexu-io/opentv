@@ -52,6 +52,7 @@ import {
 } from '@shared/adapt-timing';
 import type { AdaptProductionSettings } from '@shared/types';
 import { buildAdaptStoryboardPath } from '../../router/paths';
+import { AnalysisFailure } from './AnalysisFailure';
 import { useI18n } from '../../store/useI18n';
 import { isApiMounted } from '../../api/transport';
 import { useLinkPreview } from './useLinkPreview';
@@ -812,10 +813,6 @@ function BreakdownPanel({ label, children }: { label: string; children: React.Re
   );
 }
 
-// ---------------------------------------------------------------------------
-// Studio
-// ---------------------------------------------------------------------------
-
 export function AdaptStudio() {
   const navigate = useNavigate();
   const { app, home, remake: { studio: t } } = useI18n();
@@ -850,7 +847,7 @@ export function AdaptStudio() {
 
   const [analyzing, setAnalyzing] = useState(false);
   const [analyzeStatus, setAnalyzeStatus] = useState('');
-  const [analyzeError, setAnalyzeError] = useState<string | null>(null);
+  const [analyzeError, setAnalyzeError] = useState<string | { error: unknown } | null>(null);
   const [analysis, setAnalysis] = useState<AdaptAnalysis | null>(null);
   const [selectedCharId, setSelectedCharId] = useState<string | null>(null);
 
@@ -1321,7 +1318,7 @@ export function AdaptStudio() {
         pushToast(formatCopy(t.success, { people: res.characters.length, ideas: res.suggestions.length }), 'success');
       }
     } catch (err) {
-      setAnalyzeError(remakeErrorMessage(err, t.failed, t.linkErrors));
+      setAnalyzeError({ error: err });
     } finally {
       setAnalyzing(false);
       setAnalyzeStatus('');
@@ -1937,7 +1934,7 @@ export function AdaptStudio() {
                   description={t.linkErrors[videoLink.error as keyof typeof t.linkErrors] ?? t.linkErrors.DOWNLOAD_FAILED}
                   action={<Button variant="secondary" size="sm" onClick={() => changeSource('upload')}>{t.kind.upload}</Button>} />
               )}
-              {analyzeError && <Alert variant="error" description={analyzeError} />}
+              {analyzeError && <AnalysisFailure failure={analyzeError} />}
 
               {!reuseMatch && (
                 <div className="adp-composer-foot">

@@ -79,6 +79,7 @@ test('remake keeps independent source drafts through navigation, failure and suc
     page.click(submit),
   ]);
   await page.waitForSelector(submit);
+  await checkFailure(page, '无法生成改编建议', 'analysis failed');
   await page.reload();
   await page.waitForSelector(story);
   assert.equal(await value(story), body);
@@ -221,4 +222,70 @@ test('remake has three sources and previews a paste without any installer or pai
   assert.deepEqual(actions, ['preview', 'analyze', 'preview']);
   assert.equal(samples, 0);
   assert.equal(await page.$('#adp-samples-title'), null);
+});
+
+async function checkFailure(page: import('puppeteer-core').Page, summary: string, raw: string) {
+  await page.waitForFunction(text => document.body.textContent?.includes(text), {}, raw);
+  const visible = () => page.evaluate(() => document.body.innerText);
+  assert.ok((await visible()).includes(summary));
+  assert.ok(!(await visible()).includes(raw));
+  await page.locator('::-p-text(错误详情)').click();
+  assert.ok((await visible()).includes(raw));
+}
+
+for (const starter of [false, true]) {
+  test('home retains ' + (starter ? 'edited examples' : 'typed prompts') + ' when storage is full', async context => {
+    const studio = await openStudio(context);
+    if (!studio) return;
+    const { page, url } = studio;
+    const home = '[data-testid="home-composer-input"]';
+    await page.goto(url + '/?lang=zh');
+    await page.waitForSelector(home + '[data-draft-ready="true"]');
+    await page.evaluate(() => {
+      const write = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) {
+        if (key.includes('homeDraft')) throw new DOMException('full', 'QuotaExceededError');
+        write.call(this, key, value);
+      };
+    });
+    if (starter) await page.locator('.otv-composer-query-pill[aria-pressed]').click();
+    const value = () => page.$eval(home, el => (el as HTMLTextAreaElement).value);
+    if (starter) assert.ok(await value());
+    await page.focus(home);
+    await page.keyboard.sendCharacter('At sunrise');
+    const draft = await value();
+    assert.ok(draft.includes('At sunrise'));
+    await page.locator('a[href="/assets"]').click();
+    await page.waitForSelector(home, { hidden: true });
+    await page.goBack();
+    await page.waitForSelector(home);
+    assert.equal(await value(), draft);
+  });
+}
+
+test('featured template failures explain the next step and retain technical details', async context => {
+  const studio = await openStudio(context);
+  if (!studio) return;
+  const { page, url } = studio;
+  const raw = 'Unable to initialize workflow graph: missing node definition';
+  await page.setRequestInterception(true);
+  page.on('request', request => {
+    const { pathname } = new URL(request.url());
+    if (pathname === '/api/templates') return void request.respond({
+      contentType: 'application/json',
+      body: JSON.stringify({ templates: [{
+        id: 'tpl-test', name: 'Example', category: 'short-drama', description: 'Example', aspectRatio: '9:16',
+        source: 'prism', featured: true, creationPrompt: 'A lighthouse', nodes: [], edges: [], tags: [], nodeCount: 0,
+      }] }),
+    });
+    if (pathname === '/api/projects' && request.method() === 'POST') return void request.respond({
+      status: 500, contentType: 'application/json', body: JSON.stringify({ error: raw }),
+    });
+    if (request.url().startsWith(url + '/') || request.url().startsWith('data:')) return void request.continue();
+    void request.abort();
+  });
+  await page.goto(url + '/?lang=zh');
+  await page.locator('[data-testid="home-poster-tpl-test"]').click();
+  await page.locator('[data-testid="use-preview-template"]').click();
+  await checkFailure(page, '无法打开模板', raw);
 });
