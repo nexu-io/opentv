@@ -20,7 +20,7 @@ export interface ConnectLocalH3Input {
 }
 
 export type ConnectLocalH3Outcome =
-  | { ok: true; provider: ProviderConfig; report: LocalH3DoctorReport }
+  | { ok: true; provider: ProviderConfig; report: LocalH3DoctorReport; missingVideoNodes?: string[] }
   | { ok: false; status: 400 | 503; error?: string; unavailable?: true };
 
 export async function connectLocalH3Provider(
@@ -73,6 +73,7 @@ export async function connectLocalH3Provider(
   }
 
   const trimmedApiKey = body.apiKey?.trim() || undefined;
+  let missingVideoNodes: string[] | undefined;
   if (isHttpEngine && body.verify && baseUrl) {
     const check = await testLocalVideoConnection({
       id: 'local-minimax-h3',
@@ -83,6 +84,7 @@ export async function connectLocalH3Provider(
       ...(trimmedApiKey ? { apiKey: trimmedApiKey } : {}),
       notes: `engine=${engine}`,
     });
+    missingVideoNodes = check.missingVideoNodes;
     if (!check.ok) {
       return { ok: false, status: 400, error: check.message };
     }
@@ -104,5 +106,5 @@ export async function connectLocalH3Provider(
     notes: ncnnMeta?.notes ?? `engine=${engine}`,
   });
 
-  return { ok: true, provider, report };
+  return { ok: true, provider, report, missingVideoNodes };
 }

@@ -2534,7 +2534,7 @@ export async function createServer(
     const body = (await c.req.json().catch(() => ({}))) as ConnectLocalH3Input;
     const outcome = await connectLocalH3Provider(providers, REPO_ROOT, body, h3Enabled);
     if (!outcome.ok) return outcome.unavailable ? unavailable(c) : c.json({ error: outcome.error }, outcome.status);
-    return c.json({ provider: outcome.provider, report: outcome.report });
+    return c.json({ provider: outcome.provider, report: outcome.report, missingVideoNodes: outcome.missingVideoNodes });
   });
 
   api.post('/local-h3/start', async (c) => {

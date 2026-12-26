@@ -23,7 +23,7 @@ export async function localModelCount(response: Response) {
   return models.data.length;
 }
 
-export async function comfySystemStats(response: Response) {
+async function comfySystemStats(response: Response) {
   const stats = await readProbe(response);
   const system = stats?.system;
   const devices = stats?.devices;
@@ -35,5 +35,33 @@ export async function comfySystemStats(response: Response) {
   return {
     version: typeof version === 'string' ? version : undefined,
     device: typeof device === 'string' ? device : undefined,
+  };
+}
+
+export async function probeComfyVideo(response: Response, options: {
+  baseUrl: string; headers: Record<string, string>; engine: 'freevideo' | 'comfyui';
+  customWorkflow: boolean; modelCount: number; startedAt: number;
+}) {
+  const { version, device } = await comfySystemStats(response);
+  if (!options.customWorkflow) {
+    const { comfyVideoPlan, LocalVideoError } = await import('./local-video-preflight.ts');
+    try {
+      // Only check shared requirements. Checkpoints and image inputs depend on the job.
+      await comfyVideoPlan(options.baseUrl, options.headers, '', false);
+    } catch (error) {
+      if (!(error instanceof LocalVideoError) || !error.missingVideoNodes) throw error;
+      // Keep the connection usable for image workflows.
+      return {
+        ok: true, missingVideoNodes: error.missingVideoNodes, message: error.message,
+        latencyMs: Date.now() - options.startedAt,
+      };
+    }
+  }
+  const meta = [version ? `v${version}` : null, device || null].filter(Boolean).join(' · ');
+  return {
+    ok: true,
+    message: `Connected to local ${options.engine === 'freevideo' ? 'FreeVideo' : 'ComfyUI'}${meta ? ` (${meta})` : ''}`,
+    modelCount: options.modelCount,
+    latencyMs: Date.now() - options.startedAt,
   };
 }

@@ -14,8 +14,17 @@ const id = 'local-minimax-h3';
 test('Test & Connect keeps a working Local H3 provider when a different URL returns an HTML fallback', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'local-connect-'));
   const configPath = join(dir, 'config.json');
+  const calls: string[] = [];
   const backend = createHttpServer((req, res) => {
     req.resume();
+    calls.push(req.url ?? '');
+    if (req.url === '/working/object_info') {
+      return res.end(JSON.stringify({ FreeVideoGenerate: {}, SaveVideo: {} }));
+    }
+    if (req.url === '/working/prompt') {
+      res.statusCode = 400;
+      return res.end('{}');
+    }
     if (req.url === '/working/system_stats') {
       res.setHeader('Content-Type', 'application/json');
       return res.end(JSON.stringify({ system: {}, devices: [] }));
@@ -46,6 +55,10 @@ test('Test & Connect keeps a working Local H3 provider when a different URL retu
   assert.equal((await connect('comfyui', url + '/working')).status, 200);
   const before = await readFile(configPath, 'utf8');
   assert.equal((await server.providers.listProviders()).find(p => p.id === id)?.baseUrl, url + '/working');
+  await assert.rejects(server.providers.generateVideo({
+    requiredProviderId: id, model: 'local/minimax-h3-fl2va', prompt: 'Rain',
+  }), { code: 'local_video_invalid_request' });
+  assert.deepEqual(calls.slice(-2), ['/working/object_info', '/working/prompt']);
   for (const engine of engines) {
     const response = await connect(engine, url + '/wrong');
     assert.equal(response.status, 400, engine);
@@ -79,3 +92,24 @@ for (const engine of engines) {
     assert.equal((await check()).ok, true);
   });
 }
+
+test('ComfyUI distinguishes reachable servers from missing built-in video nodes on a LAN port', async t => {
+  const baseUrl = 'http://192.168.1.21:8189/comfy';
+  const provider = { id, kind: 'local-video', name: 'Test', enabled: true, baseUrl, notes: 'engine=comfyui' } as const;
+  const requests: string[] = [];
+  let catalog: Record<string, unknown> = { KSampler: {}, SaveVideo: {} };
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    requests.push(url);
+    return Response.json(url.endsWith('/system_stats') ? { system: {} } : catalog);
+  });
+  const result = await testLocalVideoConnection(provider, {});
+  assert.deepEqual(result.missingVideoNodes, ['MiniMaxH3Loader', 'MiniMaxH3Sampler']);
+  assert.deepEqual(requests, [baseUrl + '/system_stats', baseUrl + '/object_info']);
+  assert.match(result.message, /FreeVideo.*h3-ncnn-vulkan.*OPENTV_LOCAL_H3_WORKFLOW/);
+  requests.length = 0;
+  const custom = await testLocalVideoConnection(provider, { OPENTV_LOCAL_H3_WORKFLOW: 'custom.json' });
+  assert.equal(custom.missingVideoNodes, undefined);
+  assert.deepEqual(requests, [baseUrl + '/system_stats']);
+  catalog = { FreeVideoGenerate: {}, SaveVideo: {} };
+  assert.equal((await testLocalVideoConnection(provider, {})).missingVideoNodes, undefined);
+});

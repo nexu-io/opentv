@@ -5,7 +5,7 @@ import { withComfyPromptCancellation } from './comfy-cancel.ts';
 import { localFailure, localFileFailure, localResponseError } from './local-diagnostics.ts';
 import { buildComfyImageWorkflow, prepareComfyImageWorkflow, prepareComfyVideoWorkflow, type PreparedImageWorkflow } from './comfy-workflow.ts';
 import { BRAND } from '../../shared/brand.ts';
-import { comfySystemStats, localModelCount } from './local-probe.ts';
+import { probeComfyVideo, localModelCount } from './local-probe.ts';
 import { readLocalVideoDownload, readVideoItems } from './local-video-output.ts';
 import { reserveH3 } from '../storage-maintenance.ts';
 import { runCommand as execFileAsync, spawnManaged as spawn, stopAndCloseChild } from '../child-processes.ts';
@@ -180,6 +180,7 @@ function resolveH3cPaths(baseUrl?: string, notes?: string): { bin: string; model
 
 export async function testLocalVideoConnection(
   provider: ProviderConfig,
+  env?: NodeJS.ProcessEnv,
 ): Promise<ProviderTestResult> {
   const startedAt = Date.now();
   const engine = detectLocalVideoEngine(provider);
@@ -258,14 +259,10 @@ export async function testLocalVideoConnection(
         latencyMs: Date.now() - startedAt,
       };
     }
-    const { version: ver, device } = await comfySystemStats(res);
-    const meta = [ver ? `v${ver}` : null, device || null].filter(Boolean).join(' · ');
-    return {
-      ok: true,
-      message: `Connected to local ${engine === 'freevideo' ? 'FreeVideo' : 'ComfyUI'}${meta ? ` (${meta})` : ''}`,
-      modelCount,
-      latencyMs: Date.now() - startedAt,
-    };
+    return await probeComfyVideo(res, {
+      baseUrl, headers: buildAuthHeaders(provider.apiKey), engine, modelCount, startedAt,
+      customWorkflow: Boolean(workflowSpec('video', env)),
+    });
   } catch (err) {
     return buildProviderConnectionFailure(err, {
       providerKind: 'local-video',

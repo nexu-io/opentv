@@ -5,6 +5,7 @@ import { prepareComfyVideoOutput, type ComfyObjectInfo } from './comfy-video-out
 export { addComfyVideoOutput } from './comfy-video-output.ts';
 
 export class LocalVideoError extends LocalVideoRequestError {
+  readonly missingVideoNodes?: string[];
   readonly code: string;
   readonly status?: number;
 
@@ -15,6 +16,7 @@ export class LocalVideoError extends LocalVideoRequestError {
       : reason === 'model' ? 'engine_not_ready' : reason === 'response' ? 'backend_response' : reason;
     this.code = 'local_video_' + source;
     this.status = status;
+    if (reason === 'node' && label) this.missingVideoNodes = label.split(', ');
     localFailure(this, source, status, missing);
   }
 }
