@@ -75,7 +75,8 @@ function imageTiers(caps: ModelCapabilities | undefined, editing: boolean, ratio
   const allowed = profiles ? tiers.filter(tier => profiles.some(p =>
     p.aspectRatio === ratio && p.resolution.trim().toUpperCase() === tier)) : tiers;
   const tier = preferred?.aspectRatio === ratio ? preferred.resolution?.trim().toUpperCase() : undefined;
-  return { allowed, defaultTier: tier && allowed.includes(tier) ? tier : allowed.includes(profile.defaultTier) ? profile.defaultTier : allowed[0] };
+  const fallback = allowed.includes(profile.defaultTier) ? profile.defaultTier : allowed[0];
+  return { allowed, defaultTier: tier && allowed.includes(tier) ? tier : fallback };
 }
 
 export function profileImageSize(model: string, caps: ModelCapabilities | undefined, editing: boolean,
@@ -83,7 +84,7 @@ export function profileImageSize(model: string, caps: ModelCapabilities | undefi
   if (ratio === 'auto') return {};
   const { allowed, defaultTier } = imageTiers(caps, editing, ratio, profile);
   const resolution = requested?.trim().toUpperCase() || defaultTier || '1K';
-  const size = profile.ratios.some(value => value === ratio) && fixedImageSize(ratio, resolution, profile === gptProfile);
+  const size = profile.ratios.some(value => value === ratio) && fixedImageSize(ratio, resolution, customGptSize(model));
   if (!size || !allowed.includes(resolution)) {
     return { error: `${model} does not support ${ratio} ${resolution} for ${editing ? 'edits' : 'generation'}.` };
   }

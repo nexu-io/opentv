@@ -3,7 +3,7 @@ import { canonicalizeImageMode } from './model-capabilities.ts';
 import type { CompatibleModelDeclaration, ModelDescriptor } from './types.ts';
 import { customGptSize, fixedImageRatios, fixedImageSize, profileImageSize, legacySeedreamRatios, standardGptImage } from './image-ratios.ts';
 
-export function seedreamProfile(model: string) {
+function seedreamProfile(model: string) {
   const version = /^(?:doubao-)?seedream-(.+?)(?:-\d{6,8})?$/i.exec(model)?.[1].toLowerCase();
   switch (version) {
     case '5-5':
@@ -57,12 +57,14 @@ export function standardImageFeatures(id: string, declared: CompatibleModelDecla
 }
 
 export function relaySizeProfile(model: string) {
-  const seedream = seedreamProfile(model.replace(/^bytedance\//i, '').replace(/seedream-v?(\d)\.(\d)/i, 'seedream-$1-$2'));
+  const seedream = seedreamProfile(model.replace(/^bytedance\//i, '').replace(/\/(?:text-to-image|edit)$/i, '').replace(/seedream-v?(\d)\.(\d)/i, 'seedream-$1-$2'));
   if (seedream) return {
     ratios: seedream.maxInputImages ? fixedImageRatios : legacySeedreamRatios,
     tiers: seedream.resolutions, defaultTier: seedream.maxInputImages ? '2K' : '1K',
   };
-  if (/^(?:google\/)?(?:gemini-[\d.]+-[a-z0-9-]*image(?:-preview)?|nano[-_]?banana(?:[-_]?(?:pro|[23]))?)$/i.test(model)) {
+  const gemini = /^(?:google\/)?gemini-\d+(?:\.\d+)?-[a-z0-9-]*image(?:-preview)?$/i.test(model);
+  const banana = /^(?:[^/]+\/)?(?:gemini-)?nano[-_]?banana(?:[-_]?(?:pro|[23]))?(?:\/(?:text-to-image|edit))?$/i.test(model);
+  if (gemini || banana) {
     return { ratios: fixedImageRatios, tiers: ['1K', '2K', '4K'], defaultTier: '1K' };
   }
 }

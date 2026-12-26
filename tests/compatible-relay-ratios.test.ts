@@ -18,10 +18,10 @@ for (const model of ['gpt-image-1', 'gpt-image-1.5', 'gpt-image-1-mini', 'doubao
     });
     for (const protocol of ['images', 'openai-images-edit', 'openai-images-edit-json'] as const) {
       const editing = protocol !== 'images';
-      const descriptor = editing ? {
+      const descriptor = editing ? compatibleCatalog({ ...relay, customModels: [{
         ...entry, supportsReferenceImages: true, supportedModes: ['image-to-image'],
-        compatible: { ...entry.compatible!, protocol }, capabilities: { maxInputImages: 1, supportsImageEdits: true },
-      } : entry;
+        compatible: { source: 'manual', protocol, declared: { protocol } }, capabilities: { maxInputImages: 1 },
+      }] }, new Map())[0] : entry;
       for (const aspectRatio of [...ratios, 'auto']) {
         const [result] = await generateCompatibleImage({ ...relay, model, descriptor, prompt: 'light', aspectRatio,
           referenceImages: editing ? [png] : [] });
@@ -45,3 +45,16 @@ for (const model of ['gpt-image-1', 'gpt-image-1.5', 'gpt-image-1-mini', 'doubao
     }
   });
 }
+
+test('relay size restrictions are checked before dispatch without granting edit access', async () => {
+  for (const model of ['seedream-4.5', 'vendor/nano_banana_pro', 'gemini-nano-banana-3']) {
+    const [descriptor] = compatibleCatalog(relay, readCompatibleCatalog([{ id: model, capabilities: {
+      profiles: { generations: { profiles: [{ aspect_ratio: '4:3', resolution: '2K' }] } },
+    } }]));
+    assert.deepEqual(descriptor.supportedModes, ['text-to-image']);
+    const request = { ...relay, descriptor, model, prompt: 'light', beforeDispatch: async () => assert.fail('unexpected dispatch') };
+    await assert.rejects(generateCompatibleImage({ ...request, aspectRatio: '16:9' }), /does not support 16:9/);
+    await assert.rejects(generateCompatibleImage({ ...request, aspectRatio: '4:3', resolution: '4K' }), /does not support 4:3/);
+    await assert.rejects(generateCompatibleImage({ ...request, referenceImages: [png] }), /does not support image-to-image/);
+  }
+});
