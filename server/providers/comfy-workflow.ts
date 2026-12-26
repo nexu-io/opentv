@@ -66,9 +66,27 @@ export async function prepareComfyVideoWorkflow(
   // A shared graph may have an unused reference branch in frame or text mode.
   if (referenceCount > 0) {
     const names = new Set<string>();
-    for (const node of Object.values(graph)) collectInputs(node.inputs, names);
-    const slots = [...names].filter(name => name.startsWith('REF_IMAGE_'));
-    if (slots.length !== referenceCount || slots.some((_, i) => !names.has('REF_IMAGE_' + (i + 1)))) {
+    const imageSlots = new Set<string>();
+    for (const { inputs } of Object.values(graph)) {
+      collectInputs(inputs, names);
+      // LoadImage uses "image". Custom video nodes can take a ref or a list of refs directly.
+      for (const [key, value] of Object.entries(inputs)) {
+        if (!/^(?:images?|refs?|references?|ref(?:erence)?_images?)(?:_?\d+)?$/i.test(key)) continue;
+        // ComfyUI links are [nodeId, outputIndex], not lists of uploaded files.
+        const items = Array.isArray(value) ? value : [value];
+        if (items.every(item => typeof item === 'string')) {
+          for (const item of items) imageSlots.add(item);
+        }
+      }
+    }
+    for (let i = 1; i <= referenceCount; i++) {
+      const slot = '{{REF_IMAGE_' + i + '}}';
+      if (!imageSlots.has(slot)) {
+        throw new NodeValidationError(`OPENTV_LOCAL_H3_WORKFLOW needs ${slot} in an image input. Number slots from {{REF_IMAGE_1}} without gaps.`);
+      }
+    }
+    // Extra slots would be left unbound, even when repeated only in labels or filenames.
+    if ([...names].filter(name => name.startsWith('REF_IMAGE_')).length !== referenceCount) {
       throw new NodeValidationError('OPENTV_LOCAL_H3_WORKFLOW needs one slot per reference image, numbered from {{REF_IMAGE_1}} without gaps.');
     }
   }
