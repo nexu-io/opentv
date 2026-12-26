@@ -1,6 +1,4 @@
 import { identifyLibrary, LibraryError } from '../server/projects/library-lock.ts';
-import { sameProjectRoot } from '../server/projects/location.ts';
-import type { CliClient } from './client.ts';
 import { existsSync, lstatSync } from 'node:fs';
 import { readFile, rm, writeFile } from '../server/projects/project-files.ts';
 import os from 'node:os';
@@ -12,12 +10,7 @@ export const PROJECT_BINDING_FILENAME = '.opentv.json';
 export const QUICK_PROJECT_NAME = 'Quick Studio';
 export const QUICK_PROJECT_TAG = 'cli-quick';
 
-interface BindingLibrary {
-  projectsDir?: string;
-  serverId?: string;
-}
-
-export interface ProjectBinding extends BindingLibrary {
+export interface ProjectBinding {
   projectId: string;
   canvasId?: string;
   projectName?: string;
@@ -59,8 +52,6 @@ export async function readProjectBinding(cwd: string): Promise<DiscoveredProject
       filePath,
       binding: {
         projectId: parsed.projectId.trim(),
-        ...(typeof parsed.projectsDir === 'string' ? { projectsDir: parsed.projectsDir } : {}),
-        ...(typeof parsed.serverId === 'string' ? { serverId: parsed.serverId } : {}),
         ...(typeof parsed.canvasId === 'string' && parsed.canvasId.trim()
           ? { canvasId: parsed.canvasId.trim() }
           : {}),
@@ -104,31 +95,7 @@ export function pinBinding(filePath: string) {
   };
 }
 
-export type BindingTarget = { filePath: string; assertCurrent?: () => void; library?: BindingLibrary };
-
-export async function checkBindingLibrary(binding: ProjectBinding, client: CliClient, rebind = false) {
-  const { projectsDir, serverId, rootDir } = binding;
-  const active = client.library;
-  const hidesLibrary = !!active.serverId && !active.projectsDir && projectsDir !== undefined &&
-    (serverId === undefined || serverId === active.serverId);
-  if (hidesLibrary) {
-    // An upgraded server can stop advertising its directory. The project root
-    // still tells whether this endpoint serves the same project.
-    const root = rootDir && await client.bindingRoot(binding.projectId);
-    if (root && (root === rootDir || sameProjectRoot(rootDir, root))) return;
-  } else if (serverId !== undefined) {
-    // An endpoint-only binding predates the first advertised directory.
-    if (serverId === client.serverId && (projectsDir === undefined || projectsDir === active.projectsDir)) return;
-  } else if (projectsDir !== undefined) {
-    if (!active.serverId && active.projectsDir && sameProjectRoot(projectsDir, active.projectsDir)) return;
-  } else {
-    if (!rootDir) return;
-    const root = await client.bindingRoot(binding.projectId);
-    if (root ? root === rootDir || sameProjectRoot(rootDir, root) : rebind) return;
-  }
-  throw new CliError('library_stale',
-    'This directory binding belongs to a different project library. Reconnect to the original Studio or use --local --projects-dir <original-path> project unuse, then rebind with project use.');
-}
+export type BindingTarget = { filePath: string; assertCurrent?: () => void };
 
 export async function writeProjectBinding(
   target: BindingTarget | undefined,
@@ -137,7 +104,6 @@ export async function writeProjectBinding(
   if (!target) throw new LibraryError('library_missing');
   const { filePath } = target;
   const payload: ProjectBinding = {
-    ...target.library,
     projectId: binding.projectId,
     ...(binding.canvasId ? { canvasId: binding.canvasId } : {}),
     ...(binding.projectName ? { projectName: binding.projectName } : {}),
@@ -158,9 +124,10 @@ export async function clearProjectBinding(target: BindingTarget | undefined) {
 
 export async function resolveProjectCanvas(
   parsed: ParsedArgv,
-  { cwd, client, env }: { cwd: string; client: CliClient; env: NodeJS.ProcessEnv },
-  options: { required?: boolean; explicitProjectId?: string; preview?: boolean } = {},
+  cwd: string,
+  options: { required?: boolean; explicitProjectId?: string; env?: NodeJS.ProcessEnv } = {},
 ): Promise<{ projectId?: string; canvasId?: string; bindingFile?: string }> {
+  const env = options.env ?? process.env;
   const flagProject =
     options.explicitProjectId?.trim() ||
     getStringFlag(parsed, 'project', 'project-id')?.trim() ||
@@ -172,7 +139,6 @@ export async function resolveProjectCanvas(
   const discovered = await readProjectBinding(cwd);
   const projectId = flagProject || discovered?.binding.projectId;
   const sameAsBound = !flagProject || flagProject === discovered?.binding.projectId;
-  if (sameAsBound && discovered && !options.preview) await checkBindingLibrary(discovered.binding, client);
   const canvasId = flagCanvas || (sameAsBound ? discovered?.binding.canvasId : undefined);
 
   if (options.required && !projectId) {

@@ -3,7 +3,6 @@ import { BRAND } from '../shared/brand.ts';
 import { isStudioEndpoint, liveRuntimeSession } from '../server/mcp/session.ts';
 import { loopbackFetch } from '../server/loopback-fetch.ts';
 import { standaloneApiPrefix } from '../shared/api-prefix.ts';
-import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { AspectRatio, ModelDescriptor, ProjectMetadata, CanvasDocument } from '../shared/types.ts';
@@ -102,12 +101,8 @@ function studioHealth(body: unknown): { projectsDir?: string; pid?: number } | n
 }
 
 async function probeJson(response: Response) {
-  try {
-    return await response.json();
-  } catch (error) {
-    if (error instanceof SyntaxError) return null;
-    throw error;
-  }
+  // A timed-out or truncated body cannot establish Studio identity.
+  return response.json().catch(ignoreNonLibraryError);
 }
 
 async function readOriginHealth(
@@ -259,17 +254,8 @@ export class CliClient {
     return new CliClient('local', null, null, options, studio?.localProjectsDir);
   }
 
-  get serverId() {
-    if (!this.origin) return undefined;
-    const url = new URL(this.origin);
-    return createHash('sha256').update(url.origin + url.pathname).digest('hex');
-  }
-
-  get library() {
-    if (!this.origin) return { projectsDir: this.getLocalDeps().projectStore.projectsRoot };
-    if (this.localProjectsDir) return { projectsDir: this.localProjectsDir };
-    // Keep remote paths separate from local ones. Never persist URL credentials.
-    return { projectsDir: this.reportedDir, serverId: this.serverId };
+  get projectsDir() {
+    return this.origin ? this.reportedDir : this.getLocalDeps().projectStore.projectsRoot;
   }
 
   // Preferences can change between discovery and the first local tool call.
@@ -562,27 +548,15 @@ export class CliClient {
     return deps.projectStore.library.run(() => importProjectZip(deps.projectStore, bytes, { name }));
   }
 
-  // Binding checks must distinguish an absent project from a failed lookup.
-  async bindingRoot(projectId: string): Promise<string | undefined> {
-    if (!this.origin) {
-      try {
-        return await this.getLocalDeps().projectStore.resolveProjectRoot(projectId);
-      } catch (error) {
-        if (error instanceof Error && error.message === `Project not found: ${projectId}`) return undefined;
-        throw error;
-      }
-    }
-    const response = await this.request(`${this.origin}${standaloneApiPrefix}/projects/${encodeURIComponent(projectId)}`);
-    if (response.status === 404) return undefined;
-    const root = response.ok && (await response.json())?.project?.rootDir;
-    if (typeof root !== 'string' || !root) throw new CliError('PROJECT_LOOKUP_FAILED', 'Cannot verify the bound project root.');
-    return root;
-  }
-
   async resolveProjectRootDir(projectId: string): Promise<string | undefined> {
-    if (this.origin) {
-      const root = await this.bindingRoot(projectId).catch(ignoreNonLibraryError);
-      if (root) return root;
+    if (this.mode === 'http' && this.origin) {
+      const res = await this.request(`${this.origin}/api/projects/${encodeURIComponent(projectId)}`).catch(ignoreNonLibraryError);
+      if (res?.ok) {
+        const data = (await res.json().catch(() => null)) as { project?: { rootDir?: string } } | null;
+        if (typeof data?.project?.rootDir === 'string' && data.project.rootDir) {
+          return data.project.rootDir;
+        }
+      }
     }
     const listed = await this.callTool<{ projects?: Array<{ id: string; rootDir?: string }> }>('opentv_list_projects', {
       limit: 200,

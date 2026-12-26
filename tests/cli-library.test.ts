@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
-import { createServer, request } from 'node:http';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -43,7 +43,7 @@ async function fixture(t: TestContext) {
   });
   await mkdir(profile);
   function cli(...args: string[]) {
-    return new Promise<{ exit: number; data?: { projectsDir?: string }; error?: { code: string; message: string } }>((resolve, reject) => {
+    return new Promise<{ exit: number; data?: { projectsDir?: string; projectId?: string }; error?: { code: string; message: string } }>((resolve, reject) => {
       execFile(process.execPath, ['--experimental-strip-types', path.resolve('cli/index.ts'), ...args],
         { cwd: home, env, timeout: 30_000 }, (error, stdout, stderr) => {
           try {
@@ -58,13 +58,8 @@ async function fixture(t: TestContext) {
   async function start() {
     await new ProjectStore(local, {}, env).createProject({ id: 'same', name: 'Earlier cut' });
     await new ProjectStore(active, {}, env).createProject({ id: 'same', name: 'Current cut' });
-    // Windows terminates a child immediately on kill('SIGTERM'). Dispatch the
-    // signal in-process there so the real shutdown handler can clean up.
-    const signalHandler = "process.on('message', () => process.emit('SIGTERM'))";
-    const preload = process.platform === 'win32'
-      ? ['--import=data:text/javascript,' + encodeURIComponent(signalHandler)] : [];
-    const server = spawn(process.execPath, [...preload, '--experimental-strip-types', 'server/index.ts'], {
-      env: { ...env, OPENTV_PROJECTS_DIR: active, OPENTV_PORT: '0' }, stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
+    const server = spawn(process.execPath, ['--experimental-strip-types', 'server/index.ts'], {
+      env: { ...env, OPENTV_PROJECTS_DIR: active, OPENTV_PORT: '0' }, stdio: ['ignore', 'ignore', 'inherit'],
     });
     const closed = once(server, 'close');
     cleanup.push(async () => {
@@ -76,19 +71,19 @@ async function fixture(t: TestContext) {
     assert.equal(record.pid, server.pid);
     assert.equal(record.projectsDir, active);
     assert.equal((await cli('project', 'use', 'same')).exit, 0);
-    assert.equal((await cli('project', 'export', '--out', out)).exit, 0);
+    const exported = await cli('project', 'export', '--out', out);
+    assert.equal(exported.exit, 0);
+    assert.equal(exported.data?.projectsDir, active);
     const archive = await readFile(out);
     const original = await readFile(binding);
     assert.equal(JSON.parse(original.toString()).projectName, 'Current cut');
     assert.ok((await JSZip.loadAsync(archive)).file('current-cut/project.json'));
     return {
-      record, original,
-      async stop(signal: 'SIGTERM' | 'SIGKILL') {
-        if (signal === 'SIGTERM' && process.platform === 'win32') server.send('stop');
-        else server.kill(signal);
-        const [code] = await closed;
-        if (signal === 'SIGTERM') assert.equal(code, 0);
-        assert.equal(existsSync(runtime), signal === 'SIGKILL');
+      record,
+      async stop() {
+        server.kill('SIGKILL');
+        await closed;
+        assert.ok(existsSync(runtime));
       },
       async unchanged() {
         assert.deepEqual(await readFile(out), archive);
@@ -99,36 +94,28 @@ async function fixture(t: TestContext) {
   return { home, active, local, runtime, out, binding, cli, start, cleanup };
 }
 
-test('a clean stop cannot redirect a bound project to a same-ID local copy', async t => {
-  const { active, local, out, binding, cli, start } = await fixture(t);
-  const { stop, unchanged, original } = await start();
-  await stop('SIGTERM');
-  for (const args of [
-    ['project', 'export', '--out', out], ['project', 'export', 'same', '--out', out],
-    ['project', 'use', 'same'], ['project', 'unuse'], ['canvas', 'list'],
-    ['project', 'create', 'Other', '--use'], ['project', 'import', out, '--use'],
-    ['canvas', 'create', 'Extra', '--use', '--local'],
-  ]) {
-    const result = await cli(...args);
-    assert.equal(result.exit, 1, args.join(' '));
-    assert.equal(result.error?.code, 'library_stale');
-    assert.match(result.error?.message ?? '', /binding/i);
-    await unchanged();
-  }
-  assert.equal(JSON.parse(original.toString()).projectsDir, active);
-  assert.equal((await cli('project', 'export', '--out', out, '--local', '--projects-dir', active)).data?.projectsDir, active);
-  assert.equal((await cli('project', 'unuse', '--projects-dir', active)).exit, 0);
-  const explicit = await cli('project', 'export', 'same', '--out', out);
-  assert.equal(explicit.data?.projectsDir, local);
-  assert.ok((await JSZip.loadAsync(await readFile(out))).file('earlier-cut/project.json'));
-  assert.equal((await cli('project', 'import', out, '--use')).exit, 0);
-  assert.equal(JSON.parse(await readFile(binding, 'utf8')).projectsDir, local);
+test('a v0.1.13 canvas binding can point to project B while retaining project A’s root', async t => {
+  const { local, binding, cli } = await fixture(t);
+  const store = new ProjectStore(local);
+  const first = await store.createProject({ name: 'First' });
+  const second = await store.createProject({ name: 'Second' });
+  const original = JSON.stringify({
+    projectId: second.project.id, canvasId: second.canvas.id, rootDir: first.project.rootDir,
+  });
+  await writeFile(binding, original);
+  assert.equal((await cli('canvas', 'list')).data?.projectId, second.project.id);
+  assert.equal(await readFile(binding, 'utf8'), original);
+  assert.equal((await cli('project', 'use', second.project.id)).exit, 0);
+  assert.equal(JSON.parse(await readFile(binding, 'utf8')).rootDir, second.project.rootDir);
+  await writeFile(binding, original);
+  assert.equal((await cli('project', 'unuse')).exit, 0);
+  assert.equal(existsSync(binding), false);
 });
 
 test('a killed server and a reused port never receive a project upload', async t => {
   const { runtime, out, cli, start, cleanup } = await fixture(t);
   const { record, stop, unchanged } = await start();
-  await stop('SIGKILL');
+  await stop();
   let response = { status: 200, body: 'ok', type: 'text/plain' };
   let firstHealthy = false;
   let bytes = 0;
@@ -182,33 +169,12 @@ test('a killed server and a reused port never receive a project upload', async t
   await unchanged();
 });
 
-test('old bindings remain usable without silently adopting a different same-ID project', async t => {
-  const { cli, binding, local, active, start, out } = await fixture(t);
-  const { stop, original } = await start();
-  await stop('SIGTERM');
-  const legacy = JSON.parse(original.toString());
-  delete legacy.projectsDir;
-  const bytes = JSON.stringify(legacy);
-  await writeFile(binding, bytes);
-  assert.equal((await cli('project', 'export', '--out', out, '--projects-dir', active)).exit, 0);
-  assert.equal((await cli('project', 'use', 'same')).error?.code, 'library_stale');
-  assert.equal(await readFile(binding, 'utf8'), bytes);
-  const minimal = JSON.stringify({ projectId: 'same' });
-  await writeFile(binding, minimal);
-  assert.equal((await cli('canvas', 'list')).exit, 0);
-  assert.equal(await readFile(binding, 'utf8'), minimal);
-  assert.equal((await cli('project', 'create', 'New', '--use')).exit, 0);
-  assert.equal(JSON.parse(await readFile(binding, 'utf8')).projectsDir, local);
-});
-
 test('remote and legacy servers bind without a local PID or a local library', async t => {
   const { binding, local, cli, cleanup } = await fixture(t);
   let health = '';
-  let requests = 0;
   const server = createServer((req, res) => {
     req.resume();
     if (req.url?.endsWith('/api/health')) return res.end(health);
-    requests++;
     res.end(JSON.stringify({ result: { structuredContent: { project: { id: 'same' } } } }));
   });
   server.listen(0, '127.0.0.1');
@@ -223,13 +189,9 @@ test('remote and legacy servers bind without a local PID or a local library', as
     JSON.stringify({ ...hostedHealth, projectsDir: local })]) {
     assert.equal((await remote('project', 'use', 'same')).exit, 0);
     const original = await readFile(binding, 'utf8');
-    assert.equal(typeof JSON.parse(original).serverId, 'string');
+    assert.equal(JSON.parse(original).projectId, 'same');
     assert.ok(!original.includes(origin));
     assert.equal((await remote('canvas', 'list')).exit, 0);
-    const before = requests;
-    assert.equal((await cli('project', 'unuse', '--local')).error?.code, 'library_stale');
-    assert.equal(requests, before);
-    assert.equal(await readFile(binding, 'utf8'), original);
     assert.equal((await remote('project', 'unuse')).exit, 0);
     assert.equal(existsSync(local), false);
   }
@@ -238,7 +200,7 @@ test('remote and legacy servers bind without a local PID or a local library', as
 test('a live runtime PID and directory-free health require an OpenTV identity response before upload', async t => {
   const { runtime, out, cli, start, cleanup } = await fixture(t);
   const { record, stop, unchanged } = await start();
-  await stop('SIGKILL');
+  await stop();
   await writeFile(runtime, JSON.stringify({ ...record, pid: process.pid }));
   const requests: string[] = [];
   let bytes = 0;
@@ -264,83 +226,4 @@ test('a live runtime PID and directory-free health require an OpenTV identity re
   assert.deepEqual(requests, [...pair, ...pair]);
   assert.equal(bytes, 0);
   await unchanged();
-});
-
-test('a root-only binding checks linked projects after Studio stops', async t => {
-  const { home, local, binding, cli, out, start } = await fixture(t);
-  const { original, stop } = await start();
-  await stop('SIGTERM');
-  const backup = path.join(home, 'external backup');
-  await rename(path.join(local, 'same'), backup);
-  await new ProjectStore(local).linkFolder(backup);
-  const legacy = JSON.parse(original.toString());
-  delete legacy.projectsDir;
-  const bytes = JSON.stringify(legacy);
-  await writeFile(binding, bytes);
-  const archive = await readFile(out);
-  for (const args of [['export', '--out', out], ['use', 'same'], ['unuse']]) {
-    const result = await cli('project', ...args);
-    assert.equal(result.error?.code, 'library_stale');
-    assert.match(result.error.message, /--projects-dir/);
-    assert.equal(await readFile(binding, 'utf8'), bytes);
-    assert.deepEqual(await readFile(out), archive);
-  }
-  await writeFile(binding, JSON.stringify({ ...legacy, rootDir: backup }));
-  assert.equal((await cli('canvas', 'list')).exit, 0);
-  const missing = JSON.stringify({ ...legacy, projectId: 'missing' });
-  await writeFile(binding, missing);
-  assert.equal((await cli('project', 'create', 'New', '--use')).error?.code, 'library_stale');
-  assert.equal(await readFile(binding, 'utf8'), missing);
-  assert.equal((await cli('project', 'use', 'same')).exit, 0);
-  await writeFile(binding, missing);
-  assert.equal((await cli('project', 'unuse')).exit, 0);
-});
-
-test('a binding survives the same local or remote endpoint starting to advertise its library', async t => {
-  const { binding, cli, start, cleanup, active } = await fixture(t);
-  const { record } = await start();
-  await rm(binding);
-  let hidden = true;
-  const proxy = createServer((req, res) => {
-    const route = req.url?.replace(/^\/studio/, '');
-    if (hidden && route === '/api/health') return res.end(JSON.stringify(hostedHealth));
-    const upstream = request(record.origin + route, { method: req.method, headers: { ...req.headers, host: new URL(record.origin).host } },
-      response => response.pipe(res.writeHead(response.statusCode!, response.headers)));
-    req.pipe(upstream);
-  });
-  proxy.listen(0, '127.0.0.1');
-  await once(proxy, 'listening');
-  cleanup.push(() => new Promise<void>(resolve => proxy.close(() => resolve())));
-  const address = proxy.address();
-  assert.ok(address && typeof address === 'object');
-  for (const prefix of ['', '/studio']) {
-    const url: string = 'http://127.0.0.1:' + address.port + prefix;
-    const run = (...args: string[]) => cli(...args, '--server-url', url);
-    hidden = true;
-    assert.equal((await run('project', 'use', 'same')).exit, 0);
-    const bytes = await readFile(binding);
-    assert.equal(JSON.parse(bytes.toString()).projectsDir, undefined);
-    hidden = false;
-    assert.equal((await run('canvas', 'list')).exit, 0);
-    assert.deepEqual(await readFile(binding), bytes);
-    assert.equal((await run('project', 'use', 'same')).exit, 0);
-    assert.equal(JSON.parse(await readFile(binding, 'utf8')).projectsDir, active);
-    // The endpoint can also stop advertising it after an upgrade.
-    const reported = await readFile(binding);
-    hidden = true;
-    assert.equal((await run('canvas', 'list')).exit, 0);
-    assert.deepEqual(await readFile(binding), reported);
-    assert.equal((await run('project', 'use', 'same')).exit, 0);
-    await writeFile(binding, reported);
-    assert.equal((await run('project', 'unuse')).exit, 0);
-    const moved = JSON.stringify({ ...JSON.parse(reported.toString()), rootDir: active + '-other' });
-    await writeFile(binding, moved);
-    for (const sub of [['canvas', 'list'], ['project', 'use', 'same'], ['project', 'unuse']]) {
-      assert.equal((await run(...sub)).error?.code, 'library_stale');
-    }
-    assert.equal(await readFile(binding, 'utf8'), moved);
-    await writeFile(binding, bytes);
-    assert.equal((await run('project', 'unuse')).exit, 0);
-    assert.equal(existsSync(binding), false);
-  }
 });
