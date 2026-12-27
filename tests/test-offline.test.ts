@@ -92,6 +92,36 @@ test('the offline runner preserves an explicit cache and respects opt-out and co
   }
 });
 
+test('the Node pool starts listed long files first and never runs live cases', t => {
+  const box = sandbox(t);
+  Object.assign(box.env, { OPENTV_TEST_CONCURRENCY: '1' });
+  mkdirSync(join(box.cwd, 'tests/agent-models'));
+  const live = liveCases.map(pattern => pattern.slice(1) + ' fixture');
+  for (const name of ['aaa', 'account-text']) {
+    writeFileSync(join(box.cwd, 'tests/agent-models', name + '.test.ts'), `
+      import { test } from 'node:test';
+      import { appendFileSync } from 'node:fs';
+      appendFileSync('order', '${name} ');
+      for (const title of ${JSON.stringify(live)}) test(title, () => appendFileSync('live', title));
+    `);
+  }
+  const result = box.run();
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.equal(readFileSync(join(box.cwd, 'order'), 'utf8'), 'account-text aaa ');
+  assert.equal(existsSync(join(box.cwd, 'live')), false);
+  assert.match(readFileSync(join(box.cwd, 'artifacts/node.tap'), 'utf8'), /^# fail 0$/m);
+});
+
+test('a hung Node file is stopped and fails the run', t => {
+  const box = sandbox(t);
+  Object.assign(box.env, { OPENTV_TEST_FILE_TIMEOUT_MS: '2000' });
+  writeFileSync(join(box.cwd, 'tests/agents/hung.test.ts'),
+    `import { test } from 'node:test'; test('hung', () => new Promise(() => { setInterval(() => {}, 1000); }));`);
+  const result = box.run();
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+  assert.match(result.stdout, /timed out after 2000ms/);
+});
+
 test('browser files are excluded from Node and partitioned exactly once, including fixture launches', t => {
   const box = sandbox(t);
   box.fixture('node', '');
