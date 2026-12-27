@@ -35,7 +35,7 @@ jobs:
       - name: Check whether the audit inputs changed
         id: inputs
         run: |
-          if git diff --quiet --no-renames HEAD^1 HEAD -- '*package.json' '*package-lock.json' '*.npmrc' \
+          if git diff --quiet --no-renames HEAD^1 HEAD -- '*package.json' '*package-lock.json' '*npm-shrinkwrap.json' '*.npmrc' \
             scripts/ci/verify-lockfile-signatures.ts scripts/ci/retry-npm-attestation.cjs .github/workflows/dependency-review.yml; then
             echo "audit=false" >> "$GITHUB_OUTPUT"
           else

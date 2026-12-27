@@ -237,12 +237,14 @@ jobs:
           printf '%s\n' "run_core=$run_core" "run_readme=$run_readme" "run_guidance=$run_guidance" "run_release=$run_release" "run_supply_chain=$run_supply_chain" "run_browser=$run_browser" "run_heavy_3d=$run_heavy_3d" "run_desktop=$run_desktop" "run_product=$run_product" "run_ui_lint=$run_ui_lint" "run_templates=$run_templates" "run_agents=$run_agents" >> "$GITHUB_OUTPUT"
           echo "Scope: run_core=$run_core run_readme=$run_readme run_guidance=$run_guidance run_release=$run_release run_supply_chain=$run_supply_chain run_browser=$run_browser run_heavy_3d=$run_heavy_3d run_desktop=$run_desktop run_product=$run_product run_ui_lint=$run_ui_lint run_templates=$run_templates run_harness=$run_harness run_agents=$run_agents"
 
-      # Compare the PR merge commit with its base parent. The merge queue always runs Windows.
+      # Compare the PR merge commit with its base parent. Only PRs may skip
+      # Windows, and main when it reuses a queue run.
       - name: Detect Windows scope
         id: windows
-        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        env:
+          QUEUE_RUN: ${{ steps.queue.outputs.run }}
         run: |
-          if [[ "$GITHUB_EVENT_NAME" != merge_group ]] && git diff --quiet --no-renames HEAD^1 HEAD -- \
+          if [[ -n "$QUEUE_RUN" ]] || { [[ "$GITHUB_EVENT_NAME" == pull_request ]] && git diff --quiet --no-renames HEAD^1 HEAD -- \
             desktop server shared packages/opentv mcp integrations/dsh \
             package.json package-lock.json scripts/local-h3 scripts/windows-signing \
             'scripts/*mcp.ts' 'scripts/test-*.mjs' tests/agents tests/agent-models tests/fixtures \
@@ -259,7 +261,7 @@ jobs:
             tests/dsh-integration.test.ts tests/local-h3.test.ts .github/workflows/ci.yml \
             'tsconfig*.json' .github/actions/setup-test-browser web/src/components/agent web/src/components/settings \
             web/src/platform web/src/store/useAppStore.ts web/src/store/agentSend.ts \
-            ':(exclude,icase)*.md' ':(exclude,icase)*.mdx' ':(exclude)*.css'; then
+            ':(exclude,icase)*.md' ':(exclude,icase)*.mdx' ':(exclude)*.css'; }; then
             echo "run_windows=false" >> "$GITHUB_OUTPUT"
           else
             echo "run_windows=true" >> "$GITHUB_OUTPUT"
@@ -605,6 +607,13 @@ jobs:
         with:
           suite: browser-2
           run: ${{ needs.scope.outputs.queue_run }}
+      - name: Keep the queue run's agents-Linux history on main
+        if: needs.scope.outputs.queue_run != ''
+        continue-on-error: true
+        uses: ./.github/actions/offline-history
+        with:
+          suite: agents-Linux
+          run: ${{ needs.scope.outputs.queue_run }}
       - name: Upload core test log
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -734,6 +743,13 @@ jobs:
         run: |
           mkdir -p "$HOME" "$APPDATA" "$LOCALAPPDATA" "$XDG_CONFIG_HOME" "$AMR_HOME"
           node scripts/test-offline.mjs --agents
+      - name: Report agent test history
+        if: ${{ !cancelled() && matrix.shard == 2 && needs.scope.outputs.run_agents != 'false' }}
+        continue-on-error: true
+        uses: ./.github/actions/offline-history
+        with:
+          suite: agents-Linux
+          results: test-results/agents
       - name: Upload browser diagnostics
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -747,9 +763,7 @@ jobs:
     name: Windows platform tests
     needs: scope
     # Also run if planning failed: a skipped required check would count as passed.
-    if: >-
-      ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') &&
-      github.event.pull_request.draft != true && needs.scope.outputs.run_windows != 'false' }}
+    if: ${{ !cancelled() && github.event.pull_request.draft != true && needs.scope.outputs.run_windows != 'false' }}
     runs-on: windows-2025
     timeout-minutes: 15
     steps:

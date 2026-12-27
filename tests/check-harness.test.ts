@@ -165,10 +165,10 @@ test('Windows and lockfile scopes skip only unrelated changes and run after a di
   const { git, commit, run, read } = fixture(t);
   const review = parse(readFileSync('.github/workflows/dependency-review.yml', 'utf8')).jobs.review;
   const step = (job: { steps: { id?: string; run: string }[] }, id: string) => job.steps.find(s => s.id === id)!.run;
-  const scopes = (event = 'pull_request') => {
+  const scopes = (event = 'pull_request', queueRun = '') => {
     writeFileSync(join(git('rev-parse', '--show-toplevel'), 'output'), '');
     for (const script of [step(jobs.scope, 'windows'), step(review, 'inputs')]) {
-      const result = run(`GITHUB_EVENT_NAME="$1"\n${script}`, event);
+      const result = run(`GITHUB_EVENT_NAME="$1" QUEUE_RUN="$2"\n${script}`, event, queueRun);
       assert.equal(result.status, 0, result.log);
     }
     return read('output').split(/\r?\n/);
@@ -182,15 +182,16 @@ test('Windows and lockfile scopes skip only unrelated changes and run after a di
   };
   change('web/src/pages/Home.tsx');
   assert.deepEqual(scopes(), ['run_windows=false', 'audit=false']);
-  assert.deepEqual(scopes('merge_group'), ['run_windows=true', 'audit=false']);
+  for (const event of ['merge_group', 'push']) assert.deepEqual(scopes(event), ['run_windows=true', 'audit=false'], event);
   for (const [file, windows, audit] of [
     ['server/index.ts', true, false], ['web/src/components/agent/Panel.tsx', true, false], ['desktop/README.md', false, false],
     ['.github/workflows/ci.yml', true, false], ['integrations/dsh/package-lock.json', true, true],
-    ['packages/opentv/.npmrc', true, true], ['scripts/ci/verify-lockfile-signatures.ts', false, true],
+    ['packages/opentv/.npmrc', true, true], ['npm-shrinkwrap.json', false, true], ['scripts/ci/verify-lockfile-signatures.ts', false, true],
   ] as const) {
     change(file);
     assert.deepEqual(scopes(), [`run_windows=${windows}`, `audit=${audit}`], file);
   }
+  assert.deepEqual(scopes('push', '123')[0], 'run_windows=false');
   git('checkout', '-q', '--orphan', 'orphan');
   commit('root');
   assert.deepEqual(scopes(), ['run_windows=true', 'audit=true']);
