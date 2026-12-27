@@ -7,7 +7,7 @@ import type { CanvasNodeData, ModelDescriptor, ProviderConfig } from '../../shar
 import { validateProviderMediaInput } from '../media/validate-media.ts';
 import type { VideoEditInputs } from '../workflows/execution-provider.ts';
 import type { explicitFrameIssue } from '../../shared/video-frames.ts';
-import type { BeforeVideoDispatch, VideoQueueStateEvent } from './opendesign.ts';
+import { videoImageLimitError, type BeforeVideoDispatch, type VideoQueueStateEvent } from './opendesign.ts';
 import type { VideoReceipt } from './media-recovery.ts';
 
 export interface VideoGenerationRequest {
@@ -72,7 +72,10 @@ export function shouldCheckVideoReferences(providers: ProviderConfig[], model: s
 export async function preflightVideoReferenceCount(model: ModelDescriptor, provider: ProviderConfig, data: CanvasNodeData, count: number) {
   if (provider.kind === 'opendesign-account') {
     const issue = referenceImageIssue(data, model, count);
-    if (issue) throw new NodeValidationError(validationMessage(issue, 'en-US'), issue);
+    if (issue) {
+      const message = videoImageLimitError(model.id, count, model) ?? validationMessage(issue, 'en-US');
+      throw new NodeValidationError(message, issue);
+    }
   }
   const engine = provider.kind === 'local-video' ? detectLocalVideoEngine(provider) : undefined;
   if (engine === 'comfyui' || engine === 'freevideo') {

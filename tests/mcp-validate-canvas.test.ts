@@ -384,7 +384,9 @@ if (import.meta.main) describe('opentv_validate_canvas', () => {
     assert.equal(report.issues[0].nodeId, shot.id);
     assert.equal(report.issues[0].code, 'video_ref_unsupported');
     assert.equal(images, 0);
-    await assert.rejects(deps.executor.runWorkflow(...ids, { all: true }), { code: 'video_ref_unsupported' });
+    await assert.rejects(deps.executor.runWorkflow(...ids, { all: true }), {
+      code: 'video_ref_unsupported', message: /Shot 最多支持 2 张输入图片/,
+    });
     assert.equal(images, 0);
     assert.equal(video.mock.callCount(), 0);
 
