@@ -54,3 +54,15 @@ test('an unlabelled binary sidecar does not discard the frames beside it', async
   const outputs = await collect([['frame.png', 'image/png', VALID_PNG_BUFFER], ['ComfyUI_00001_.latent', 'application/octet-stream', latent]], true);
   assert.deepEqual(outputs.map(o => o.buffer), [VALID_PNG_BUFFER]);
 });
+
+test('an image in the middle of a batch keeps its place without an image label', async () => {
+  const avif = hex('000000186674797061766966');
+  for (const [name, header, bytes] of [
+    ['frame.avif', 'application/octet-stream', avif], ['frame', '', avif], ['frame.svg', 'text/plain', Buffer.from(svg)],
+  ] as File[]) {
+    const files: File[] = [['first.png', 'image/png', VALID_PNG_BUFFER], [name, header, bytes], ['last.jpg', 'image/jpeg', makeValidJpeg()]];
+    const outputs = await collect(files, true);
+    assert.deepEqual(outputs.map(o => o.buffer), files.map(([, , file]) => file));
+    assert.equal(outputs[1].mimeType, bytes === avif ? 'image/avif' : 'image/svg+xml');
+  }
+});

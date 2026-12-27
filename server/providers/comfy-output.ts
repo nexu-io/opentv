@@ -171,11 +171,15 @@ function matchingComfyMime(buffer: Buffer, header: string | null, filename: stri
 const extraSidecars = new Set(['.jsonl', '.xml', '.yaml', '.yml', '.log']);
 
 // ComfyUI can list different media under the same key. Use the history metadata even when /view fails.
-function couldBeImage({ filename, format }: ComfyHistoryOutputItem) {
-  const kind = classifyDroppedFile(filename, typeof format === 'string' ? format : undefined)?.assetKind;
+function mediaKind({ filename, format }: ComfyHistoryOutputItem) {
+  return classifyDroppedFile(filename, typeof format === 'string' ? format : undefined)?.assetKind;
+}
+
+function couldBeImage(item: ComfyHistoryOutputItem) {
+  const kind = mediaKind(item);
   if (kind) return kind === 'image';
   // Keep unlabelled candidates in the batch so a failed download cannot shift later frames.
-  return !extraSidecars.has(path.extname(filename).toLowerCase());
+  return !extraSidecars.has(path.extname(item.filename).toLowerCase());
 }
 
 // An error page can have any label, and even the MIME type of the clip. Every video
@@ -223,18 +227,22 @@ export async function collectComfyOutputs(
       const { buffer, header, sourceUrl } = file;
       // An empty file can come from a placeholder node, so it is not a failed clip.
       const failedClip = !image && isText(buffer) && (declaresVideo(item) || /^video\//i.test(header?.trim() ?? ''));
-      const mimeType = matchingComfyMime(buffer, header, filename, image);
-      if (mimeType && !failedClip && (!image || localOutputImageMime(buffer))) {
+      const mimeType = image ? localOutputImageMime(buffer) : matchingComfyMime(buffer, header, filename);
+      if (mimeType && !failedClip) {
         outputs.push({ buffer, mimeType, sourceUrl });
         continue;
       }
       const declared = matchingComfyMime(Buffer.from([0]), null, filename, image)
-        || matchingComfyMime(Buffer.from([0]), header, '', image);
+        || matchingComfyMime(Buffer.from([0]), header, '', image)
+        || (image && mediaKind(item) === 'image');
       if (!declared && matchingComfyMime(buffer, header, filename, !image)) continue;
       const error = Object.assign(new Error('Local generation completed without usable output'), { code: 'LOCAL_OUTPUT_INVALID' });
       if (batch === saved) invalidOutput ??= error;
-      const otherMedia = /^(audio|video)\//i.test(header?.trim() ?? '');
-      if (checkImageSlot && (declared || /^text\//i.test(header?.trim() ?? '') || (!otherMedia && invalidLocalImage(buffer)))) missingOutput ??= error;
+      const type = header?.trim() ?? '';
+      // Latents and other binary sidecars are not text, so they never hold an image's place.
+      const errorText = image && (isText(buffer) || invalidLocalImage(buffer));
+      if (checkImageSlot && (declared || /^text\//i.test(type) || (errorText && !/^(audio|video)\//i.test(type)))) missingOutput ??= error;
+      else if (errorText && /^image\//i.test(type)) missingOutput ??= error;
       if (failedClip) missingOutput ??= error;
     }
     if (outputs.length) {

@@ -229,6 +229,42 @@ it('keeps a saved frame when ComfyUI returns documents and still accepts a valid
   assert.deepEqual(result.outputs.map(o => o.buffer), [png]);
 });
 
+for (const engine of ['comfyui', 'freevideo']) for (const [format, mime] of [
+  [undefined, undefined], [undefined, 'application/octet-stream'],
+  ['image/png', undefined], ['image/png', 'application/octet-stream'], ['text/plain', 'image/png'],
+]) {
+  it(`${engine} keeps all saved frames when an unlabelled middle image is a text error (history ${format}, header ${mime})`, async t => {
+    const dir = await mkdtemp(join(tmpdir(), 'comfy-text-'));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    const paths = ['frame.png', 'frame-2.png', 'frame-3.png'].map(name => join(dir, name));
+    const previous = paths.map((_, i) => makeValidPng(0, 0, i + 1));
+    await Promise.all(paths.map((path, i) => writeFile(path, previous[i])));
+    const frames = paths.map((_, i) => makeValidPng(i + 1, 0, 0));
+    const files: Candidate[] = frames.map((frame, i) => [i + '.png', frame, 'image/png']);
+    const latent = Buffer.concat([Buffer.from([0x40, 0, 0, 0, 0, 0, 0, 0]), Buffer.from('{"latent_tensor":{}}')]);
+    files[1] = ['unlabelled', frames[1], mime, 200, 'output', format];
+    files.push(['ComfyUI_00001_.latent', latent, 'application/octet-stream']);
+    const { baseUrl } = await workflow(t, files);
+    const service = new ProviderService(join(dir, 'config.json'));
+    const providerId = 'local-minimax-h3';
+    await service.upsertProvider({ id: providerId, kind: 'local-video', name: 'Test', enabled: true,
+      baseUrl, notes: 'engine=' + engine });
+    const run = () => service.generateImage({
+      providerId, model: 'local/minimax-h3-image', prompt: 'blue', saveToPath: paths[0],
+    });
+    const saved = () => Promise.all(paths.map(path => readFile(path)));
+    const utf16 = Buffer.from('Bad Gateway', 'utf16le');
+    for (const body of [utf16, Buffer.from(utf16).swap16(), Buffer.from('503 unavailable')]) {
+      files[1][1] = body;
+      await assert.rejects(run(), { code: 'LOCAL_OUTPUT_INVALID' });
+      assert.deepEqual(await saved(), previous);
+    }
+    files[1][1] = frames[1];
+    await run();
+    assert.deepEqual(await saved(), frames);
+  });
+}
+
 for (const [engine, type, slot] of [
   ['comfyui', 'output', 1], ['freevideo', 'output', 0], ['freevideo', 'output', 1],
   ['comfyui', 'temp', 1], ['freevideo', 'temp', 1],
