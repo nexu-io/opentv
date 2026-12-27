@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { normalize } from 'node:path';
 import { test } from 'node:test';
 import { callOpenTvMcpTool, createDefaultMcpDeps } from '../server/mcp/tools.ts';
 import { VALID_PNG_BUFFER } from './fixtures/media.ts';
@@ -72,7 +73,7 @@ for (const [source, batchCount, atlas] of [
     assert.equal(report.valid, true, JSON.stringify(report.issues));
     assert.equal(image.mock.callCount(), legacy ? batchCount : 2);
     const { nodes } = await store.getCanvas(project.id, canvas.id);
-    const frame = (id: string, index = 0) => nodes.find(n => n.id === id)!.data.outputAssets![index].relativePath;
+    const frame = (id: string, index = 0) => normalize(nodes.find(n => n.id === id)!.data.outputAssets![index].relativePath);
     assert.equal(video.mock.callCount(), 1);
     const [request] = video.mock.calls[0].arguments;
     assert.ok(String(request.image).endsWith(frame(legacy || omitted ? source : 'first_frame')));

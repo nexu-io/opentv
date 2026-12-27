@@ -1,5 +1,4 @@
 import { normalizeGroups } from '../../shared/canvas-groups.ts';
-import { computeCanvasRevision } from './canvas-revision.ts';
 import { withFileLock } from './project-file-lock.ts';
 import { LibraryWriter } from './library-lock.ts';
 import { readIssueCode, readRegistry } from './listing.ts';
@@ -291,31 +290,8 @@ export interface SaveAssetBufferOptions {
   durationSec?: number;
 }
 
-export const CANVAS_REVISION_PATTERN = /^[a-f0-9]{64}$/;
-
-export { computeCanvasRevision } from './canvas-revision.ts';
-
-export class CanvasRevisionConflictError extends Error {
-  readonly code = 'CANVAS_REVISION_CONFLICT';
-  readonly expectedRevision: string;
-  readonly currentRevision: string;
-
-  constructor(expectedRevision: string, currentRevision: string) {
-    super(
-      `Canvas revision conflict: expected ${expectedRevision}, but current canvas revision is ${currentRevision}. Re-read the canvas before writing.`,
-    );
-    this.name = 'CanvasRevisionConflictError';
-    this.expectedRevision = expectedRevision;
-    this.currentRevision = currentRevision;
-  }
-}
-
-export interface CanvasWriteOptions {
-  expectedRevision?: string;
-  preserveLipsyncConflicts?: boolean;
-  /** Runs synchronously after canvas replacement, before updating project metadata. */
-  onCanvasCommit?: () => void;
-}
+import { CANVAS_REVISION_PATTERN, CanvasRevisionConflictError, computeCanvasRevision, type CanvasWriteOptions } from './canvas-revision.ts';
+export { CANVAS_REVISION_PATTERN, CanvasRevisionConflictError, computeCanvasRevision, type CanvasWriteOptions };
 
 // Hash the same relative references on read, save and optimistic revision checks.
 function attachCanvasRevision(doc: CanvasDocument): CanvasDocument {
@@ -1095,7 +1071,7 @@ export class ProjectStore {
 
     this.notifyWrite(project.id);
     if (patch.nodes) await this.archiveRemovedTakes(project, existing.nodes, updated.nodes);
-    await this.files.writeJsonAtomic(absPath, updated, options?.onCanvasCommit);
+    await this.files.writeJsonAtomic(absPath, updated, () => options?.onCanvasCommit?.(updated));
     await this.files.writeJsonAtomic(path.join(project.rootDir, 'project.json'), {
       ...project,
       canvases: nextCanvases,

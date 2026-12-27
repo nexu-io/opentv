@@ -1,7 +1,7 @@
 import { detectLocalVideoEngine, parseLocalVideoNotes, type LocalVideoEngine } from '../../shared/local-video-engine.ts';
 import { h3ReferenceImages, probeH3cWeights, readH3Output, resolveH3cExecutable, writeH3Input } from './h3-cli.ts';
 import { checkLocalImageEndpoint, LocalImageError, localImageFetch } from './local-image.ts';
-import { readLocalImageOutputs } from './local-image-output.ts';
+import { downloadLocalImage, readLocalImageOutputs } from './local-image-output.ts';
 import { withComfyPromptCancellation } from './comfy-cancel.ts';
 import { localFailure, localFileFailure, localResponseError } from './local-diagnostics.ts';
 import { buildComfyImageWorkflow, prepareComfyImageWorkflow, prepareComfyVideoWorkflow, type PreparedImageWorkflow } from './comfy-workflow.ts';
@@ -866,18 +866,12 @@ export async function generateLocalImage(
       }),
       signal: withTimeout(opts.signal, 120_000),
     });
-    const outputs = await readLocalImageOutputs(res, async url => {
+    const outputs = await readLocalImageOutputs(res, url => {
       const dlUrl = new URL(url, `${baseUrl}/`).toString();
-      const dl = await fetch(dlUrl, {
+      return downloadLocalImage(dlUrl, {
         headers: buildAuthHeaders(opts.apiKey),
         signal: withTimeout(opts.signal, 60_000),
-      });
-      if (!dl.ok) throw localResponseError(dl.status, `Failed to download local image (${dl.status})`, 'output');
-      return {
-        buffer: Buffer.from(await dl.arrayBuffer()),
-        mimeType: dl.headers.get('content-type')?.split(';')[0]?.trim() || 'image/png',
-        sourceUrl: dlUrl,
-      };
+      }, 'local');
     });
     return { outputs };
   }

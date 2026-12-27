@@ -470,10 +470,9 @@ export async function stopAgentSession(
   const key = host.runKey(projectId, id);
   const rawKey = id === sessionId ? undefined : host.runKey(projectId, sessionId);
   const normalizedRequestId = expectedRequestId?.trim();
-  const releaseUnconditional = expectedRequestId === undefined ? host.waitingStarts.beginUnconditionalStop(key) : undefined;
-  const releaseRawUnconditional = expectedRequestId === undefined && rawKey
-    ? host.waitingStarts.beginUnconditionalStop(rawKey)
-    : undefined;
+  // Keep both keys protected through the active run's ownership check, abort and final save.
+  let releaseKey: (() => void) | undefined;
+  let releaseRaw: (() => void) | undefined;
   try {
   const drainUnconditionalPending = async () => {
     for (;;) {
@@ -501,8 +500,8 @@ export async function stopAgentSession(
       cancelledPending = true;
       if (autoDrain) cancelledAutoDrain = true;
     };
-    const releaseKey = host.funding.holdCancel(key, normalizedRequestId, onHoldCancel);
-    const releaseRaw = rawKey ? host.funding.holdCancel(rawKey, normalizedRequestId, onHoldCancel) : undefined;
+    releaseKey = host.funding.holdCancel(key, normalizedRequestId, onHoldCancel);
+    if (rawKey) releaseRaw = host.funding.holdCancel(rawKey, normalizedRequestId, onHoldCancel);
     try {
       for (;;) {
         let cancelledWaiting = false;
@@ -537,12 +536,12 @@ export async function stopAgentSession(
               return removed.session;
             });
             if (pendingEdit.ran) {
-              return pendingEdit.value ?? ((cancelledWaiting || cancelledPending) ? host.getMutableSession(projectId, id) : null);
+              return pendingEdit.value ?? ((cancelledWaiting || cancelledPending) ? await host.getMutableSession(projectId, id) : null);
             }
-            if (cancelledWaiting) return host.getMutableSession(projectId, id);
+            if (cancelledWaiting) return await host.getMutableSession(projectId, id);
             continue;
           }
-          if (cancelledWaiting) return host.getMutableSession(projectId, id);
+          if (cancelledWaiting) return await host.getMutableSession(projectId, id);
         }
         if (rawKey) await host.starting.get(rawKey);
         await host.starting.get(key);
@@ -588,8 +587,6 @@ export async function stopAgentSession(
         break;
       }
     } finally {
-      releaseKey();
-      releaseRaw?.();
       if (cancelledAutoDrain && resumeSnap?.state === 'idle' && resumeSnap.queuedMessages?.length
         && !host.activeRuns.has(key) && !host.starting.has(key)
         && !host.waitingStarts.hasActive(key) && !host.waitingStarts.hasUnconditionalStop(key)
@@ -598,6 +595,8 @@ export async function stopAgentSession(
       }
     }
   } else {
+    releaseKey = host.waitingStarts.beginUnconditionalStop(key);
+    if (rawKey) releaseRaw = host.waitingStarts.beginUnconditionalStop(rawKey);
     await drainUnconditionalPending();
   }
   const active = host.activeRuns.get(key);
@@ -692,8 +691,8 @@ export async function stopAgentSession(
     }
   }
   } finally {
-    releaseUnconditional?.();
-    releaseRawUnconditional?.();
+    releaseKey?.();
+    releaseRaw?.();
   }
 }
 

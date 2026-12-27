@@ -683,7 +683,7 @@ test('exact local model IDs take precedence over built-in aliases in the submitt
   const submitted: string[] = [];
   t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
     submitted.push(JSON.parse(String(init.body)).model);
-    return Response.json({ data: [{ b64_json: 'AQID' }] });
+    return Response.json({ data: [{ b64_json: makeValidPng().toString('base64') }] });
   });
   for (const model of ids) {
     const binding = await service.resolveNodeModelBinding({ nodeType: 'image', model, providerId: provider.id });
@@ -708,7 +708,7 @@ test('an unbound local path uses its exact registered owner across engines', asy
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
     if (init.method === 'OPTIONS' || init.method === 'GET') return new Response(null);
     calls.push([new URL(url).host, JSON.parse(String(init.body)).model]);
-    return Response.json({ data: [{ b64_json: 'AQID' }] });
+    return Response.json({ data: [{ b64_json: makeValidPng().toString('base64') }] });
   });
   await service.generateImage({ model, prompt: 'test' });
   assert.deepEqual(calls, [['localhost:8002', model]]);
@@ -817,7 +817,7 @@ test('optional discovery can be absent and cancellation during preflight never d
   t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
     if (init.method === 'POST') {
       submits++;
-      return Response.json({ data: [{ b64_json: 'AQID' }] });
+      return Response.json({ data: [{ b64_json: makeValidPng().toString('base64') }] });
     }
     if (submits) controller.abort();
     assert.equal(init.body, undefined);

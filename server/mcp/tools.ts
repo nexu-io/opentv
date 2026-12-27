@@ -3720,12 +3720,12 @@ async function invokeMcpTool(name: string, rawArgs: unknown, deps: McpDeps): Pro
     return { content: [{ type: 'text', text }], structuredContent: sanitize ? JSON.parse(text) : result };
   } catch (error) {
     // A failed response cannot prove a write or paid submission did not occur.
-    const retryAction: McpRetryAction = deps.signal?.aborted || error instanceof CancelledNodeRun ? 'cancelled'
-      : error instanceof CanvasRevisionConflictError ? 'refresh_canvas'
+    const retryAction: McpRetryAction = deps.signal?.aborted || deps.turn?.stopped || error instanceof CancelledNodeRun ? 'cancelled'
+      : error instanceof CanvasRevisionConflictError ? (error.turnLocked ? 'none' : 'refresh_canvas')
       : error instanceof z.ZodError || rejectedInputImage(error) ? 'fix_input'
       : (error instanceof MediaNodeBusyError && !error.needsChoice) || (attempts === 0 && error instanceof Error && 'code' in error && error.code === 'EBUSY') ? 'retry_later'
       : 'check_state';
-    const retry = mutation ? { retryable: retryAction === 'retry_later', retryAction } : {};
+    const retry = mutation ? { retryable: retryAction === 'retry_later', ...(retryAction === 'none' ? {} : { retryAction }) } : {};
     const message = needsLogin(error) && retryAction !== 'cancelled' ? accountHint(deps)
       : mutation ? mutationMessage(error, retryAction, name === 'opentv_import_asset')
       : diagnosticMessage(error, Boolean(deps.turn)) +

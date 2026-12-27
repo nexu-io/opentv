@@ -3,6 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { VALID_PNG_BUFFER } from './fixtures/media.ts';
 import { isolateLocalWorkflows } from './helpers/local-workflows.ts';
 import { createWorkflowProviderAdapter, ProviderService } from '../server/providers/store.ts';
 import { GenerationTrace } from '../server/generation-tracking.ts';
@@ -49,7 +50,7 @@ test('Tela without a base URL uses its own default for workflow probes and gener
   const calls: string[] = [];
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
     calls.push(url);
-    return Response.json({ data: init.method === 'POST' ? [{ b64_json: 'AQID' }] : [] });
+    return Response.json({ data: init.method === 'POST' ? [{ b64_json: VALID_PNG_BUFFER.toString('base64') }] : [] });
   });
   await validate([image('shot', model)], undefined, undefined, true);
   assert.deepEqual(calls.splice(0), ['http://127.0.0.1:8765/health', 'http://127.0.0.1:8765/v1/images/generations']);
@@ -63,7 +64,7 @@ test('Tela whitespace URL probes and submits to the same default address', async
   const urls: string[] = [];
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
     urls.push(url);
-    return Response.json({ data: init.method === 'POST' ? [{ b64_json: 'AQID' }] : [] });
+    return Response.json({ data: init.method === 'POST' ? [{ b64_json: VALID_PNG_BUFFER.toString('base64') }] : [] });
   });
   await validate([image('shot', model)], undefined, undefined, true);
   await service.generateImage({ providerId, model, prompt: 'Rain' });

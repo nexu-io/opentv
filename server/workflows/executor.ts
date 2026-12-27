@@ -2,7 +2,7 @@ import { rm } from '../projects/project-files.ts';
 import { expiredVideoSubmission } from '../../shared/video-order-inputs.ts';
 import { refreshVideoRetry, restoreOrderFailure } from './restore-order-failure.ts';
 import { recoveryWarning, nodeFailure, VideoOrderConfirmationError } from './failure-summary.ts';
-import { classifyNodeStatusPatch, retainOrderState, settledIdleStatus, staleErrorUpdates } from './node-status.ts';
+import { classifyNodeStatusPatch, finishUnstartedJob, retainOrderState, settledIdleStatus, staleErrorUpdates } from './node-status.ts';
 import { inputImageMessage, inputImageCode } from '../../shared/content-policy.ts';
 import { imageInputSnapshot, sameImageInputs } from '../../shared/rejected-image.ts';
 import type { ReferenceReview } from '../../shared/video-references.ts';
@@ -4374,17 +4374,7 @@ export class WorkflowExecutor {
               this.abortControllers.delete(entry.jobId);
               const existingJob = this.jobs.get(entry.jobId);
               if (existingJob && !existingJob.finishedAt) {
-                this.upsertJob({
-                  ...existingJob,
-                  status: entry.frameError ? 'error' : 'cancelled',
-                  progress: 100,
-                  queueAhead: undefined,
-                  queueReason: undefined,
-                  videoDispatch: undefined,
-                  error: entry.frameError,
-                  message: entry.frameError ?? '已取消',
-                  finishedAt: new Date().toISOString(),
-                });
+                this.upsertJob(finishUnstartedJob(existingJob, entry.frameError, cancellationMessage()));
               }
               cleanupPatch.set(entry.node.id, {
                 status: entry.frameError ? 'error' : settledIdleStatus,

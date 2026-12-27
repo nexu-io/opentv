@@ -675,6 +675,70 @@ test('repeated single-card duplicates grow the original frame without covering i
   await canvasSaves.flushAll();
 });
 
+for (const recovered of [false, true]) test(`undoing duplicates restores the reserved group width and keeps a remote height change${recovered ? ' after draft recovery' : ''}`, async t => {
+  const { useAppStore, api, canvasSaves, server } = await loadCanvasStore(t);
+  let disk: CanvasDocument = { ...doc, nodes: nodes.slice(0, 1), edges: [], groups: [{ ...left, nodeIds: ['0'] }] };
+  const [initial] = groupFrames(disk.groups!, disk.nodes, {});
+  disk.groups![0].padding = resizePadding(disk.groups![0], 'se', 4100 - initial.width, 0);
+  api.saveCanvas = async (_: string, canvas: CanvasDocument) => (disk = structuredClone(canvas));
+  useAppStore.setState({ activeProjectId: 'p', activeCanvasId: 'a', canvases: { 'p:a': disk }, refreshCanvasMediaHealth: async () => {} });
+  const state = useAppStore.getState();
+  const size = async () => {
+    assert.ok(await canvasSaves.flushAll());
+    const [{ width, height }] = groupFrames(disk.groups!, disk.nodes, {});
+    return { width, height };
+  };
+  state.setSelectedNodeIds(['0'], 'group');
+  for (let i = 0; i < 5; i++) state.duplicateNode('0');
+  assert.deepEqual(await size(), { width: 4100, height: initial.height });
+
+  const remote = structuredClone(disk);
+  remote.updatedAt = '2099-01-01';
+  remote.groups![0].padding = resizePadding(remote.groups![0], 'se', 0, 300);
+  state.handleAppEvent({ type: 'canvas:updated', projectId: 'p', canvasId: 'a', payload: { canvas: remote } });
+
+  if (recovered) {
+    const { encodeDraft, decodeDraft, recoverDraft } = await server.ssrLoadModule('/src/store/canvasDrafts.ts');
+    const { canvases, historyPast } = useAppStore.getState();
+    const payload = encodeDraft(canvases['p:a'], historyPast['p:a'], []);
+    const draft = recoverDraft(decodeDraft(['local', '/test', 'p', 'a', 'writer'], payload), disk);
+    useAppStore.setState({ canvases: { 'p:a': draft.canvas }, historyPast: { 'p:a': draft.past }, historyFuture: { 'p:a': draft.future } });
+  }
+
+  const expected = { width: 4100, height: initial.height + 300 };
+  for (let i = 0; i < 5; i++) state.undo();
+  assert.deepEqual(await size(), expected);
+  assert.deepEqual(disk.nodes.map(n => n.id), ['0']);
+  const loose = { ...nodes[1], position: { x: 9000, y: 0 } };
+  const dropped = { ...loose, position: { x: 3200, y: 0 } };
+  assert.deepEqual(droppedGroups(disk.groups!, [...disk.nodes, loose], [...disk.nodes, dropped], {})[0].nodeIds, ['0', '1']);
+
+  for (let i = 0; i < 5; i++) state.redo();
+  assert.deepEqual(await size(), expected);
+  assert.deepEqual(disk.groups, remote.groups);
+});
+
+test('undoing a duplicate that filled vertical space restores the reserved height and keeps a remote width change', async t => {
+  const { useAppStore, api, canvasSaves } = await loadCanvasStore(t);
+  let disk: CanvasDocument = { ...doc, nodes: nodes.slice(0, 1), edges: [], groups: [{ ...left, nodeIds: ['0'] }] };
+  disk.groups![0].padding = resizePadding(disk.groups![0], 'se', 0, 1500);
+  const [reserved] = groupFrames(disk.groups!, disk.nodes, {});
+  api.saveCanvas = async (_: string, canvas: CanvasDocument) => (disk = structuredClone(canvas));
+  useAppStore.setState({ activeProjectId: 'p', activeCanvasId: 'a', canvases: { 'p:a': disk }, refreshCanvasMediaHealth: async () => {} });
+  const state = useAppStore.getState();
+  state.setSelectedNodeIds(['0'], 'group');
+  assert.ok(state.duplicateNode('0').position.y > 0);
+  assert.ok(await canvasSaves.flushAll());
+  const remote = structuredClone(disk);
+  remote.updatedAt = '2099-01-01';
+  remote.groups![0].padding = resizePadding(remote.groups![0], 'se', 300, 0);
+  state.handleAppEvent({ type: 'canvas:updated', projectId: 'p', canvasId: 'a', payload: { canvas: remote } });
+  state.undo();
+  assert.ok(await canvasSaves.flushAll());
+  const [frame] = groupFrames(disk.groups!, disk.nodes, {});
+  assert.deepEqual([frame.width, frame.height], [reserved.width + 300, reserved.height]);
+});
+
 test('the node menu duplicates into the source group using live measurements, regardless of selection', async t => {
   const { useAppStore, api, canvasSaves } = await loadCanvasStore(t);
   api.saveCanvas = async (_: string, canvas: CanvasDocument) => canvas;

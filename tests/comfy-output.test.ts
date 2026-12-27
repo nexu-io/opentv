@@ -14,6 +14,7 @@ import { formatUserError } from '../web/src/utils/errorDisplay.ts';
 import { localMediaMessage } from '../web/src/i18n/local-media.ts';
 import { classifyTrackingError } from '../shared/tracking-config.ts';
 import { operationFailure } from '../server/workflows/http-jobs.ts';
+import { gif, jpeg, localErrorPages, mkv, mov, transportStream, webm, webp } from './fixtures/local-output.ts';
 
 beforeEach(t => { if ('mock' in t) isolateLocalWorkflows(t); });
 
@@ -128,11 +129,12 @@ it('never downloads a ComfyUI input as the result of an image edit', async t => 
 });
 
 it('preserves legacy image and video formats without specific MIME headers', async t => {
-  const formats = [
-    ['a.jpg', 'image/jpeg'], ['b.jpeg', 'image/jpeg'], ['c.webp', 'image/webp'], ['d.gif', 'image/gif'],
-    ['e.mov', 'video/quicktime'], ['f.webm', 'video/webm'],
+  const formats: [string, string, Buffer][] = [
+    ['a.jpg', 'image/jpeg', jpeg], ['b.jpeg', 'image/jpeg', jpeg],
+    ['c.webp', 'image/webp', webp], ['d.gif', 'image/gif', gif],
+    ['e.mov', 'video/quicktime', mov], ['f.webm', 'video/webm', webm],
   ];
-  const opts = await workflow(t, formats.map(([name]) => [name, Buffer.from('fixture\0')]));
+  const opts = await workflow(t, formats.map(([name, , bytes]) => [name, bytes]));
   const image = await generateLocalImage(opts);
   const video = await generateLocalVideo(opts);
   assert.deepEqual(image.outputs.map(o => o.mimeType), formats.slice(0, 4).map(([, mime]) => mime));
@@ -148,7 +150,7 @@ it('propagates download cancellation', async t => {
 it('uses signatures without labels and preserves specific MIME for other formats', async t => {
   const opts = await workflow(t, [
     ['a', png], ['b', mp4], ['c', Buffer.from('000000186674797061766966', 'hex'), 'image/avif'],
-    ['d', Buffer.from('fixture\0'), 'VIDEO/X-MATROSKA; version=1'],
+    ['d', mkv, 'VIDEO/X-MATROSKA; version=1'],
   ]);
   const image = await generateLocalImage(opts);
   const video = await generateLocalVideo(opts);
@@ -189,6 +191,22 @@ it('retains valid media before and after an expired preview but reports download
   await assert.rejects(generateLocalVideo(await workflow(t, [expired])), /HTTP 404/);
 });
 
+async function checkFailedMiddle(
+  file: Candidate, types: string[], run: () => Promise<unknown>, saved: () => Promise<Buffer[]>, previous: Buffer[],
+) {
+  const [, original, mime] = file;
+  for (const type of types) {
+    for (const body of localErrorPages) {
+      file[1] = body;
+      file[2] = type;
+      await assert.rejects(run(), { code: 'LOCAL_OUTPUT_INVALID', message: 'Local generation completed without usable output' });
+      assert.deepEqual(await saved(), previous);
+    }
+  }
+  file[1] = original;
+  file[2] = mime;
+}
+
 it('keeps a saved frame when ComfyUI returns documents and still accepts a valid preview', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'comfy-still-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -211,11 +229,49 @@ it('keeps a saved frame when ComfyUI returns documents and still accepts a valid
   assert.deepEqual(result.outputs.map(o => o.buffer), [png]);
 });
 
+for (const engine of ['comfyui', 'freevideo']) for (const [format, mime] of [
+  [undefined, undefined], [undefined, 'application/octet-stream'],
+  ['image/png', undefined], ['image/png', 'application/octet-stream'], ['text/plain', 'image/png'],
+  [undefined, 'video/mp4'], [undefined, 'audio/mpeg'],
+  ['audio/mpeg', undefined], ['audio/mpeg', 'audio/mpeg'], ['video/h264-mkv', 'application/octet-stream'],
+]) {
+  it(`${engine} keeps all saved frames when the middle image is an error without an extension (history ${format}, header ${mime})`, async t => {
+    const dir = await mkdtemp(join(tmpdir(), 'comfy-text-'));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    const paths = ['frame.png', 'frame-2.png', 'frame-3.png'].map(name => join(dir, name));
+    const previous = paths.map((_, i) => makeValidPng(0, 0, i + 1));
+    await Promise.all(paths.map((path, i) => writeFile(path, previous[i])));
+    const frames = paths.map((_, i) => makeValidPng(i + 1, 0, 0));
+    const files: Candidate[] = frames.map((frame, i) => [i + '.png', frame, 'image/png']);
+    const latent = Buffer.concat([Buffer.from([0x40, 0, 0, 0, 0, 0, 0, 0]), Buffer.from('{"latent_tensor":{}}')]);
+    files[1] = ['unlabelled', frames[1], mime, 200, 'output', format];
+    files.splice(2, 0, ['stream', transportStream(188)], ['bluray', transportStream(192)]);
+    files.push(['ComfyUI_00001_.latent', latent, 'application/octet-stream']);
+    const { baseUrl } = await workflow(t, files);
+    const service = new ProviderService(join(dir, 'config.json'));
+    const providerId = 'local-minimax-h3';
+    await service.upsertProvider({ id: providerId, kind: 'local-video', name: 'Test', enabled: true,
+      baseUrl, notes: 'engine=' + engine });
+    const run = () => service.generateImage({
+      providerId, model: 'local/minimax-h3-image', prompt: 'blue', saveToPath: paths[0],
+    });
+    const saved = () => Promise.all(paths.map(path => readFile(path)));
+    for (const body of [...localErrorPages, Buffer.from('503 unavailable'), Buffer.alloc(0)]) {
+      files[1][1] = body;
+      await assert.rejects(run(), { code: 'LOCAL_OUTPUT_INVALID' });
+      assert.deepEqual(await saved(), previous);
+    }
+    files[1][1] = frames[1];
+    await run();
+    assert.deepEqual(await saved(), frames);
+  });
+}
+
 for (const [engine, type, slot] of [
-  ['comfyui', 'output', 1], ['freevideo', 'output', 0],
+  ['comfyui', 'output', 1], ['freevideo', 'output', 0], ['freevideo', 'output', 1],
   ['comfyui', 'temp', 1], ['freevideo', 'temp', 1],
 ] as const) {
-  it(engine + ' leaves all saved frames intact when a failed image would shift the ' + type + ' batch', async t => {
+  it(engine + ' leaves all saved frames intact when a failed image would shift the ' + type + ' batch at slot ' + slot, async t => {
     const dir = await mkdtemp(join(tmpdir(), 'comfy-batch-'));
     t.after(() => rm(dir, { recursive: true, force: true }));
     const paths = ['frame.png', 'frame-2.png', 'frame-3.png'].map(name => join(dir, name));
@@ -234,6 +290,9 @@ for (const [engine, type, slot] of [
       providerId, model: 'local/minimax-h3-image', prompt: 'blue', saveToPath: paths[0],
     });
     const saved = () => Promise.all(paths.map(path => readFile(path)));
+    if (slot === 1 && type === 'output') {
+      await checkFailedMiddle(files[slot], ['image/png', 'text/plain'], run, saved, previous);
+    }
     for (const body of ['<html>private-detail</html>', '{"error":"private-detail"}']) {
       files[slot][1] = Buffer.from(body);
       await assert.rejects(run(), { code: 'LOCAL_OUTPUT_INVALID' });
@@ -250,6 +309,16 @@ for (const [engine, type, slot] of [
 }
 
 for (const engine of ['comfyui', 'freevideo']) {
+  it(engine + ' uses a preview when the saved file contains an encoded error page', async t => {
+    const output: Candidate = ['image.png', png, 'image/png'];
+    const opts = await workflow(t, [output, ['preview.png', png, 'image/png', 200, 'temp']]);
+    for (const page of localErrorPages) {
+      output[1] = page;
+      const result = await generateLocalImage({ ...opts, notes: 'engine=' + engine });
+      assert.deepEqual(result.outputs.map(o => o.buffer), [png]);
+    }
+  });
+
   for (const extra of [
     ['metadata.json', Buffer.from('{"seed":42}'), 'application/json'],
     ['caption.TXT', Buffer.alloc(0), 'text/plain', 404],
@@ -259,7 +328,15 @@ for (const engine of ['comfyui', 'freevideo']) {
     ['sound.wav', Buffer.alloc(0), undefined, 404],
     ['movie', Buffer.alloc(0), undefined, 404, 'output', 'video/h264-mkv'],
     ['sound', Buffer.alloc(0), undefined, 502, 'output', 'audio/flac'],
-    ['track', Buffer.from('{"error":true}'), 'audio/wav'],
+    ['track', Buffer.from('RIFF\x24\0\0\0WAVEfmt ', 'latin1'), 'audio/wav'],
+    ['song', Buffer.from('ID3\x04\0\0', 'latin1'), 'audio/mpeg'],
+    ['voice', Buffer.from('ffe318c4', 'hex'), 'audio/mpeg', 200, 'output', 'audio/mpeg'],
+    ['surround', Buffer.from('0b77a1b2', 'hex'), 'audio/ac3'],
+    ['score', Buffer.from('3026b2758e66cf11', 'hex'), 'audio/x-ms-wma'],
+    ['render', mp4, 'video/mp4'],
+    ['render', mkv, 'application/octet-stream'],
+    ['ComfyUI_00001_.latent', Buffer.alloc(0), undefined, 404],
+    ['mask.npy', Buffer.from('\x93NUMPY\x01\0', 'latin1'), 'application/octet-stream'],
   ] satisfies Candidate[]) {
     it(engine + ' saves the PNG alongside ' + extra[0], async t => {
       const dir = await mkdtemp(join(tmpdir(), 'comfy-sidecar-'));

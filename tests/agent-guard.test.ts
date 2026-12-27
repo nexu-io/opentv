@@ -4,14 +4,14 @@ import { answerAppConfirmation } from './helpers/app-confirmation.ts';
 import { launchBrowser } from './helpers/browser.ts';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import fs, { cp, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { buildLocalCliInvocation, SessionProviderMismatchError } from '../server/agents/runtime.ts';
 import { createOpenTvAgentTools } from '../server/agents/pi-tools.ts';
 import { BUILTIN_WORKFLOW_TEMPLATES } from '../server/projects/templates.ts';
-import { TurnGuard } from '../server/agents/turn-guard.ts';
+import { computeStructuralCanvasRevision, TurnGuard } from '../server/agents/turn-guard.ts';
 import { workflowPreflight } from '../server/agents/turn-policy.ts';
 import { createServer } from './fixtures/server.ts';
 import { RUNTIME_SESSIONS } from '../server/projects/session-files.ts';
@@ -1074,6 +1074,44 @@ test('native carries forward only its own write revision and refuses a concurren
   assert.match(records[3].error, /revision conflict/);
   assert.deepEqual((await store.getCanvas(projectId, canvasId)).nodes.map(n => n.data.prompt), ['one', 'outside']);
 });
+
+for (const failedWrite of ['canvas', 'project'] as const) {
+  test(`stage cleanup tracks only committed changes when the ${failedWrite} write fails`, async t => {
+    const { bind, mcp, store, projectId, canvasId } = await fixture(t);
+    const { canvas } = await store.addNode(projectId, canvasId, { id: 'stage', type: 'stage3d', data: { prompt: 'legacy' } });
+    const guard = new TurnGuard({
+      ...bind('auto').binding, revision: canvas.revision!,
+      structuralRevision: computeStructuralCanvasRevision(canvas),
+      nonTransientRevision: computeStructuralCanvasRevision(canvas, { ignoreLayout: false }),
+    }, 'stage');
+    const project = await store.getProject(projectId);
+    const target = path.join(project.rootDir, failedWrite === 'canvas' ? project.canvases[0]!.file : 'project.json');
+    const failure = Object.assign(new Error('write failed'), { code: 'ENOSPC' });
+    const rename = fs.rename;
+    const mock = t.mock.method(fs, 'rename', async (from: string, to: string) => {
+      if (to === target) throw failure;
+      await rename(from, to);
+    });
+    await assert.rejects(guard.consumeStagePrompt(store, canvas, 'stage', 'legacy'), error => error === failure);
+    mock.mock.restore();
+    assert.equal(guard.hasPendingWrite(), false);
+    const saved = await store.getCanvas(projectId, canvasId);
+    const committed = failedWrite === 'project';
+    assert.equal(saved.nodes.find(n => n.id === 'stage')?.data.prompt, committed ? '' : 'legacy');
+    const baseline = guard.binding.revision;
+
+    // Only the committed cleanup makes restoring the original prompt a structural edit.
+    const position = { x: 400, y: 300 };
+    await store.updateNode(projectId, canvasId, 'stage', { position, data: { prompt: 'legacy' } });
+    const result = await mcp(guard, 'update_node', { nodeId: 'stage', prompt: 'agent' });
+    const stage = (await store.getCanvas(projectId, canvasId)).nodes.find(n => n.id === 'stage');
+    assert.equal(stage?.data.prompt, committed ? 'legacy' : 'agent');
+    assert.deepEqual(stage?.position, position);
+    assert.equal(Boolean(result.isError), committed);
+    assert.equal(guard.revisionConflict, committed);
+    assert.equal(baseline, saved.revision);
+  });
+}
 
 test('a queued stage brief waits for an in-flight tool and preserves its canvas write', async t => {
   const { bind, store, projectId, canvasId } = await fixture(t);

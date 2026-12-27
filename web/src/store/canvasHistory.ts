@@ -1,5 +1,5 @@
 import { normalizeGroups } from '../../../shared/canvas-groups.ts';
-import type { CanvasDocument } from '@shared/types';
+import type { CanvasDocument, CanvasGroup } from '@shared/types';
 import type { CanvasHistorySnapshot } from './useAppStore';
 
 // Group commands own membership, presentation and the positions they moved.
@@ -17,6 +17,17 @@ export function groupOwners(groups: CanvasDocument['groups']) {
     for (const id of group.nodeIds) owners.set(id, group.id);
   }
   return owners;
+}
+
+// A member copy fills reserved space, so it changes margins without resizing
+// the frame. Put back each margin that nobody has changed since.
+function restorePadding(before: CanvasGroup['padding'], written: CanvasGroup['padding'], live: CanvasGroup['padding']) {
+  if (!before || !written || !live) return live;
+  const next = { ...live };
+  for (const side of ['left', 'top', 'right', 'bottom'] as const) {
+    if (live[side] === written[side]) next[side] = before[side];
+  }
+  return next;
 }
 
 export function restoreGroupEdit(current: CanvasDocument, snapshot: CanvasHistorySnapshot): CanvasHistorySnapshot {
@@ -55,6 +66,7 @@ export function restoreGroupEdit(current: CanvasDocument, snapshot: CanvasHistor
     if (edit && base && saved) {
       for (const key of ['name', 'color', 'padding'] as const) {
         if (JSON.stringify(base[key]) === JSON.stringify(saved[key])) Reflect.set(next, key, group[key]);
+        else if (key === 'padding' && edit.copy) next.padding = restorePadding(group.padding, base.padding, saved.padding);
       }
     }
     return [next];

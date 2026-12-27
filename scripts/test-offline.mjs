@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { appendFileSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { liveCases, liveFiles } from './test-live-exclusions.mjs';
 import { quarantine } from './test-quarantine.mjs';
 
@@ -47,6 +48,14 @@ const SLOW_TEST_ORDER = new Map([
   'tests/opend-7072-quick-connect.test.ts',
   'tests/seo-brand.test.ts',
   'tests/agent-models/account-text.test.ts',
+  // Long Node files. Started alphabetically, one of them runs on alone after the rest finish.
+  'tests/video-batch-crash.test.ts',
+  'tests/project-migration.test.ts',
+  'tests/image-batch-crash.test.ts',
+  'tests/image-batches.test.ts',
+  'tests/opendesign-video-concurrency-queue.test.ts',
+  'tests/projects-location.test.ts',
+  'tests/video-order-model-switch.test.ts',
 ].map((file, index) => [file, index]));
 
 const BROWSER_TEST_PATTERN = /launchBrowser|puppeteer|CHROME_PATH|web\/dist|WEB_DIST|'web',\s*'dist'/;
@@ -99,14 +108,17 @@ function run(group, batch, concurrency, classify = false) {
   if (!batch.length) return { ok: true, retry: [] };
   console.log(`Running ${group} (${batch.length} files, concurrency ${concurrency}):\n${batch.join('\n')}`);
   const report = join(scratch, group + '.json');
-  const args = [
+  const timeout = positive(process.env.OPENTV_TEST_FILE_TIMEOUT_MS, 240_000);
+  const args = group === 'node' ? ['--experimental-strip-types', fileURLToPath(new URL('./test-in-order.mjs', import.meta.url)),
+    JSON.stringify({ files: batch, concurrency, timeout, skip: liveCases, tapFile: dir && join(dir, group + '.tap') }),
+  ] : [
     '--experimental-strip-types', '--test', '--test-force-exit',
-    '--test-timeout=' + positive(process.env.OPENTV_TEST_FILE_TIMEOUT_MS, 240_000),
+    '--test-timeout=' + timeout,
     '--test-concurrency=' + concurrency,
     '--test-skip-pattern=' + liveCases.join('|'),
     '--test-reporter=spec', '--test-reporter-destination=stdout',
   ];
-  if (classify || dir) {
+  if (group !== 'node' && (classify || dir)) {
     const reporter = classify ? new URL('./test-browser-reporter.mjs', import.meta.url).href : 'tap';
     // Node flushes reporter destinations with fsync, which fails on Windows NUL.
     args.push('--test-reporter=' + reporter, '--test-reporter-destination=' + join(dir || scratch, group + '.tap'));
@@ -117,7 +129,7 @@ function run(group, batch, concurrency, classify = false) {
       env.NODE_DISABLE_COMPILE_CACHE !== '1' && !env.NODE_V8_COVERAGE) {
     env.NODE_COMPILE_CACHE = scratch;
   }
-  const result = spawnSync(process.execPath, [...args, ...batch], { stdio: 'inherit', env });
+  const result = spawnSync(process.execPath, group === 'node' ? args : [...args, ...batch], { stdio: 'inherit', env });
   if (result.error) throw result.error;
   if (result.signal) throw new Error(group + ' interrupted by ' + result.signal);
   if (result.status !== 1 || !classify) return { ok: result.status === 0, retry: [] };

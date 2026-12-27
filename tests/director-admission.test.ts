@@ -1465,8 +1465,8 @@ test('scoped stop during idle save, auto-drain, and rollback failure preserves a
   }
 
   // (4) Unmatched scoped stop does not cause HTTP 409 on unrelated submissions, while matching ID during lock-free read is still cancelled.
-  for (const sameId of [false, true] as const) {
-    await t.test(`scoped stop during lock-free read (${sameId ? 'same-id' : 'unmatched'})`, async st => {
+  for (const [route, sameId] of [['turn', false], ['turn', true], ['queue', false], ['queue', true]] as const) {
+    await t.test(`scoped stop during lock-free read (/${route}, ${sameId ? 'same-id' : 'unmatched'})`, async st => {
       const { handle, upstream, url } = await fundingFixture(st);
       upstream.mode = 'funded';
       const runtime = handle.agentRuntime;
@@ -1482,15 +1482,19 @@ test('scoped stop during idle save, auto-drain, and rollback failure preserves a
       });
       const stopReq = postJson(url, project.id, session.id, 'stop', { requestId: 'req-stop' });
       await readEntered.promise;
-      const turnRes = await postJson(url, project.id, session.id, 'turn', { content: 'Concurrent turn', requestId: sameId ? 'req-stop' : 'req-live' });
-      releaseRead.resolve();
+      const submission = await postJson(url, project.id, session.id, route, { content: 'Concurrent turn', requestId: sameId ? 'req-stop' : 'req-live' })
+        .finally(releaseRead.resolve);
       const stopRes = await stopReq;
       readMock.mock.restore();
-      assert.equal(turnRes.status, sameId ? 409 : 200);
+      assert.equal(submission.status, sameId ? 409 : 200);
       assert.equal(stopRes.status, 200);
       assert.equal((await stopRes.json() as { stopped: boolean }).stopped, sameId);
+      if (route === 'queue') {
+        assert.deepEqual((await runtime.getSession(project.id, session.id))?.queuedMessages?.map(q => q.requestId) ?? [], sameId ? [] : ['req-live']);
+        assert.equal((await postJson(url, project.id, session.id, 'turn', { content: 'Next', requestId: 'req-next' })).status, 200);
+      }
       await waitSettled(runtime, project.id, session.id);
-      assert.equal(upstream.completions, sameId ? 0 : 1);
+      assert.equal(upstream.completions, Number(!sameId) + Number(route === 'queue'));
     });
   }
 });
