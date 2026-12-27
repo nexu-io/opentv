@@ -749,7 +749,7 @@ describe('OpenDesign TV History Router & SPA Fallback Tests', () => {
     });
     await page.waitForSelector(`${view} img`);
     assert.deepEqual(await names(), [image.name]);
-    await page.click(`${view} img`);
+    await page.click(`${view} img`, { checkCoverage: false }); // The preview button around the image covers it.
     await page.waitForFunction(() => document.querySelector<HTMLImageElement>('[role="dialog"] img')?.naturalWidth === 40);
     await page.keyboard.press('Escape');
     await page.waitForSelector('[role="dialog"]', { hidden: true });

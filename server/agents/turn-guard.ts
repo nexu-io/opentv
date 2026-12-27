@@ -222,14 +222,24 @@ export class TurnGuard {
   }
 
   private recordCommit(revision?: string, canvas?: CanvasDocument, options?: { transient?: boolean }) {
+    const b = this.binding;
+    if (canvas && (canvas.revision !== revision || canvas.id !== b.canvasId || canvas.projectId !== b.projectId)) {
+      canvas = undefined;
+    }
     if (canvas) {
       this.structuralRevision = computeStructuralCanvasRevision(canvas);
       this.nonTransientRevision = computeStructuralCanvasRevision(canvas, { ignoreLayout: false });
+    } else if (revision && revision !== b.revision) {
+      // A later read may already include another writer's changes.
+      this.structuralRevision = undefined;
+      this.nonTransientRevision = undefined;
     }
     if (!options?.transient) this.transientRevisions.clear();
-    if (!revision || revision === this.binding.revision) return;
-    this.committedFrom.add(this.binding.revision);
-    this.binding.revision = revision;
+    if (revision && revision !== b.revision) {
+      this.committedFrom.add(b.revision);
+      b.revision = revision;
+    }
+    return canvas;
   }
 
   // A queued request may have observed any step in this turn's chain of
@@ -316,7 +326,8 @@ export class TurnGuard {
   }
 
   async invoke<T>(
-    store: ProjectStore, name: string, args: Record<string, unknown>, run: () => Promise<T>,
+    store: ProjectStore, name: string, args: Record<string, unknown>,
+    run: (onCanvasCommit?: (canvas: CanvasDocument) => void) => Promise<T>,
     getJob?: (id: string) => WorkflowJob | undefined,
   ): Promise<T> {
     this.assertActive();
@@ -450,14 +461,18 @@ export class TurnGuard {
         throw new CanvasRevisionConflictError(String(args.expectedRevision), b.revision);
       }
       let result: T;
+      let committedCanvas: CanvasDocument | undefined;
       try {
-        result = await store.withPartialCanvasSave(run, saved => {
-          if (saved.projectId !== b.projectId || saved.id !== b.canvasId) return;
-          if (!layoutMutation && existingNodeLayoutChanged(canvas, saved)) this.layoutDrifted = true;
-          this.recordCommit(saved.revision, saved);
-          this.partialSaveCount++;
-          this.needsCanvasRead = true;
-        });
+        result = await store.withPartialCanvasSave(
+          () => run(canvas => { committedCanvas = canvas; }),
+          saved => {
+            if (saved.projectId !== b.projectId || saved.id !== b.canvasId) return;
+            if (!layoutMutation && existingNodeLayoutChanged(canvas, saved)) this.layoutDrifted = true;
+            this.recordCommit(saved.revision, saved);
+            this.partialSaveCount++;
+            this.needsCanvasRead = true;
+          },
+        );
       } catch (err) {
         if (err instanceof CanvasRevisionConflictError && !err.turnLocked) {
           // Never treat paid/execution tools as safely retryable after run() has started.
@@ -488,15 +503,15 @@ export class TurnGuard {
       if (name === 'open_project') return result;
       const revision = output?.canvasRevision ?? output?.canvas?.revision;
       if (revision && revision !== b.revision) {
-        const after = output.canvas ?? await store.getCanvas(b.projectId, b.canvasId).catch(() => undefined);
-        if (!layoutMutation && after?.id === b.canvasId && after.revision === revision && existingNodeLayoutChanged(canvas, after)) {
+        const snapshot = committedCanvas ?? output.canvas ?? await store.getCanvas(b.projectId, b.canvasId).catch(() => undefined);
+        const after = this.recordCommit(revision, snapshot);
+        if (!layoutMutation && after && existingNodeLayoutChanged(canvas, after)) {
           this.layoutDrifted = true;
         }
-        this.recordCommit(revision, after?.id === b.canvasId && after.revision === revision ? after : undefined);
         if (this.onReceipt && canvasWrites.has(name) && !executeTools.has(name)) {
           // Report committed graph changes only. A later writer must never be credited to this turn.
           this.beforeEdit ??= canvas;
-          if (after?.id === b.canvasId && after.revision === revision) this.onReceipt(canvasChanges(this.beforeEdit, after));
+          if (after) this.onReceipt(canvasChanges(this.beforeEdit, after));
         }
       }
       return result;

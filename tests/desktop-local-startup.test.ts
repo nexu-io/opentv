@@ -157,7 +157,8 @@ test('an implicit workspace keeps the canvas visible but read-only until account
     document.body.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey: true, bubbles: true, cancelable: true }))));
   assert.deepEqual(shortcuts, [true, true, true, true]);
   assert.ok(await page.$eval(selector, el => Boolean(el.closest('[inert]'))));
-  await page.click(selector + ' .otv-node-eyebrow-title');
+  // The canvas is inert here, so the click goes to what lies behind it.
+  await page.click(selector + ' .otv-node-eyebrow-title', { checkCoverage: false });
   await page.keyboard.press('Delete');
   assert.ok(await page.$(selector));
   gate.resolve();

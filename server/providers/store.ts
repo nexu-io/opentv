@@ -3446,7 +3446,7 @@ export function createWorkflowProviderAdapter(service: ProviderService = getProv
               continue;
             }
             assertCompatibleFrameMode(model, {
-              mode: context.mode, aspectRatio: data.aspectRatio ?? context.aspectRatio,
+              ...inputs, mode: context.mode, aspectRatio: data.aspectRatio ?? context.aspectRatio,
               frameIssue: context.frameIssue ?? (inputs ? undefined : explicitFrameIssue(data.inputAssets?.filter(a => a.kind === 'image') ?? [])),
             });
           }

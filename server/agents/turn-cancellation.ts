@@ -473,6 +473,23 @@ export async function stopAgentSession(
   // Keep both keys protected through the active run's ownership check, abort and final save.
   let releaseKey: (() => void) | undefined;
   let releaseRaw: (() => void) | undefined;
+  // This stop also cancels an automatic drain whose next message reuses the ID.
+  // Nothing else restarts the queue then.
+  let cancelledAutoDrain = false;
+  let endedSnap: AgentSession | null = null;
+  // Read before the holds are released, so a matching retry stays blocked.
+  const endedDuringStop = async () => {
+    endedSnap = await host.getMutableSession(projectId, id);
+    return null;
+  };
+  const resumeQueue = (snap: AgentSession | null) => {
+    if (snap?.state === 'idle' && snap.queuedMessages?.length
+      && !host.activeRuns.has(key) && !host.starting.has(key)
+      && !host.waitingStarts.hasActive(key) && !host.waitingStarts.hasUnconditionalStop(key)
+      && !(rawKey && (host.starting.has(rawKey) || host.waitingStarts.hasActive(rawKey) || host.waitingStarts.hasUnconditionalStop(rawKey)))) {
+      host.scheduleQueueDrain?.(projectId, id, snap);
+    }
+  };
   try {
   const drainUnconditionalPending = async () => {
     for (;;) {
@@ -493,7 +510,6 @@ export async function stopAgentSession(
   if (expectedRequestId !== undefined) {
     if (!normalizedRequestId) return null;
     let cancelledPending = false;
-    let cancelledAutoDrain = false;
     let resumeSnap: AgentSession | null = null;
     let conflictRetries = 0;
     const onHoldCancel = (autoDrain?: boolean) => {
@@ -587,11 +603,9 @@ export async function stopAgentSession(
         break;
       }
     } finally {
-      if (cancelledAutoDrain && resumeSnap?.state === 'idle' && resumeSnap.queuedMessages?.length
-        && !host.activeRuns.has(key) && !host.starting.has(key)
-        && !host.waitingStarts.hasActive(key) && !host.waitingStarts.hasUnconditionalStop(key)
-        && !(rawKey && (host.starting.has(rawKey) || host.waitingStarts.hasActive(rawKey) || host.waitingStarts.hasUnconditionalStop(rawKey)))) {
-        host.scheduleQueueDrain?.(projectId, id, resumeSnap);
+      if (cancelledAutoDrain && resumeSnap) {
+        cancelledAutoDrain = false;
+        resumeQueue(resumeSnap);
       }
     }
   } else {
@@ -608,7 +622,7 @@ export async function stopAgentSession(
   const session = await check;
   active?.stopChecks?.delete(check);
   if (normalizedRequestId !== undefined && (host.activeRuns.get(key) !== active || active?.session.state === 'idle')) {
-    return null;
+    return await endedDuringStop();
   }
   if (!session || session.state === 'failed') return session;
   if (active?.projectId === projectId) {
@@ -629,7 +643,7 @@ export async function stopAgentSession(
       || Boolean(rawKey && host.waitingStarts.hasOtherRunning(rawKey, normalizedRequestId));
   };
   if (normalizedRequestId !== undefined && active) {
-    if (active.session.state === 'idle') return null;
+    if (active.session.state === 'idle') return await endedDuringStop();
     if (hasOtherTurn()) return active.session.state === 'cancelled' ? active.session : null;
   }
 
@@ -661,7 +675,7 @@ export async function stopAgentSession(
   try {
     const target = (await host.getMutableSession(projectId, id)) ?? session;
     if (normalizedRequestId !== undefined && active) {
-      if (active.session.state === 'idle') return null;
+      if (active.session.state === 'idle') return await endedDuringStop();
       if (hasOtherTurn() || (active.session.state === 'cancelled' && target.state !== 'cancelled')) {
         return active.session.state === 'cancelled' ? active.session : null;
       }
@@ -693,6 +707,7 @@ export async function stopAgentSession(
   } finally {
     releaseKey?.();
     releaseRaw?.();
+    if (cancelledAutoDrain) resumeQueue(endedSnap);
   }
 }
 

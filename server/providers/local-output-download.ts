@@ -1,10 +1,11 @@
+import type { Dispatcher } from 'undici';
 import { compatibleFetch } from './compatible.ts';
 
 // Content-Range counts encoded bytes. Fetch transparently decompresses the body,
 // so count each response before decoding, including transfers without Content-Length.
 const transfers = new WeakMap<Response, { bytes: number }>();
 
-export async function fetchLocalOutput(url: string, init: RequestInit) {
+export async function fetchLocalOutput(url: string, init: RequestInit, ...decoders: Dispatcher.DispatcherComposeInterceptor[]) {
   // Keep the download dispatcher out of the desktop sidecar's startup bundle.
   const { Dispatcher1Wrapper, getGlobalDispatcher } = (await import('undici')).default;
   let current: { bytes: number } | undefined;
@@ -18,7 +19,7 @@ export async function fetchLocalOutput(url: string, init: RequestInit) {
       forward?.(controller, chunk);
     };
     return dispatch(opts, handler);
-  }));
+  }, ...decoders));
   const options = { ...init, dispatcher };
   const response = await compatibleFetch(url, options);
   if (current && response.status === 206) transfers.set(response, current);

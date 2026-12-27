@@ -1,3 +1,4 @@
+import type { Dispatcher } from 'undici';
 import { localFailure, localResponseError } from './local-diagnostics.ts';
 import { fetchLocalOutput, hasCompleteRange } from './local-output-download.ts';
 import { localImageMime } from './local-image-format.ts';
@@ -52,8 +53,8 @@ export function invalidLocalImage(buffer: Buffer) {
   return /^(?:\{|\[|<!doctype\s+html\b|<(?:html|head|body|title|h[1-6]|error)\b)/i.test(content);
 }
 
-function invalidOutput() {
-  return localFailure(Object.assign(new Error('Local generation completed without usable image output'), {
+function invalidOutput(cause?: unknown) {
+  return localFailure(Object.assign(new Error('Local generation completed without usable image output', { cause }), {
     code: 'LOCAL_OUTPUT_INVALID',
   }), 'output');
 }
@@ -86,13 +87,40 @@ export async function readLocalImageOutputs(
   return outputs;
 }
 
+export async function localImageDownloadInit(headers: HeadersInit | undefined, signal?: AbortSignal | null) {
+  const { DecoratorHandler, interceptors } = (await import('undici')).default;
+  const unsupported = new AbortController();
+  // Reject stacked encodings before decompression removes the headers. An inner
+  // decoder can otherwise finish without validating its trailer.
+  const singleEncoding: Dispatcher.DispatcherComposeInterceptor = dispatch => (opts, handler) => {
+    const guard: Dispatcher.DispatchHandler = new DecoratorHandler(handler);
+    guard.onResponseStart = (controller, status, headers, message) => {
+      if (status >= 200 && status < 300 && String(headers['content-encoding']).includes(',')) {
+        unsupported.abort(invalidOutput());
+        return;
+      }
+      handler.onResponseStart?.(controller, status, headers, message);
+    };
+    return dispatch(opts, guard);
+  };
+  // Fetch alone flushes gzip at EOF even without a trailer.
+  return {
+    headers, signal: signal ? AbortSignal.any([signal, unsupported.signal]) : unsupported.signal,
+    singleEncoding, decompress: interceptors.decompress(),
+  };
+}
+
 export async function downloadLocalImage(sourceUrl: string, init: RequestInit, engine: 'Tela' | 'local'): Promise<LocalMediaOutput> {
-  const response = await fetchLocalOutput(sourceUrl, init);
+  const { singleEncoding, decompress, ...options } = await localImageDownloadInit(init.headers, init.signal);
+  const response = await fetchLocalOutput(sourceUrl, { ...init, ...options }, singleEncoding, decompress);
   if (!response.ok) {
     await response.body?.cancel();
     throw localResponseError(response.status, `Failed to download ${engine} image (${response.status})`, 'output');
   }
-  const buffer = Buffer.from(await response.arrayBuffer());
+  const buffer = Buffer.from(await response.arrayBuffer().catch(cause => {
+    options.signal.throwIfAborted();
+    throw invalidOutput(cause);
+  }));
   if (!hasCompleteRange(response, buffer.length)) throw invalidOutput();
   const mimeType = response.headers.get('content-type')?.split(';')[0]?.trim() || 'image/png';
   return { buffer, mimeType, sourceUrl };

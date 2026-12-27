@@ -1,4 +1,4 @@
-import type { CanvasNode, CanvasNodeData, NodeStatus } from '../../shared/types.ts';
+import type { CanvasNode, CanvasNodeData, NodeStatus, WorkflowJob } from '../../shared/types.ts';
 
 export const transientExecutionKeys = new Set([
   'status', 'lastJobId', 'videoOrderCheck', 'lastDurationMs', 'errorMessage', 'errorCode', 'rejectedImage', 'batchWarning',
@@ -39,4 +39,18 @@ export function staleErrorUpdates(nodes: CanvasNode[], planned: (id: string) => 
     });
   }
   return updates;
+}
+
+export function finishUnstartedJob(existingJob: WorkflowJob, frameError: string | undefined, cancelledMessage: string): WorkflowJob {
+  return {
+    ...existingJob,
+    status: frameError ? 'error' : 'cancelled',
+    progress: 100,
+    queueAhead: undefined,
+    queueReason: undefined,
+    videoDispatch: undefined,
+    error: frameError,
+    message: frameError ?? cancelledMessage,
+    finishedAt: new Date().toISOString(),
+  };
 }

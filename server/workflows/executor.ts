@@ -2,7 +2,7 @@ import { rm } from '../projects/project-files.ts';
 import { expiredVideoSubmission } from '../../shared/video-order-inputs.ts';
 import { refreshVideoRetry, restoreOrderFailure } from './restore-order-failure.ts';
 import { recoveryWarning, nodeFailure, VideoOrderConfirmationError } from './failure-summary.ts';
-import { classifyNodeStatusPatch, retainOrderState, settledIdleStatus, staleErrorUpdates } from './node-status.ts';
+import { classifyNodeStatusPatch, finishUnstartedJob, retainOrderState, settledIdleStatus, staleErrorUpdates } from './node-status.ts';
 import { inputImageMessage, inputImageCode } from '../../shared/content-policy.ts';
 import { imageInputSnapshot, sameImageInputs } from '../../shared/rejected-image.ts';
 import type { ReferenceReview } from '../../shared/video-references.ts';
@@ -4036,6 +4036,7 @@ export class WorkflowExecutor {
           onParentAbort: () => void;
           onPreCancel: () => void;
           startedRun: boolean;
+          frameError?: string;
         };
         const preRegistered = new Map<string, PreRegEntry>();
         const queuePatch = new Map<string, { status: NodeStatus; extra: Partial<CanvasNode['data']> }>();
@@ -4262,6 +4263,10 @@ export class WorkflowExecutor {
             }
             executedNodes += 1;
             failedNodes += 1;
+            // Binding validation can reject a queued video before runNode takes over its status.
+            if (preReg && node.type === 'video' && reason instanceof NodeValidationError && reason.code === 'video_frame_reference_conflict') {
+              preReg.frameError = reason.message;
+            }
             nodeFailures.push(nodeFailure(node, reason, preReg && this.getJob(preReg.jobId)));
             const detail = { error: reason, ...trace.failureDetails(node.type) };
             firstFailure ??= detail;
@@ -4359,7 +4364,7 @@ export class WorkflowExecutor {
         } finally {
           const cleanupPatch = new Map<
             string,
-            { status: (existing: CanvasNode) => NodeStatus; extra: Partial<CanvasNode['data']>; expectedJobId: string }
+            { status: NodeStatus | ((existing: CanvasNode) => NodeStatus); extra: Partial<CanvasNode['data']>; expectedJobId: string }
           >();
           for (const entry of preRegistered.values()) {
             signal.removeEventListener('abort', entry.onParentAbort);
@@ -4369,20 +4374,11 @@ export class WorkflowExecutor {
               this.abortControllers.delete(entry.jobId);
               const existingJob = this.jobs.get(entry.jobId);
               if (existingJob && !existingJob.finishedAt) {
-                this.upsertJob({
-                  ...existingJob,
-                  status: 'cancelled',
-                  progress: 100,
-                  queueAhead: undefined,
-                  queueReason: undefined,
-                  videoDispatch: undefined,
-                  message: '已取消',
-                  finishedAt: new Date().toISOString(),
-                });
+                this.upsertJob(finishUnstartedJob(existingJob, entry.frameError, cancellationMessage()));
               }
               cleanupPatch.set(entry.node.id, {
-                status: settledIdleStatus,
-                extra: { errorMessage: undefined, errorCode: undefined },
+                status: entry.frameError ? 'error' : settledIdleStatus,
+                extra: { errorMessage: entry.frameError, errorCode: undefined },
                 expectedJobId: entry.jobId,
               });
             }

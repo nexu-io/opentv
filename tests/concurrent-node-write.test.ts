@@ -158,6 +158,42 @@ test('sanitizeUserErrorMessage replaces raw Canvas revision conflict SHA copy wi
   assert.match(sanitizeUserErrorMessage(lockedRaw, false) ?? '', /Send a new message/i);
 });
 
+for (const restore of [true, false]) {
+  test(`TurnGuard handles a same-node drag ${restore ? 'with prompt restoration' : 'alone'} before MCP readback`, async t => {
+    const { ids, store } = await setupTwoShotCanvas(t);
+    const { canvas } = await store.updateNode(...ids, 'shot-1', { data: { prompt: 'A' } });
+    const turn = new TurnGuard({
+      projectId: ids[0], canvasId: ids[1], revision: canvas.revision!,
+      mode: 'auto', selectedNodeIds: [], initialNodeIds: ['shot-1', 'shot-2'], requiredProviderIds: {},
+    }, 'update shot');
+    const update = (prompt: string) => callOpenTvMcpTool(
+      'opentv_update_node',
+      { projectId: ids[0], canvasId: ids[1], nodeId: 'shot-1', expectedRevision: turn.binding.revision, prompt },
+      { projectStore: store, providers: { listModels: async () => [] } as never, executor: {} as never, templateStore: {} as never, turn },
+    );
+    const position = { x: 420, y: 260 };
+    const mutate = store.mutateCanvas.bind(store);
+    let committedRevision: string | undefined;
+    // Insert the creator's edit after the store releases its lock, before MCP returns.
+    t.mock.method(store, 'mutateCanvas', async (...args: Parameters<typeof mutate>) => {
+      const saved = await mutate(...args);
+      assert.equal(saved.canvas.nodes.find(n => n.id === 'shot-1')?.data.prompt, 'B');
+      committedRevision = saved.canvas.revision;
+      await store.updateNode(...ids, 'shot-1', { position, ...(restore && { data: { prompt: 'A' } }) });
+      return saved;
+    }, { times: 1 });
+
+    assert.notEqual((await update('B')).isError, true);
+    assert.equal(turn.binding.revision, committedRevision);
+    const result = await update('C');
+    const shot = (await store.getCanvas(...ids)).nodes.find(n => n.id === 'shot-1')!;
+    assert.deepEqual(shot.position, position);
+    assert.equal(shot.data.prompt, restore ? 'A' : 'C');
+    assert.equal(result.isError === true, restore);
+    assert.equal(turn.revisionConflict, restore);
+  });
+}
+
 test('TurnGuard preserves dragged layout on same-node MCP updates, serializes concurrent edits, and locks on real conflicts', async t => {
   const { ids, store } = await setupTwoShotCanvas(t);
   await store.updateNode(...ids, 'shot-1', { position: { x: 440, y: 100 } });
