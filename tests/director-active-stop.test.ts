@@ -137,3 +137,21 @@ test('a scoped stop that fails to remove its queued message starts no provider w
   assert.equal(upstream.completions, 1);
   assert.deepEqual((await saved())?.queuedMessages?.map(q => q.requestId), ['X', 'Y']);
 });
+
+test('a failed overlapping stop prevents recovery of the cancelled automatic drain', { timeout: 15000 }, async t => {
+  const { post, rt, reads, stopping, saved, upstream } = await stopWhileTurnEnds(t, 'X');
+  reads[0].release.resolve();
+  await reads[1].entered.promise;
+  t.mock.method(rt, 'saveSession', async () => { throw new Error('removal failed'); }, { times: 1 });
+  const recovery = t.mock.method(rt, 'drainNextQueuedMessage');
+  try {
+    assert.equal((await post('stop', 'X')).status, 500);
+  } finally {
+    reads[1].release.resolve();
+  }
+  assert.equal((await stopping).status, 200);
+  await Promise.all(recovery.mock.calls.map(call => call.result));
+  assert.deepEqual((await saved())?.queuedMessages?.map(q => q.requestId), ['X', 'Y']);
+  assert.equal(upstream.completions, 1);
+  assert.equal(recovery.mock.callCount(), 0);
+});
