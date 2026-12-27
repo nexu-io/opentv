@@ -4,10 +4,21 @@ inputs:
   suite:
     description: Stable pool and shard identifier
     required: true
+  run:
+    description: Take the sample from this workflow run instead of the current job
 runs:
   using: composite
   steps:
-    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+    - if: inputs.run != ''
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        run-id: ${{ inputs.run }}
+        github-token: ${{ github.token }}
+        pattern: offline-${{ inputs.suite }}-*
+        merge-multiple: true
+        path: ${{ runner.temp }}/test-results
+    - if: inputs.run == ''
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       continue-on-error: true
       with:
         name: offline-${{ inputs.suite }}-${{ github.run_attempt }}
