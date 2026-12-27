@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { collectComfyOutputs } from '../server/providers/comfy-output.ts';
+import { isMediaContent } from '../server/providers/local-media-format.ts';
 import { readLocalImageOutputs } from '../server/providers/local-image-output.ts';
-import { gif, webp } from './fixtures/local-output.ts';
+import { gif, localErrorPages, mkv, mov, webm, webp } from './fixtures/local-output.ts';
 import { makeValidJpeg, VALID_PNG_BUFFER } from './fixtures/media.ts';
 
 const hex = (bytes: string) => Buffer.from(bytes, 'hex');
@@ -64,5 +65,35 @@ test('an image in the middle of a batch keeps its place without an image label',
     const outputs = await collect(files, true);
     assert.deepEqual(outputs.map(o => o.buffer), files.map(([, , file]) => file));
     assert.equal(outputs[1].mimeType, bytes === avif ? 'image/avif' : 'image/svg+xml');
+  }
+});
+
+function transportStream(packet: number, offset: number) {
+  const stream = Buffer.alloc(packet * 5, 0xff);
+  for (let start = offset; start < stream.length; start += packet) stream[start] = 0x47;
+  return stream;
+}
+
+test('valid audio and video files never hold up the images beside them', async () => {
+  const media: [string, Buffer][] = [
+    ['clip.ts', transportStream(188, 0)], ['clip.m2ts', transportStream(192, 4)],
+    ['clip.3gp', hex('0000001c667479703367703400000200')], ['clip.mxf', hex('060e2b34020501010d01020101020400')],
+    ['sound.au', hex('2e736e640000001800000400000000030000ac44')], ['sound.caf', hex('63616666000100006465736300000000')],
+    ['sound.mp2', hex('fffda404')], ['sound.wv', hex('7776706b5a0100001004000044ac0000')],
+    ['sound.mp3', hex('ffe318c4')], ['sound.ac3', hex('0b77a1b2')], ['sound.wma', hex('3026b2758e66cf11')],
+    ['sound.dts', hex('7ffe8001fc3c')], ['clip.mpg', hex('000001ba44000400')], ['clip.h264', hex('0000000167640028')],
+    ['clip.mov', mov], ['clip.webm', webm], ['clip.mkv', mkv],
+  ];
+  for (const [name, bytes] of media) for (const filename of [name, 'unlabelled']) {
+    const files: File[] = [['1.png', 'image/png', VALID_PNG_BUFFER], [filename, 'application/octet-stream', bytes], ['2.jpg', 'image/jpeg', makeValidJpeg()]];
+    const outputs = await collect(files, true);
+    assert.deepEqual(outputs.map(o => o.buffer), [files[0][2], files[2][2]], name + ' as ' + filename);
+  }
+});
+
+test('error responses are never taken for audio or video', () => {
+  for (const page of [...localErrorPages, Buffer.alloc(0), Buffer.from('G'.repeat(150)), Buffer.from('Gateway error'),
+    Buffer.from('MAC address blocked'), Buffer.from('free tier exceeded'), Buffer.from('ID3 tag missing')]) {
+    assert.equal(isMediaContent(page), false, page.toString('latin1', 0, 40));
   }
 });
