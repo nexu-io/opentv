@@ -175,7 +175,9 @@ const extraSidecars = new Set(['.jsonl', '.xml', '.yaml', '.yml', '.log',
 function isOtherMedia(buffer: Buffer) {
   const head = buffer.toString('latin1', 0, 12);
   return comfyOutputMime(buffer, null, '').startsWith('video/') || head.startsWith('\x1a\x45\xdf\xa3')
-    || /^(?:RIFF[\s\S]{4}(?:WAVE|AVI )|fLaC|OggS|ID3|\xff[\xf0-\xf3\xf8-\xfb]|[\s\S]{4}ftypM4[AB] )/.test(head);
+    || /^(?:RIFF[\s\S]{4}(?:WAVE|AVI )|FORM[\s\S]{4}AIF[FC]|[\s\S]{4}ftypM4[AB] )/.test(head)
+    // FLAC, Ogg, MP3, AAC, AC-3, WMA/WMV, AMR, MIDI, FLV and MPEG program streams.
+    || /^(?:fLaC|OggS|ID3|\xff[\xe2\xe3\xf0-\xf3\xf8-\xfb]|\x0b\x77|\x30\x26\xb2\x75|#!AMR|MThd|FLV\x01|\0\0\x01\xba)/.test(head);
 }
 
 // ComfyUI can list different media under the same key. Use the history metadata even when /view fails.
@@ -243,9 +245,9 @@ export async function collectComfyOutputs(
       const declared = matchingComfyMime(Buffer.from([0]), null, filename, image)
         || matchingComfyMime(Buffer.from([0]), header, '', image)
         || (image && mediaKind(item) === 'image');
-      const imageHeader = /^image\//i.test(header?.trim() ?? '');
       // Only an image or a known sidecar may leave this slot. Anything else could be a failed frame.
-      const imageSlot = checkImageSlot || (image && imageHeader && couldBeImage({ filename }));
+      // An error can come back under any label, so without a telling file name only the content counts.
+      const imageSlot = checkImageSlot || (image && couldBeImage({ filename }));
       if (!declared && (imageSlot ? isOtherMedia(buffer) : matchingComfyMime(buffer, header, filename, !image))) continue;
       const error = Object.assign(new Error('Local generation completed without usable output'), { code: 'LOCAL_OUTPUT_INVALID' });
       if (batch === saved) invalidOutput ??= error;

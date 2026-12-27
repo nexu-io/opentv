@@ -233,6 +233,7 @@ for (const engine of ['comfyui', 'freevideo']) for (const [format, mime] of [
   [undefined, undefined], [undefined, 'application/octet-stream'],
   ['image/png', undefined], ['image/png', 'application/octet-stream'], ['text/plain', 'image/png'],
   [undefined, 'video/mp4'], [undefined, 'audio/mpeg'],
+  ['audio/mpeg', undefined], ['audio/mpeg', 'audio/mpeg'], ['video/h264-mkv', 'application/octet-stream'],
 ]) {
   it(`${engine} keeps all saved frames when the middle image is an error without an extension (history ${format}, header ${mime})`, async t => {
     const dir = await mkdtemp(join(tmpdir(), 'comfy-text-'));
@@ -328,6 +329,9 @@ for (const engine of ['comfyui', 'freevideo']) {
     ['sound', Buffer.alloc(0), undefined, 502, 'output', 'audio/flac'],
     ['track', Buffer.from('RIFF\x24\0\0\0WAVEfmt ', 'latin1'), 'audio/wav'],
     ['song', Buffer.from('ID3\x04\0\0', 'latin1'), 'audio/mpeg'],
+    ['voice', Buffer.from('ffe318c4', 'hex'), 'audio/mpeg', 200, 'output', 'audio/mpeg'],
+    ['surround', Buffer.from('0b77a1b2', 'hex'), 'audio/ac3'],
+    ['score', Buffer.from('3026b2758e66cf11', 'hex'), 'audio/x-ms-wma'],
     ['render', mp4, 'video/mp4'],
     ['render', mkv, 'application/octet-stream'],
     ['ComfyUI_00001_.latent', Buffer.alloc(0), undefined, 404],
