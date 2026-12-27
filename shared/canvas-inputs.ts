@@ -63,7 +63,7 @@ export function referenceRoleConflict(canvas: CanvasDocument | undefined, node: 
   });
 }
 
-function lockedReferenceImages(canvas: CanvasDocument, entities?: readonly StoryEntity[]) {
+export function lockedReferenceImages(canvas: CanvasDocument, entities?: readonly StoryEntity[]) {
   const lock = canvas.consistencyLock;
   if (!lock?.locked || !entities?.length) return [];
   const sources = new Set(entities.filter(e => lock.characterIds?.includes(e.id)).map(e => e.refNodeId));

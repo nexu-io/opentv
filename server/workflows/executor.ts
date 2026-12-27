@@ -1105,19 +1105,19 @@ export class WorkflowExecutor {
     );
     const canvasNodesById = new Map(canvas.nodes.map((n) => [n.id, n]));
 
-    const framesOnly = node.type === 'video' && resolveCanvasVideoMode(canvas, node, true) === 'first-last-frame';
+    const videoMode = node.type === 'video' ? resolveCanvasVideoMode(canvas, node, true) : undefined;
     for (const charId of lock.characterIds ?? []) {
       const entity = entitiesById.get(charId);
       if (entity) {
         if (entity.visualPrompt?.trim()) {
           promptSnippets.push(`${entity.name}: ${entity.visualPrompt.trim()}`);
         }
-        if (framesOnly) continue;
+        if (videoMode === 'first-last-frame') continue;
         await pushAssetPath(entity.refAssetPath, entity.name);
         if (entity.refNodeId) {
           const refNode = canvasNodesById.get(entity.refNodeId);
           if (refNode?.type === 'image' && plannedUpstreamNodeIds?.has(refNode.id)) {
-            refImagePaths.push(`__planned_image__:${refNode.id}`);
+            refImagePaths.push(...plannedImageInputPaths(refNode, videoMode));
             continue;
           }
           for (const out of refNode?.data.outputAssets ?? []) {

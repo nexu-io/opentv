@@ -1416,8 +1416,8 @@ export function validateCanvasNodeInputs(
     directAudioCount: refs?.audio.length ?? directAudioCount,
   }, options.locale ?? 'zh-CN');
   if (resolvedIssue) return resolvedIssue;
-  const frameIssue = model ? undefined : canvasFrameIssue(effectiveNode, videoMode, options.models, imageEntries,
-    firstFrame?.key, lastFrame?.key, options.locale);
+  const frameIssue = model ? undefined : canvasFrameIssue(canvas, effectiveNode, videoMode, options, imageEntries,
+    firstFrame?.key, lastFrame?.key);
   return frameIssue ?? validateCanvasNodeMediaHealth(canvas, effectiveNode, { ...options, overrides: undefined });
 }
 

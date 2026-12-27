@@ -1,7 +1,8 @@
 import copy from './compatible-failure.json' with { type: 'json' };
+import { lockedReferenceImages } from './canvas-inputs.ts';
 import { matchOpenDesignModel } from './model-capabilities.ts';
 import { resolveModelAlias } from './model-presets.ts';
-import type { AssetRole, CanvasNode, ModelDescriptor } from './types.ts';
+import type { AssetRole, CanvasDocument, CanvasNode, ModelDescriptor, StoryEntity } from './types.ts';
 
 export function plannedImageInputPaths(source: CanvasNode, mode?: string) {
   const path = `__planned_image__:${source.id}`;
@@ -24,14 +25,23 @@ export function frameImageLimitError(model: ModelDescriptor, first: string | und
   return limit === 1 ? messages.single_image : messages.image_limit.replace('{limit}', String(limit));
 }
 
-export function canvasFrameIssue(node: CanvasNode, mode: string | undefined, models: readonly ModelDescriptor[] | undefined,
-  entries: readonly { key: string }[], first?: string, last?: string, locale?: string) {
+export function canvasFrameIssue(canvas: CanvasDocument | undefined, node: CanvasNode, mode: string | undefined,
+  options: { models?: readonly ModelDescriptor[]; entities?: readonly StoryEntity[]; plannedUpstreamNodeIds?: ReadonlySet<string>; locale?: string },
+  entries: readonly { key: string }[], first?: string, last?: string) {
+  const { models, entities, plannedUpstreamNodeIds, locale } = options;
   const { model: raw, providerId } = node.data;
   if ((mode !== 'first-last-frame' && mode !== 'image-to-video') || !raw || !models) return;
   const account = matchOpenDesignModel(raw, resolveModelAlias(raw), 'video', models.filter(m =>
     m.providerKind === 'opendesign-account' && (!providerId || m.providerId === providerId)));
-  const message = account && frameImageLimitError(account, first,
-    mode === 'first-last-frame' ? last : undefined, entries.map(entry => entry.key), locale);
+  if (!account) return;
+  const images = entries.map(entry => entry.key);
+  // Locks add references only after frame selection. First/last mode uses their prompts alone.
+  if (mode === 'image-to-video' && canvas && plannedUpstreamNodeIds?.size) {
+    for (const source of lockedReferenceImages(canvas, entities)) {
+      if (plannedUpstreamNodeIds.has(source.id)) images.push(...plannedImageInputPaths(source, mode));
+    }
+  }
+  const message = frameImageLimitError(account, first, mode === 'first-last-frame' ? last : undefined, images, locale);
   if (message) return { nodeId: node.id, nodeType: node.type, mode, code: 'video_frame_reference_conflict' as const, message };
 }
 
