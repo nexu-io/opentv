@@ -1283,7 +1283,7 @@ export function canvasMediaInputs(
     const imageAssets = connectedImageAssets(up, effectiveNode.type, targetHandle);
     if (imageAssets) {
       if (willRunUpstream) {
-        for (const key of plannedInputPaths(undefined, effectiveNode, up)) imageEntries.push({ key, targetHandle });
+        for (const key of plannedInputPaths(effectiveNode, up)) imageEntries.push({ key, targetHandle });
       } else {
         for (const ref of imageAssets) {
           if (ref.kind !== 'image' || !assetEntryKey(ref)) continue;

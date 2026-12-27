@@ -61,6 +61,9 @@ for (const [source, batchCount, atlas] of [
     const run = executor.runWorkflow(project.id, canvas.id, { all: true });
     if (source === 'saved' || (batchCount > 2 && atlas !== 'configured')) {
       await assert.rejects(run, { code: 'video_frame_reference_conflict' });
+      const { job } = await executor.runWorkflow(project.id, canvas.id, { all: true, stopOnError: false });
+      assert.equal(job.status, 'error');
+      assert.ok(job.nodeFailures?.some(failure => failure.nodeId === 'video' && failure.reason === 'other'));
       assert.equal(image.mock.callCount(), 0);
       assert.equal(video.mock.callCount(), 0);
       assert.equal(report.valid, false);

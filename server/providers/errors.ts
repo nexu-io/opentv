@@ -13,6 +13,9 @@ export class ModelUnavailableError extends Error {
   }
 }
 
+/** The request has more images than the model accepts. */
+export class ImageLimitError extends ModelUnavailableError {}
+
 export class MissingProviderCredentialsError extends Error {
   constructor(message: string) {
     super(message);

@@ -1,14 +1,13 @@
 import copy from './compatible-failure.json' with { type: 'json' };
-import { collectConsumedNodeMediaRefs, resolveCanvasVideoMode, videoFrameReferenceError, type NodeValidationLocale } from './node-validation.ts';
+import { collectConsumedNodeMediaRefs, videoFrameReferenceError, type NodeValidationLocale } from './node-validation.ts';
 import { lockedReferenceImages, plannedImagePaths } from './canvas-inputs.ts';
 import { matchOpenDesignModel } from './model-capabilities.ts';
 import { resolveModelAlias } from './model-presets.ts';
 import type { AssetRole, CanvasDocument, CanvasNode, ModelDescriptor, StoryEntity } from './types.ts';
 
-export function plannedInputPaths(canvas: CanvasDocument | undefined, node: CanvasNode, source: CanvasNode) {
-  const mode = node.type === 'video' && resolveCanvasVideoMode(canvas, node, true);
-  return mode === 'reference-to-video' || mode === 'image-to-video' || mode === 'first-last-frame'
-    ? plannedImagePaths(source) : [`__planned_image__:${source.id}`];
+// A video receives every output of a connected image batch.
+export function plannedInputPaths(node: CanvasNode, source: CanvasNode) {
+  return node.type === 'video' ? plannedImagePaths(source) : [`__planned_image__:${source.id}`];
 }
 
 export function frameImageLimitError(model: ModelDescriptor, first: string | undefined,

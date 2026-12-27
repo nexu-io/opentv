@@ -32,6 +32,8 @@ import { ExecutionReceipt, ExecutionRevision, isGuarded, type ExecutionOptions }
 import { clearFailedVideoReceipt, finishInterruptedBatch } from './receipt-protection.ts';
 import { MediaNodeBusyError, MissingProviderCredentialsError, pendingVideoStopsQueue, VideoPendingError } from '../providers/errors.ts';
 import { videoConfirmation, deliveryOrder, editReplacement, isVideoEditOrder, outstandingVideoOrder, recoveringJobId, restoreOnlyVideoOrder, videoOrderInputKey, videoOrderInputsChanged } from './video-orders.ts';
+import { consumedMediaItems } from './consumed-media.ts';
+import { inputLimitError, withoutBlockedBranches } from './blocked-branches.ts';
 import { bindExecutionProvider, requireUpscaleReview, validateBindings, validateInputMedia, type GenerationGateway, type NodeModelValidationContext } from './execution-provider.ts';
 export type { GeneratedMediaOutput, NodeModelValidationContext } from './execution-provider.ts';
 import { atlasUpscalerId } from '../../shared/atlas-upscaler.ts';
@@ -1116,7 +1118,7 @@ export class WorkflowExecutor {
         if (entity.refNodeId) {
           const refNode = canvasNodesById.get(entity.refNodeId);
           if (refNode?.type === 'image' && plannedUpstreamNodeIds?.has(refNode.id)) {
-            refImagePaths.push(...plannedInputPaths(canvas, node, refNode));
+            refImagePaths.push(...plannedInputPaths(node, refNode));
             continue;
           }
           for (const out of refNode?.data.outputAssets ?? []) {
@@ -1237,7 +1239,7 @@ export class WorkflowExecutor {
               !imageAssets.some(ref => ref.kind === 'image')) missingImageInput = true;
         }
         if (willRunUpstream) {
-          for (const path of plannedInputPaths(canvas, node, up)) plannedImageEntries.push({
+          for (const path of plannedInputPaths(node, up)) plannedImageEntries.push({
             path,
             ref: {
               id: path,
@@ -1608,7 +1610,7 @@ export class WorkflowExecutor {
         'editor_missing_media',
       );
     }
-    const mediaItems = this.collectConsumedMediaItemsForValidation(editorNode, upstream);
+    const mediaItems = consumedMediaItems(editorNode, upstream);
     await assertValidMediaInputs(mediaItems, { signal });
     const clips =
       upstream.visualClips.length > 0
@@ -1697,80 +1699,6 @@ export class WorkflowExecutor {
     return { mode: node.data.mode };
   }
 
-  private collectConsumedMediaItemsForValidation(
-    node: CanvasNode,
-    upstream: Awaited<ReturnType<WorkflowExecutor['collectUpstreamInputs']>>,
-    videoMode?: string,
-    firstFramePath?: string,
-    lastFramePath?: string,
-  ): MediaInputCheckItem[] {
-    const items: MediaInputCheckItem[] = [];
-    const push = (kind: MediaInputCheckItem['kind'], filePath?: string) => {
-      if (!filePath || filePath.startsWith('__planned_') || /^(?:https?:|data:)/i.test(filePath)) {
-        return;
-      }
-      const meta = upstream.pathMeta.get(filePath);
-      items.push({
-        absPath: filePath,
-        kind,
-        label: meta?.label || path.basename(filePath),
-        relativePath: meta?.relativePath || path.basename(filePath),
-      });
-    };
-
-    if (node.type === 'image') {
-      const imageMode = normalizeImageMode(node.data.mode, node.data.model);
-      const imagePaths = imageMode === 'upscale' ? upstream.directImagePaths : upstream.referenceImagePaths;
-      for (const p of imagePaths) push('image', p);
-      items.push(...upstream.missingDirectImages);
-      if (imageMode !== 'upscale') {
-        items.push(...upstream.missingConsistencyImages);
-      }
-      return items;
-    }
-
-    if (node.type === 'video') {
-      if (videoMode === 'text-to-video') return items;
-      const isLipsync = videoMode === 'lipsync';
-      const isUpscale = videoMode === 'upscale';
-      const isExtend = videoMode === 'video-extend';
-      const usesVideoInput = isLipsync || isUpscale || isExtend || videoMode === 'video-to-video';
-      if (videoMode === 'reference-to-video') {
-        for (const clip of upstream.videoClipPaths) push('video', clip.path);
-        for (const track of upstream.audioTracks) push('audio', track.path);
-        items.push(...upstream.missingVideos, ...upstream.missingAudios);
-      }
-      if (usesVideoInput) {
-        push('video', upstream.videoClipPaths[0]?.path);
-        items.push(...upstream.missingVideos);
-      }
-      if (isLipsync) {
-        push('audio', upstream.audioTracks[0]?.path);
-        items.push(...upstream.missingAudios);
-        return items;
-      }
-      if (isUpscale || isExtend) {
-        return items;
-      }
-      push('image', firstFramePath);
-      push('image', lastFramePath);
-      for (const p of upstream.referenceImagePaths) push('image', p);
-      items.push(...upstream.missingDirectImages, ...upstream.missingConsistencyImages);
-      return items;
-    }
-
-    if (node.type === 'editor') {
-      for (const clip of upstream.videoClipPaths) push('video', clip.path);
-      for (const imgPath of upstream.directImagePaths) push('image', imgPath);
-      items.push(...upstream.missingVideos, ...upstream.missingDirectImages);
-      for (const track of upstream.audioTracks) push('audio', track.path);
-      items.push(...upstream.missingAudios);
-      return items;
-    }
-
-    return items;
-  }
-
   private async prepareAndValidateNodeInputs(
     project: ProjectMetadata,
     canvas: CanvasDocument,
@@ -1812,7 +1740,7 @@ export class WorkflowExecutor {
         'editor_missing_media',
       );
     }
-    const mediaItems = this.collectConsumedMediaItemsForValidation(
+    const mediaItems = consumedMediaItems(
       effectiveNode,
       upstream,
       videoMode,
@@ -3795,7 +3723,7 @@ export class WorkflowExecutor {
     const scheduled = isAdaptation && !guarded && project.adaptationMeta && this.providers.reviewVideo
       ? shootingSchedule(initialCanvas, targetIds) : initialCanvas;
     const dependencies = withReferenceDependencies(scheduled, project.entities);
-    const levels = this.computeTopologicalLevels(dependencies, targetIds);
+    let levels = this.computeTopologicalLevels(dependencies, targetIds);
     if (options.referenceReviews?.size) {
       const planned = new Set(levels.flat().map(n => n.id));
       for (const node of levels.flat()) {
@@ -3826,6 +3754,8 @@ export class WorkflowExecutor {
 
     const editSources = new Map<string, Blob>();
     const validationContexts = new Map<string, NodeModelValidationContext>();
+    const blocked = new Map<string, Error>();
+    const videoModes = new Map<string, string | undefined>();
     if (totalNodes > 0) {
       try {
         const planned = new Set<string>();
@@ -3852,6 +3782,16 @@ export class WorkflowExecutor {
             if (!stopOnError) {
               await this.providers.preflightSyncVideo?.(node, { mode: resolveCanvasVideoMode(initialCanvas, node),
                 requireProvider: !!requiredProviderId, syncBinding }, options.signal);
+              if (!levels.some(level => level.some(n => n.type === 'image'))) continue;
+              const issue = await inputLimitError(async () => {
+                const { context, videoMode } = await this.prepareAndValidateNodeInputs(project, initialCanvas, node, planned,
+                  options.signal, options.canAccessProject, options.referenceReviews?.get(node.id));
+                videoModes.set(node.id, videoMode);
+                await validateBindings(this.providers, [node], options.signal,
+                  new Map([[node.id, { ...context, requireProvider: !!requiredProviderId, syncBinding }]]), undefined, true);
+              });
+              options.signal?.throwIfAborted();
+              if (issue) blocked.set(node.id, issue);
               continue;
             }
             try {
@@ -3899,6 +3839,9 @@ export class WorkflowExecutor {
         throw error;
       }
     }
+
+    let unused: CanvasNode[] = [];
+    if (blocked.size) ({ levels, unused } = withoutBlockedBranches(levels, dependencies, project.entities, blocked, videoModes, recovering));
 
     if (options.jobId && this.cancelledJobs.has(options.jobId)) throw new Error('Job cancelled');
     const jobId = runId;
@@ -3977,6 +3920,21 @@ export class WorkflowExecutor {
         allPlannedIds.has(id) && !this.activeNodeJobs.has(this.nodeExecutionKey(project.id, initialCanvas.id, id)));
       if (staleErrorClearMap.size > 0) {
         await this.setNodesTransientStatus(project.id, initialCanvas.id, staleErrorClearMap, revision, jobId);
+      }
+
+      for (const [id, error] of blocked) {
+        const node = initialCanvas.nodes.find(n => n.id === id)!;
+        unavailable.add(id);
+        executedNodes += 1;
+        failedNodes += 1;
+        failures.push(`${node.data.label} · ${error.message}`);
+        nodeFailures.push(nodeFailure(node, error));
+        firstFailure ??= { error, ...new GenerationTrace(this.tracker).failureDetails(node.type) };
+        await this.setNodeStatus(project.id, initialCanvas.id, id, 'error', { batchWarning: 0, errorMessage: error.message }, undefined, revision, jobId);
+      }
+      for (const { id } of unused) {
+        unavailable.add(id);
+        nodeFailures.push({ nodeId: id, reason: 'skipped' });
       }
 
       for (const level of levels) {

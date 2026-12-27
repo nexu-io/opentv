@@ -902,3 +902,38 @@ for (const mixed of [false, true]) {
     assert.deepEqual(calls, []);
   });
 }
+
+for (const mode of ['video-to-video', undefined]) for (const stopOnError of [true, false]) {
+  test(`an edit counts its planned style batch before generation (mode ${mode}, stopOnError ${stopOnError})`, async t => {
+    const { service, posts, root } = await setup(t);
+    const store = new ProjectStore(root);
+    const { project, canvas } = await store.createProject({ name: 'Planned styles' });
+    const ids = [project.id, canvas.id] as const;
+    const source = await store.saveAssetBuffer(project.id, { kind: 'video', buffer: video, filename: 'clip.mp4' });
+    await store.updateProject(project.id, { entities: [{ id: 'hero', name: 'Hero', kind: 'character', description: '', visualPrompt: 'blue scarf', refNodeId: 'hero' }] });
+    await store.addNode(...ids, { id: 'hero', type: 'image', data: { prompt: 'Hero', outputAssets: [
+      await store.saveAssetBuffer(project.id, { kind: 'image', buffer: styles[1], filename: 'hero.png' })] } });
+    await store.addNode(...ids, { id: 'styles', type: 'image', data: { providerId, model: 'image-generator', prompt: 'Snow', batchCount: 3 } });
+    await store.addNode(...ids, { id: 'edit', type: 'video', data: { providerId, model, mode, prompt: request.prompt, inputAssets: [source] } });
+    await store.connectNodes(...ids, { source: 'styles', target: 'edit' });
+    await store.updateCanvas(...ids, { consistencyLock: { locked: true, characterIds: ['hero'] } });
+    const gateway = createWorkflowProviderAdapter(service);
+    const image = t.mock.method(gateway, 'generateImage', async () => ({
+      providerId, model: 'image-generator', outputs: [{ buffer: styles[0], mimeType: 'image/png' }],
+    }));
+    const options = { nodeIds: ['styles', 'edit'], stopOnError };
+    const executor = new WorkflowExecutor(store, gateway);
+    const run = executor.runWorkflow(...ids, options);
+    if (stopOnError) await assert.rejects(run, { name: 'NodeValidationError', message: /style images/ });
+    else assert.match((await run).job.error ?? '', /style images/);
+    assert.equal(image.mock.callCount(), 0);
+    assert.equal(posts.length, 0);
+
+    // Two styles fit. The locked character adds its description without taking a slot.
+    await store.updateNode(...ids, 'styles', { data: { batchCount: 2 } });
+    assert.equal((await executor.runWorkflow(...ids, options)).job.status, 'completed');
+    assert.equal(image.mock.callCount(), 2);
+    assert.equal(posts[0].getAll('reference_images').length, 2);
+    assert.match(String(posts[0].get('prompt')), /blue scarf/);
+  });
+}

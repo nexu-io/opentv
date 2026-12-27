@@ -68,7 +68,7 @@ export function compatibleEditRequest(model: ModelDescriptor, opts: VideoGenerat
   const styles = inputs?.styles ?? opts.referenceImages ?? [];
   if (inputs?.missingStyle || (styles.length && (!model.compatible?.declared?.supportsVideoEditImages ||
       !model.supportsReferenceImages || styles.length > (model.capabilities?.maxInputImages ?? 0)))) {
-    throw new NodeValidationError('Compatible video model does not support these style images.');
+    throw new NodeValidationError('Compatible video model does not support these style images.', 'video_ref_unsupported');
   }
   checkVideoParameters(opts, NodeValidationError);
   return { ...opts, mode: edit, video: opts.video, referenceImages: styles, duration: undefined,
