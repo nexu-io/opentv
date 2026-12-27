@@ -14,6 +14,7 @@ import { formatUserError } from '../web/src/utils/errorDisplay.ts';
 import { localMediaMessage } from '../web/src/i18n/local-media.ts';
 import { classifyTrackingError } from '../shared/tracking-config.ts';
 import { operationFailure } from '../server/workflows/http-jobs.ts';
+import { gif, jpeg, localErrorPages, mkv, mov, webm, webp } from './fixtures/local-output.ts';
 
 beforeEach(t => { if ('mock' in t) isolateLocalWorkflows(t); });
 
@@ -128,11 +129,12 @@ it('never downloads a ComfyUI input as the result of an image edit', async t => 
 });
 
 it('preserves legacy image and video formats without specific MIME headers', async t => {
-  const formats = [
-    ['a.jpg', 'image/jpeg'], ['b.jpeg', 'image/jpeg'], ['c.webp', 'image/webp'], ['d.gif', 'image/gif'],
-    ['e.mov', 'video/quicktime'], ['f.webm', 'video/webm'],
+  const formats: [string, string, Buffer][] = [
+    ['a.jpg', 'image/jpeg', jpeg], ['b.jpeg', 'image/jpeg', jpeg],
+    ['c.webp', 'image/webp', webp], ['d.gif', 'image/gif', gif],
+    ['e.mov', 'video/quicktime', mov], ['f.webm', 'video/webm', webm],
   ];
-  const opts = await workflow(t, formats.map(([name]) => [name, Buffer.from('fixture\0')]));
+  const opts = await workflow(t, formats.map(([name, , bytes]) => [name, bytes]));
   const image = await generateLocalImage(opts);
   const video = await generateLocalVideo(opts);
   assert.deepEqual(image.outputs.map(o => o.mimeType), formats.slice(0, 4).map(([, mime]) => mime));
@@ -148,7 +150,7 @@ it('propagates download cancellation', async t => {
 it('uses signatures without labels and preserves specific MIME for other formats', async t => {
   const opts = await workflow(t, [
     ['a', png], ['b', mp4], ['c', Buffer.from('000000186674797061766966', 'hex'), 'image/avif'],
-    ['d', Buffer.from('fixture\0'), 'VIDEO/X-MATROSKA; version=1'],
+    ['d', mkv, 'VIDEO/X-MATROSKA; version=1'],
   ]);
   const image = await generateLocalImage(opts);
   const video = await generateLocalVideo(opts);
@@ -189,6 +191,22 @@ it('retains valid media before and after an expired preview but reports download
   await assert.rejects(generateLocalVideo(await workflow(t, [expired])), /HTTP 404/);
 });
 
+async function checkFailedMiddle(
+  file: Candidate, types: string[], run: () => Promise<unknown>, saved: () => Promise<Buffer[]>, previous: Buffer[],
+) {
+  const [, original, mime] = file;
+  for (const type of types) {
+    for (const body of localErrorPages) {
+      file[1] = body;
+      file[2] = type;
+      await assert.rejects(run(), { code: 'LOCAL_OUTPUT_INVALID', message: 'Local generation completed without usable output' });
+      assert.deepEqual(await saved(), previous);
+    }
+  }
+  file[1] = original;
+  file[2] = mime;
+}
+
 it('keeps a saved frame when ComfyUI returns documents and still accepts a valid preview', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'comfy-still-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -212,10 +230,10 @@ it('keeps a saved frame when ComfyUI returns documents and still accepts a valid
 });
 
 for (const [engine, type, slot] of [
-  ['comfyui', 'output', 1], ['freevideo', 'output', 0],
+  ['comfyui', 'output', 1], ['freevideo', 'output', 0], ['freevideo', 'output', 1],
   ['comfyui', 'temp', 1], ['freevideo', 'temp', 1],
 ] as const) {
-  it(engine + ' leaves all saved frames intact when a failed image would shift the ' + type + ' batch', async t => {
+  it(engine + ' leaves all saved frames intact when a failed image would shift the ' + type + ' batch at slot ' + slot, async t => {
     const dir = await mkdtemp(join(tmpdir(), 'comfy-batch-'));
     t.after(() => rm(dir, { recursive: true, force: true }));
     const paths = ['frame.png', 'frame-2.png', 'frame-3.png'].map(name => join(dir, name));
@@ -234,6 +252,9 @@ for (const [engine, type, slot] of [
       providerId, model: 'local/minimax-h3-image', prompt: 'blue', saveToPath: paths[0],
     });
     const saved = () => Promise.all(paths.map(path => readFile(path)));
+    if (slot === 1 && type === 'output') {
+      await checkFailedMiddle(files[slot], ['image/png', 'text/plain'], run, saved, previous);
+    }
     for (const body of ['<html>private-detail</html>', '{"error":"private-detail"}']) {
       files[slot][1] = Buffer.from(body);
       await assert.rejects(run(), { code: 'LOCAL_OUTPUT_INVALID' });
@@ -250,6 +271,16 @@ for (const [engine, type, slot] of [
 }
 
 for (const engine of ['comfyui', 'freevideo']) {
+  it(engine + ' uses a preview when the saved file contains an encoded error page', async t => {
+    const output: Candidate = ['image.png', png, 'image/png'];
+    const opts = await workflow(t, [output, ['preview.png', png, 'image/png', 200, 'temp']]);
+    for (const page of localErrorPages) {
+      output[1] = page;
+      const result = await generateLocalImage({ ...opts, notes: 'engine=' + engine });
+      assert.deepEqual(result.outputs.map(o => o.buffer), [png]);
+    }
+  });
+
   for (const extra of [
     ['metadata.json', Buffer.from('{"seed":42}'), 'application/json'],
     ['caption.TXT', Buffer.alloc(0), 'text/plain', 404],

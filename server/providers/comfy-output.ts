@@ -4,7 +4,7 @@ import errors from '../../shared/local-image-errors.json' with { type: 'json' };
 import { localImageMime } from './local-image-format.ts';
 import { localFailure, localResponseError } from './local-diagnostics.ts';
 import { isVideoErrorDocument } from './local-video-output.ts';
-import { invalidLocalImage } from './local-image-output.ts';
+import { invalidLocalImage, localOutputImageMime } from './local-image-output.ts';
 
 // Both validation details and execution tracebacks can contain inputs. The canvas saves this message.
 function numericNodeId(id: unknown): id is string | number {
@@ -224,7 +224,7 @@ export async function collectComfyOutputs(
       // An empty file can come from a placeholder node, so it is not a failed clip.
       const failedClip = !image && isText(buffer) && (declaresVideo(item) || /^video\//i.test(header?.trim() ?? ''));
       const mimeType = matchingComfyMime(buffer, header, filename, image);
-      if (mimeType && !failedClip) {
+      if (mimeType && !failedClip && (!image || localOutputImageMime(buffer))) {
         outputs.push({ buffer, mimeType, sourceUrl });
         continue;
       }
@@ -234,7 +234,7 @@ export async function collectComfyOutputs(
       const error = Object.assign(new Error('Local generation completed without usable output'), { code: 'LOCAL_OUTPUT_INVALID' });
       if (batch === saved) invalidOutput ??= error;
       const otherMedia = /^(audio|video)\//i.test(header?.trim() ?? '');
-      if (checkImageSlot && (declared || (!otherMedia && invalidLocalImage(buffer)))) missingOutput ??= error;
+      if (checkImageSlot && (declared || /^text\//i.test(header?.trim() ?? '') || (!otherMedia && invalidLocalImage(buffer)))) missingOutput ??= error;
       if (failedClip) missingOutput ??= error;
     }
     if (outputs.length) {
