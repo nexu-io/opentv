@@ -1071,7 +1071,7 @@ export class ProjectStore {
 
     this.notifyWrite(project.id);
     if (patch.nodes) await this.archiveRemovedTakes(project, existing.nodes, updated.nodes);
-    await this.files.writeJsonAtomic(absPath, updated, options?.onCanvasCommit);
+    await this.files.writeJsonAtomic(absPath, updated, () => options?.onCanvasCommit?.(updated));
     await this.files.writeJsonAtomic(path.join(project.rootDir, 'project.json'), {
       ...project,
       canvases: nextCanvases,

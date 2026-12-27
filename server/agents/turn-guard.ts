@@ -207,8 +207,11 @@ export class TurnGuard {
       const node = canvas.nodes.find(n => n.id === nodeId);
       if (canvas.revision !== b.revision || node?.type !== 'stage3d' || node.data.prompt !== prompt) return;
       const saved = await store.updateNode(b.projectId, b.canvasId, nodeId,
-        { data: { prompt: '' } }, { expectedRevision: b.revision });
-      this.recordCommit(saved.canvas.revision, saved.canvas);
+        { data: { prompt: '' } }, {
+          expectedRevision: b.revision,
+          // Project metadata can still fail after the canvas has been replaced.
+          onCanvasCommit: committed => this.recordCommit(committed.revision, committed),
+        });
       return saved.canvas;
     } finally {
       this.writing.done.resolve();

@@ -96,5 +96,5 @@ export interface CanvasWriteOptions {
   expectedRevision?: string;
   preserveLipsyncConflicts?: boolean;
   /** Runs synchronously after canvas replacement, before updating project metadata. */
-  onCanvasCommit?: () => void;
+  onCanvasCommit?: (canvas: CanvasDocument) => void;
 }
