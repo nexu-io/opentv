@@ -5,10 +5,12 @@ import { VALID_PNG_BUFFER } from './fixtures/media.ts';
 import { createTv104Fixture, PLUS_MEDIA_MODELS } from './helpers/opendesign-workspace-fixture.ts';
 
 for (const [source, batchCount] of [
-  ['first_frame', 4], ['first_frame', 1], ['locked', 4], ['locked', 1], ['wired', 1],
+  ['in', 4], ['in', 2], ['first_frame', 4], ['first_frame', 1], ['locked', 4], ['locked', 1], ['wired', 1],
 ] as const) {
-  const pair = source === 'first_frame';
-  test(`OpenDesign checks a ${source} batch of ${batchCount} and a separate frame before generation`, async t => {
+  const legacy = source === 'in';
+  const pair = legacy || source === 'first_frame';
+  const input = legacy ? 'bare frame-pair model with legacy in' : source;
+  test(`OpenDesign checks ${input} batch of ${batchCount} before generation`, async t => {
     const { studio, state } = await createTv104Fixture(t);
     const { store, providers, executor } = studio;
     state.plusModels = PLUS_MEDIA_MODELS.map(model => model.model === 'magi-2'
@@ -18,7 +20,8 @@ for (const [source, batchCount] of [
     const providerId = 'opendesign-account';
     await store.addNode(project.id, canvas.id, {
       id: 'video', type: 'video',
-      data: { label: 'Video', status: 'idle', providerId, model: 'opendesign:frame-pair',
+      data: { label: 'Video', status: 'idle',
+        ...(legacy ? { model: 'frame-pair' } : { providerId, model: 'opendesign:frame-pair' }),
         mode: pair ? 'first-last-frame' : 'image-to-video', prompt: 'waves' },
     });
     if (!pair) {
@@ -26,7 +29,7 @@ for (const [source, batchCount] of [
         description: '', visualPrompt: '', refNodeId: source }] });
       await store.updateCanvas(project.id, canvas.id, { consistencyLock: { locked: true, characterIds: ['hero'] } });
     }
-    for (const id of [pair ? 'last_frame' : 'first_frame', source]) {
+    for (const id of legacy ? [source] : [pair ? 'last_frame' : 'first_frame', source]) {
       await store.addNode(project.id, canvas.id, {
         id, type: 'image',
         data: { label: id, status: 'idle', providerId, model: 'opendesign:nano-banana-3',
@@ -57,10 +60,11 @@ for (const [source, batchCount] of [
     assert.equal(report.valid, true, JSON.stringify(report.issues));
     assert.equal(image.mock.callCount(), 2);
     const { nodes } = await store.getCanvas(project.id, canvas.id);
-    const frame = (id: string) => nodes.find(n => n.id === id)!.data.outputAssets![0].relativePath;
+    const frame = (id: string, index = 0) => nodes.find(n => n.id === id)!.data.outputAssets![index].relativePath;
     const [request] = video.mock.calls[0].arguments;
-    assert.ok(String(request.image).endsWith(frame('first_frame')));
-    if (pair) assert.ok(String(request.lastImage).endsWith(frame('last_frame')));
+    assert.ok(String(request.image).endsWith(frame(legacy ? source : 'first_frame')));
+    if (legacy) assert.ok(String(request.lastImage).endsWith(frame(source, 1)));
+    else if (pair) assert.ok(String(request.lastImage).endsWith(frame('last_frame')));
     else {
       assert.equal(request.lastImage, undefined);
       assert.equal(request.referenceImages?.filter(path => String(path).endsWith(frame(source))).length, 1);
