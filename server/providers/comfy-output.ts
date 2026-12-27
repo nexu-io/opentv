@@ -168,7 +168,15 @@ function matchingComfyMime(buffer: Buffer, header: string | null, filename: stri
   return mime.startsWith(image ? 'image/' : 'video/') ? mime : undefined;
 }
 
-const extraSidecars = new Set(['.jsonl', '.xml', '.yaml', '.yml', '.log']);
+const extraSidecars = new Set(['.jsonl', '.xml', '.yaml', '.yml', '.log',
+  '.latent', '.safetensors', '.npy', '.npz', '.pt', '.pth', '.ckpt', '.pkl', '.zip']);
+
+// Recognizes real video and audio by content, because an error response can carry any label.
+function isOtherMedia(buffer: Buffer) {
+  const head = buffer.toString('latin1', 0, 12);
+  return comfyOutputMime(buffer, null, '').startsWith('video/') || head.startsWith('\x1a\x45\xdf\xa3')
+    || /^(?:RIFF[\s\S]{4}(?:WAVE|AVI )|fLaC|OggS|ID3|\xff[\xf0-\xf3\xf8-\xfb]|[\s\S]{4}ftypM4[AB] )/.test(head);
+}
 
 // ComfyUI can list different media under the same key. Use the history metadata even when /view fails.
 function mediaKind({ filename, format }: ComfyHistoryOutputItem) {
@@ -235,14 +243,13 @@ export async function collectComfyOutputs(
       const declared = matchingComfyMime(Buffer.from([0]), null, filename, image)
         || matchingComfyMime(Buffer.from([0]), header, '', image)
         || (image && mediaKind(item) === 'image');
-      if (!declared && matchingComfyMime(buffer, header, filename, !image)) continue;
+      const imageHeader = /^image\//i.test(header?.trim() ?? '');
+      // Only an image or a known sidecar may leave this slot. Anything else could be a failed frame.
+      const imageSlot = checkImageSlot || (image && imageHeader && couldBeImage({ filename }));
+      if (!declared && (imageSlot ? isOtherMedia(buffer) : matchingComfyMime(buffer, header, filename, !image))) continue;
       const error = Object.assign(new Error('Local generation completed without usable output'), { code: 'LOCAL_OUTPUT_INVALID' });
       if (batch === saved) invalidOutput ??= error;
-      const type = header?.trim() ?? '';
-      // Latents and other binary sidecars are not text, so they never hold an image's place.
-      const errorText = image && (isText(buffer) || invalidLocalImage(buffer));
-      if (checkImageSlot && (declared || /^text\//i.test(type) || (errorText && !/^(audio|video)\//i.test(type)))) missingOutput ??= error;
-      else if (errorText && /^image\//i.test(type)) missingOutput ??= error;
+      if (imageSlot) missingOutput ??= error;
       if (failedClip) missingOutput ??= error;
     }
     if (outputs.length) {

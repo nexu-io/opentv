@@ -232,8 +232,9 @@ it('keeps a saved frame when ComfyUI returns documents and still accepts a valid
 for (const engine of ['comfyui', 'freevideo']) for (const [format, mime] of [
   [undefined, undefined], [undefined, 'application/octet-stream'],
   ['image/png', undefined], ['image/png', 'application/octet-stream'], ['text/plain', 'image/png'],
+  [undefined, 'video/mp4'], [undefined, 'audio/mpeg'],
 ]) {
-  it(`${engine} keeps all saved frames when an unlabelled middle image is a text error (history ${format}, header ${mime})`, async t => {
+  it(`${engine} keeps all saved frames when the middle image is an error without an extension (history ${format}, header ${mime})`, async t => {
     const dir = await mkdtemp(join(tmpdir(), 'comfy-text-'));
     t.after(() => rm(dir, { recursive: true, force: true }));
     const paths = ['frame.png', 'frame-2.png', 'frame-3.png'].map(name => join(dir, name));
@@ -253,8 +254,7 @@ for (const engine of ['comfyui', 'freevideo']) for (const [format, mime] of [
       providerId, model: 'local/minimax-h3-image', prompt: 'blue', saveToPath: paths[0],
     });
     const saved = () => Promise.all(paths.map(path => readFile(path)));
-    const utf16 = Buffer.from('Bad Gateway', 'utf16le');
-    for (const body of [utf16, Buffer.from(utf16).swap16(), Buffer.from('503 unavailable')]) {
+    for (const body of [...localErrorPages, Buffer.from('503 unavailable'), Buffer.alloc(0)]) {
       files[1][1] = body;
       await assert.rejects(run(), { code: 'LOCAL_OUTPUT_INVALID' });
       assert.deepEqual(await saved(), previous);
@@ -326,7 +326,12 @@ for (const engine of ['comfyui', 'freevideo']) {
     ['sound.wav', Buffer.alloc(0), undefined, 404],
     ['movie', Buffer.alloc(0), undefined, 404, 'output', 'video/h264-mkv'],
     ['sound', Buffer.alloc(0), undefined, 502, 'output', 'audio/flac'],
-    ['track', Buffer.from('{"error":true}'), 'audio/wav'],
+    ['track', Buffer.from('RIFF\x24\0\0\0WAVEfmt ', 'latin1'), 'audio/wav'],
+    ['song', Buffer.from('ID3\x04\0\0', 'latin1'), 'audio/mpeg'],
+    ['render', mp4, 'video/mp4'],
+    ['render', mkv, 'application/octet-stream'],
+    ['ComfyUI_00001_.latent', Buffer.alloc(0), undefined, 404],
+    ['mask.npy', Buffer.from('\x93NUMPY\x01\0', 'latin1'), 'application/octet-stream'],
   ] satisfies Candidate[]) {
     it(engine + ' saves the PNG alongside ' + extra[0], async t => {
       const dir = await mkdtemp(join(tmpdir(), 'comfy-sidecar-'));
