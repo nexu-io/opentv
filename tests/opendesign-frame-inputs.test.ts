@@ -4,24 +4,28 @@ import { callOpenTvMcpTool, createDefaultMcpDeps } from '../server/mcp/tools.ts'
 import { VALID_PNG_BUFFER } from './fixtures/media.ts';
 import { createTv104Fixture, PLUS_MEDIA_MODELS } from './helpers/opendesign-workspace-fixture.ts';
 
-for (const [source, batchCount] of [
+for (const [source, batchCount, atlas] of [
+  ['in', 4, 'keyless'], ['in', 2, 'keyless'], ['in', 4, 'configured'],
   ['in', 4], ['in', 2], ['first_frame', 4], ['first_frame', 1], ['locked', 4], ['locked', 1], ['wired', 1],
 ] as const) {
   const legacy = source === 'in';
   const pair = legacy || source === 'first_frame';
-  const input = legacy ? 'bare frame-pair model with legacy in' : source;
-  test(`OpenDesign checks ${input} batch of ${batchCount} before generation`, async t => {
+  const modelId = atlas === 'configured' ? 'kwaivgi/kling-v3.0-pro/image-to-video' : 'frame-pair';
+  const input = legacy ? `bare ${modelId} model with legacy in` : source;
+  const route = atlas ? `${atlas} AtlasCloud` : 'OpenDesign';
+  test(`${route} checks ${input} batch of ${batchCount} before generation`, async t => {
     const { studio, state } = await createTv104Fixture(t);
     const { store, providers, executor } = studio;
     state.plusModels = PLUS_MEDIA_MODELS.map(model => model.model === 'magi-2'
-      ? { ...model, model: 'frame-pair', display_name: 'Frame Pair' } : model);
+      ? { ...model, model: modelId, display_name: 'Frame Pair' } : model);
     await providers.setActiveOpenDesignWorkspace('ws_plus');
+    if (atlas === 'configured') await providers.upsertProvider({ id: 'atlascloud', apiKey: 'fixture-key', enabled: true });
     const { project, canvas } = await store.createProject({ name: 'Frame inputs' });
     const providerId = 'opendesign-account';
     await store.addNode(project.id, canvas.id, {
       id: 'video', type: 'video',
       data: { label: 'Video', status: 'idle',
-        ...(legacy ? { model: 'frame-pair' } : { providerId, model: 'opendesign:frame-pair' }),
+        ...(legacy ? { model: modelId, providerId: atlas ? 'atlascloud' : undefined } : { providerId, model: 'opendesign:frame-pair' }),
         mode: pair ? 'first-last-frame' : 'image-to-video', prompt: 'waves' },
     });
     if (!pair) {
@@ -47,10 +51,12 @@ for (const [source, batchCount] of [
     }));
     const video = t.mock.method(providers, 'generateVideo');
     const run = executor.runWorkflow(project.id, canvas.id, { all: true });
-    if (batchCount === 4) {
+    if (batchCount === 4 && atlas !== 'configured') {
       await assert.rejects(run, { code: 'video_frame_reference_conflict' });
       assert.equal(image.mock.callCount(), 0);
       assert.equal(video.mock.callCount(), 0);
+      // MCP only sees the saved provider. Execution resolves the keyless fallback.
+      if (atlas === 'keyless') return;
       assert.equal(report.valid, false);
       assert.equal(report.issues[0].nodeId, 'video');
       assert.equal(report.issues[0].code, 'video_frame_reference_conflict');
@@ -58,7 +64,7 @@ for (const [source, batchCount] of [
     }
     await run;
     assert.equal(report.valid, true, JSON.stringify(report.issues));
-    assert.equal(image.mock.callCount(), 2);
+    assert.equal(image.mock.callCount(), legacy ? batchCount : 2);
     const { nodes } = await store.getCanvas(project.id, canvas.id);
     const frame = (id: string, index = 0) => nodes.find(n => n.id === id)!.data.outputAssets![index].relativePath;
     const [request] = video.mock.calls[0].arguments;
@@ -69,6 +75,7 @@ for (const [source, batchCount] of [
       assert.equal(request.lastImage, undefined);
       assert.equal(request.referenceImages?.filter(path => String(path).endsWith(frame(source))).length, 1);
     }
-    assert.equal(state.videoSubmissions.length, 1);
+    assert.equal(state.videoSubmissions.length, atlas === 'configured' ? 0 : 1);
+    assert.equal(state.atlasSubmissions, atlas === 'configured' ? 1 : 0);
   });
 }

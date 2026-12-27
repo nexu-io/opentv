@@ -3424,7 +3424,7 @@ export function createWorkflowProviderAdapter(service: ProviderService = getProv
         const mixed = context.referenceReview || hasReferenceMedia(inputs?.references);
         const checkRefs = context.mode === 'reference-to-video' && inputs &&
           shouldCheckVideoReferences(providers, rawModel, data.providerId, inputs.referenceImages.length);
-        const checkFrames = rawModel && !data.providerId && inputs?.image;
+        const checkFrames = rawModel && inputs?.image;
         if (type === 'video' && (checkRefs || mixed || checkFrames || (rawModel && checkVideoSpecs) ||
             (checkCompatible && (rawModel || data.providerId || inputs?.image || inputs?.lastImage || inputs?.referenceImages.length || inputs?.video)))) {
           const { model, provider } = await resolveBinding().catch(error => videoBindingError(error, data, compatibleProviders));
