@@ -23,7 +23,9 @@ export function hasMediaExtension(filename: string) {
 export function isMediaContent(buffer: Buffer) {
   const head = buffer.toString('latin1', 0, 16);
   if (signatures.some(signature => signature.test(head))) return true;
-  // Transport streams have no header, only a sync byte in every packet. M2TS adds four bytes before each.
+  // Repeated text can put ASCII 'G' at every sync position. Look for binary data
+  // in the sampled packets too. M2TS adds four bytes before each TS packet.
   return [[0, 188], [4, 192]].some(([start, size]) => buffer.length >= start + size * 2 &&
-    [0, 1, 2, 3].every(index => start + size * index >= buffer.length || buffer[start + size * index] === 0x47));
+    [0, 1, 2, 3].every(index => start + size * index >= buffer.length || buffer[start + size * index] === 0x47) &&
+    /[\x00-\x08\x0b\x0e-\x1f\x7f\ufffd]/.test(buffer.toString('utf8', 0, size * 4)));
 }

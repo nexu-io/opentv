@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { collectComfyOutputs } from '../server/providers/comfy-output.ts';
 import { isMediaContent } from '../server/providers/local-media-format.ts';
 import { readLocalImageOutputs } from '../server/providers/local-image-output.ts';
-import { gif, localErrorPages, mkv, mov, webm, webp } from './fixtures/local-output.ts';
+import { gif, localErrorPages, mkv, mov, transportStream, webm, webp } from './fixtures/local-output.ts';
 import { makeValidJpeg, VALID_PNG_BUFFER } from './fixtures/media.ts';
 
 const hex = (bytes: string) => Buffer.from(bytes, 'hex');
@@ -68,15 +68,9 @@ test('an image in the middle of a batch keeps its place without an image label',
   }
 });
 
-function transportStream(packet: number, offset: number) {
-  const stream = Buffer.alloc(packet * 5, 0xff);
-  for (let start = offset; start < stream.length; start += packet) stream[start] = 0x47;
-  return stream;
-}
-
 test('valid audio and video files never hold up the images beside them', async () => {
   const media: [string, Buffer][] = [
-    ['clip.ts', transportStream(188, 0)], ['clip.m2ts', transportStream(192, 4)],
+    ['clip.ts', transportStream(188)], ['clip.m2ts', transportStream(192)],
     ['clip.3gp', hex('0000001c667479703367703400000200')], ['clip.mxf', hex('060e2b34020501010d01020101020400')],
     ['sound.au', hex('2e736e640000001800000400000000030000ac44')], ['sound.caf', hex('63616666000100006465736300000000')],
     ['sound.mp2', hex('fffda404')], ['sound.wv', hex('7776706b5a0100001004000044ac0000')],

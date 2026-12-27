@@ -7,6 +7,16 @@ export const mov = Buffer.from('0000001466747970717420200000020071742020', 'hex'
 export const webm = Buffer.from('1a45dfa39f4286810142f7810142f2810442f381084282847765626d4287810242858102', 'hex');
 export const mkv = Buffer.from('1a45dfa3a34286810142f7810142f2810442f381084282886d6174726f736b614287810442858102', 'hex');
 
+export function transportStream(packet: 188 | 192) {
+  const stream = Buffer.alloc(packet * 5, 0xff);
+  for (let start = 0; start < stream.length; start += packet) {
+    if (packet === 192) stream.writeUInt32BE(start, start);
+    // Null packet (PID 0x1fff), payload only.
+    stream.set([0x47, 0x1f, 0xff, 0x10], start + packet - 188);
+  }
+  return stream;
+}
+
 function utf16(text: string) {
   const le = Buffer.from(text, 'utf16le');
   return [le, Buffer.from(le).swap16()];
@@ -19,6 +29,8 @@ function splitHtml(text: string) {
 }
 
 export const localErrorPages = [
+  Buffer.from('<h1>Gateway Timeout</h1>'.repeat(17)),
+  Buffer.from('G'.repeat(400)),
   ...['Bad gateway', '502 Bad Gateway', 'Error', 'Gateway – unavailable', 'Gateway 网关错误', '⚠️ 网关错误']
     .flatMap(message => [...utf16(message), ...utf16(message + '\0')]),
   ...utf16('\ufeff<!-- proxy --><html>private-detail</html>\0'),

@@ -14,7 +14,7 @@ import { formatUserError } from '../web/src/utils/errorDisplay.ts';
 import { localMediaMessage } from '../web/src/i18n/local-media.ts';
 import { classifyTrackingError } from '../shared/tracking-config.ts';
 import { operationFailure } from '../server/workflows/http-jobs.ts';
-import { gif, jpeg, localErrorPages, mkv, mov, webm, webp } from './fixtures/local-output.ts';
+import { gif, jpeg, localErrorPages, mkv, mov, transportStream, webm, webp } from './fixtures/local-output.ts';
 
 beforeEach(t => { if ('mock' in t) isolateLocalWorkflows(t); });
 
@@ -245,6 +245,7 @@ for (const engine of ['comfyui', 'freevideo']) for (const [format, mime] of [
     const files: Candidate[] = frames.map((frame, i) => [i + '.png', frame, 'image/png']);
     const latent = Buffer.concat([Buffer.from([0x40, 0, 0, 0, 0, 0, 0, 0]), Buffer.from('{"latent_tensor":{}}')]);
     files[1] = ['unlabelled', frames[1], mime, 200, 'output', format];
+    files.splice(2, 0, ['stream', transportStream(188)], ['bluray', transportStream(192)]);
     files.push(['ComfyUI_00001_.latent', latent, 'application/octet-stream']);
     const { baseUrl } = await workflow(t, files);
     const service = new ProviderService(join(dir, 'config.json'));
