@@ -23,7 +23,7 @@ import {
 } from '../../shared/ui-preferences.ts';
 import { graphVideoDefault } from './graph-video-policy.ts';
 import { videoChoices } from '../../shared/run-review.ts';
-import { hasReferenceMedia, referenceImageIssue, referenceProtocol } from '../../shared/video-references.ts';
+import { hasReferenceMedia, referenceProtocol } from '../../shared/video-references.ts';
 import { compatibleMediaFallback, isArkMediaModel, isArkProvider, missingArkKey, requiresCompatibleKey, sameCompatibleGateway } from '../../shared/compatible-provider.ts';
 import { isMusicTrack, supportsCompatibleMusic } from './compatible-music.ts';
 import { compatibleSfxDefault } from './compatible-sfx.ts';
@@ -62,7 +62,7 @@ import {
   reconcileNodeParamsForModel,
   speechVoiceState,
 } from '../../shared/model-capabilities.ts';
-import { explicitFrameIssue, imageReferenceModelError, NodeValidationError, normalizeVideoMode, validationMessage } from '../../shared/node-validation.ts';
+import { explicitFrameIssue, imageReferenceModelError, NodeValidationError, normalizeVideoMode } from '../../shared/node-validation.ts';
 import { buildProviderConnectionFailure } from '../../shared/provider-errors.ts';
 import { validateProviderMediaInput } from '../media/validate-media.ts';
 import type {
@@ -3429,14 +3429,7 @@ export function createWorkflowProviderAdapter(service: ProviderService = getProv
         if (type === 'video' && (checkRefs || mixed || (rawModel && checkVideoSpecs) || (checkCompatible &&
             (rawModel || data.providerId || inputs?.image || inputs?.lastImage || inputs?.referenceImages.length || inputs?.video)))) {
           const { model, provider } = await resolveBinding().catch(error => videoBindingError(error, data, compatibleProviders));
-          if (checkRefs) {
-            const count = inputs.referenceImages.length;
-            if (provider.kind === 'opendesign-account') {
-              const issue = referenceImageIssue(data, model, count);
-              if (issue) throw new NodeValidationError(validationMessage(issue, 'en-US'), issue);
-            }
-            await preflightVideoReferenceCount(provider, count);
-          }
+          if (checkRefs) await preflightVideoReferenceCount(model, provider, data, inputs.referenceImages.length);
           if (mixed || referenceProtocol(model.compatible?.protocol)) {
             const { preflightReferences } = await import('./reference-inputs.ts');
             await preflightReferences(model, provider, data, context, workflowPreflight, signal);
