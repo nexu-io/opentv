@@ -14,10 +14,10 @@ import { makeValidPng, VALID_MP4_BUFFER } from './fixtures/media.ts';
 
 const MINIMAX = 'minimax/h3-fast/reference-to-video';
 type Link = readonly [source: string, target: string];
-interface Setup { nodes: Record<string, [NodeType, Partial<CanvasNodeData>?]>; links?: Link[]; locked?: string[]; existing?: boolean; discovered?: boolean }
+interface Setup { nodes: Record<string, [NodeType, Partial<CanvasNodeData>?]>; links?: Link[]; locked?: string[]; existing?: boolean; discovered?: boolean; savedFrame?: string }
 
 /** `clip` is a video model that accepts one image. Calls record exactly what each provider received. */
-async function setup(t: TestContext, { nodes, links = [], locked = [], existing, discovered }: Setup) {
+async function setup(t: TestContext, { nodes, links = [], locked = [], existing, discovered, savedFrame }: Setup) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'opentv-blocked-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const store = new ProjectStore(root);
@@ -33,7 +33,10 @@ async function setup(t: TestContext, { nodes, links = [], locked = [], existing,
     const outputAssets = existing && locked.includes(id)
       ? [await store.saveAssetBuffer(project.id, { filename: 'old.png', kind: 'image', buffer: makeValidPng(200) })] : undefined;
     for (const asset of outputAssets ?? []) old.set(id, await store.resolveAssetAbsolutePath(project.id, asset.relativePath));
-    await store.addNode(...ids, { id, type, data: { label: id, prompt: id, outputAssets, ...data } });
+    const inputAssets = id === savedFrame
+      ? [await store.saveAssetBuffer(project.id, { filename: 'frame.png', kind: 'image', buffer: makeValidPng(100) })]
+      : data?.model === 'editor' ? [await store.saveAssetBuffer(project.id, { filename: 'source.mp4', kind: 'video', buffer: VALID_MP4_BUFFER })] : undefined;
+    await store.addNode(...ids, { id, type, data: { label: id, prompt: id, outputAssets, inputAssets, ...data } });
   }
   await store.updateProject(project.id, { entities: locked.map(id => ({
     id: 'hero-' + id, kind: 'character' as const, name: id, description: '', visualPrompt: '', refNodeId: id,
@@ -52,11 +55,13 @@ async function setup(t: TestContext, { nodes, links = [], locked = [], existing,
     generateAudio: async () => { throw new Error('Unexpected audio'); },
     generateText: async () => ({ text: 'brief', model: 'mock' }),
     validateMediaBindings: async (checked, _signal, contexts) => {
+      const edits = checked.filter(node => node.data.model === 'editor');
       for (const node of checked) {
         const inputs = contexts?.get(node.id)?.videoInputs;
         if (node.data.model === 'offline') throw new ModelUnavailableError('offline', 'Offline');
         if (inputs && node.data.model === 'clip') checkCompatibleLimits(clip, inputs);
       }
+      return new Map(edits.map(node => [node.id, clip]));
     },
     generateImage: async ({ prompt, imagePaths, consistencyImagePaths }) => {
       const id = nameOf(prompt);
@@ -65,8 +70,8 @@ async function setup(t: TestContext, { nodes, links = [], locked = [], existing,
       if (failing.has(id)) throw new Error(id + ' failed');
       return { model: 'mock', outputs: [{ buffer: makeValidPng(images.length), mimeType: 'image/png' }] };
     },
-    generateVideo: async ({ prompt, referenceImagePaths }) => {
-      videos.set(nameOf(prompt), referenceImagePaths ?? []);
+    generateVideo: async ({ prompt, firstFramePath, referenceImagePaths }) => {
+      videos.set(nameOf(prompt), [...new Set([...(firstFramePath ? [firstFramePath] : []), ...(referenceImagePaths ?? [])])]);
       return { model: 'mock', outputs: [{ buffer: VALID_MP4_BUFFER, mimeType: 'video/mp4' }] };
     },
   };
@@ -136,6 +141,8 @@ test('an unavailable model does not hold back its images', async t => {
 for (const [name, node] of [
   ['upscale', image(1, { mode: 'upscale', model: 'upscaler' })],
   ['text video', ['video', { mode: 'text-to-video' }]],
+  ['video upscale without a source', ['video', { mode: 'upscale', model: 'upscaler' }]],
+  ['compatible edit', ['video', { mode: 'video-to-video', model: 'editor' }]],
 ] as [string, [NodeType, Partial<CanvasNodeData>]][]) {
   test(`skips a locked sheet that an independent ${name} never receives`, async t => {
     const s = await setup(t, { nodes: { sheet: image(4), clip: clipNode, other: node }, links: [['sheet', 'clip']], locked: ['sheet'] });
@@ -149,10 +156,42 @@ test('still collects an image that is already paid for', () => {
   const [source, ordered, video] = [node('source', 'image'), node('ordered', 'image'), node('video', 'video')];
   const canvas = { nodes: [source, ordered, video], edges: [
     { id: 'a', source: 'source', target: 'ordered' }, { id: 'b', source: 'ordered', target: 'video' }] } as CanvasDocument;
-  const plan = withoutBlockedBranches([[source], [ordered], [video]], canvas, [], new Map([['video', new Error('limit')]]), new Map(), n => n === ordered);
+  const plan = withoutBlockedBranches([[source], [ordered], [video]], canvas, [], { blocked: new Map([['video', new Error('limit')]]), tooManyWithSheets: new Set(), readsSheets: () => true }, n => n === ordered);
   assert.deepEqual(plan.levels.flat().map(n => n.id), ['ordered']);
   assert.deepEqual(plan.unused.map(n => n.id), ['source']);
 });
+
+test('skips a locked sheet that only videos behind the blocked one could read', async t => {
+  const s = await setup(t, { nodes: { sheet: image(4), clip: clipNode, next: ['video', { mode: 'video-to-video' }] },
+    links: [['sheet', 'clip'], ['clip', 'next']], locked: ['sheet'] });
+  await s.run();
+  assert.equal(s.count('sheet'), 0);
+});
+
+const framed: [NodeType, Partial<CanvasNodeData>] = ['video', { model: 'clip', providerId: 'studio', mode: 'image-to-video' }];
+for (const concurrency of [1, 2, 3]) for (const other of [false, true]) {
+  test(`a video keeps its frame when an optional sheet fails (concurrency ${concurrency}, blocked sibling ${other})`, async t => {
+    const s = await setup(t, { nodes: { frame: image(), sheet: image(4), shot: framed, ...(other && { extra: image(2), clip: clipNode }) },
+      links: [['frame', 'shot'], ...(other ? [['extra', 'clip'] as const] : [])], locked: ['sheet'] });
+    s.failing.add('sheet');
+    const { data, outputs } = await s.run(concurrency);
+    assert.equal(data('shot').status, 'completed', data('shot').errorMessage);
+    assert.deepEqual(s.videos.get('shot'), await outputs('frame'));
+    assert.equal(s.count('extra'), 0);
+  });
+}
+
+for (const other of [false, true]) {
+  test(`a video with a saved frame does not wait for an optional sheet that would not fit (blocked sibling ${other})`, async t => {
+    const s = await setup(t, { nodes: { quick: image(), sheet: image(4), shot: framed, ...(other && { extra: image(2), clip: clipNode }) },
+      links: other ? [['extra', 'clip']] : [], locked: ['sheet'], savedFrame: 'shot' });
+    s.slow.add('sheet');
+    const { data } = await s.run(2);
+    assert.equal(data('shot').status, 'completed', data('shot').errorMessage);
+    assert.equal(s.videos.get('shot')?.length, 1);
+    assert.equal(s.count('sheet'), 4);
+  });
+}
 
 test('a failed optional sheet does not stop its readers', async t => {
   const s = await setup(t, { nodes: { sheet: image(4), clip: clipNode, scene: image() }, links: [['sheet', 'clip']], locked: ['sheet'] });
