@@ -1,32 +1,35 @@
 import copy from './compatible-failure.json' with { type: 'json' };
-import { lockedReferenceImages } from './canvas-inputs.ts';
+import { collectConsumedNodeMediaRefs, resolveCanvasVideoMode, videoFrameReferenceError, type NodeValidationLocale } from './node-validation.ts';
+import { lockedReferenceImages, plannedImagePaths } from './canvas-inputs.ts';
 import { matchOpenDesignModel } from './model-capabilities.ts';
 import { resolveModelAlias } from './model-presets.ts';
 import type { AssetRole, CanvasDocument, CanvasNode, ModelDescriptor, StoryEntity } from './types.ts';
 
-export function plannedImageInputPaths(source: CanvasNode, mode?: string) {
-  const path = `__planned_image__:${source.id}`;
-  if (source.type !== 'image' || (mode !== 'image-to-video' && mode !== 'first-last-frame')) return [path];
-  const count = Math.max(1, Math.min(4, Math.round(source.data.batchCount ?? 1)));
-  // Keep the first output's identity when a consistency lock also references this source.
-  return Array.from({ length: count }, (_, index) => index ? `__planned_image__:${index}:${source.id}` : path);
+export function plannedInputPaths(canvas: CanvasDocument | undefined, node: CanvasNode, source: CanvasNode) {
+  const mode = node.type === 'video' && resolveCanvasVideoMode(canvas, node, true);
+  return mode === 'reference-to-video' || mode === 'image-to-video' || mode === 'first-last-frame'
+    ? plannedImagePaths(source) : [`__planned_image__:${source.id}`];
 }
 
 export function frameImageLimitError(model: ModelDescriptor, first: string | undefined,
-  last: string | undefined, images: readonly string[], locale = 'zh-CN') {
+  last: string | undefined, images: readonly string[], locale: NodeValidationLocale = 'zh-CN') {
   const limit = model.capabilities?.maxInputImages;
-  if (limit === undefined || !first) return;
+  if (!first) return;
   // Each frame occupies a slot, even when both use the same file. Only extra references count again.
   const references = new Set(images);
   references.delete(first);
   if (last) references.delete(last);
-  if (1 + Number(Boolean(last)) + references.size <= limit) return;
+  if (references.size) {
+    const conflict = videoFrameReferenceError(model.id, model, locale);
+    if (conflict) return conflict;
+  }
+  if (limit === undefined || 1 + Number(Boolean(last)) + references.size <= limit) return;
   const messages = copy[locale as keyof typeof copy] ?? copy['en-US'];
   return limit === 1 ? messages.single_image : messages.image_limit.replace('{limit}', String(limit));
 }
 
 export function canvasFrameIssue(canvas: CanvasDocument | undefined, node: CanvasNode, mode: string | undefined,
-  options: { models?: readonly ModelDescriptor[]; entities?: readonly StoryEntity[]; plannedUpstreamNodeIds?: ReadonlySet<string>; locale?: string },
+  options: { models?: readonly ModelDescriptor[]; entities?: readonly StoryEntity[]; plannedUpstreamNodeIds?: ReadonlySet<string>; locale?: NodeValidationLocale },
   entries: readonly { key: string }[], first?: string, last?: string) {
   const { models, entities, plannedUpstreamNodeIds, locale } = options;
   const { model: raw, providerId } = node.data;
@@ -36,9 +39,12 @@ export function canvasFrameIssue(canvas: CanvasDocument | undefined, node: Canva
   if (!account) return;
   const images = entries.map(entry => entry.key);
   // Locks add references only after frame selection. First/last mode uses their prompts alone.
-  if (mode === 'image-to-video' && canvas && plannedUpstreamNodeIds?.size) {
+  if (mode === 'image-to-video' && canvas?.consistencyLock?.locked) {
+    for (const ref of collectConsumedNodeMediaRefs(canvas, node, { entities, plannedUpstreamNodeIds })) {
+      if (ref.kind === 'image') images.push(ref.relativePath);
+    }
     for (const source of lockedReferenceImages(canvas, entities)) {
-      if (plannedUpstreamNodeIds.has(source.id)) images.push(...plannedImageInputPaths(source, mode));
+      if (plannedUpstreamNodeIds?.has(source.id)) images.push(...plannedImagePaths(source));
     }
   }
   const message = frameImageLimitError(account, first, mode === 'first-last-frame' ? last : undefined, images, locale);

@@ -9,7 +9,7 @@ import type { ReferenceReview } from '../../shared/video-references.ts';
 import { workflowLevels, referencePlan, withReferenceDependencies } from '../../shared/canvas-inputs.ts';
 import { usesRunway } from '../../shared/runway.ts';
 import { imageAspectRatio } from '../../shared/image-ratios.ts';
-import { imageOrigin, resolveEditInputs, type ImageEditInputs } from './image-inputs.ts';
+import { imageOrigin, plannedInputPaths, resolveEditInputs, type ImageEditInputs } from './image-inputs.ts';
 import { toAssetRef } from '../projects/asset-paths.ts';
 import { GenerationTrace, generationStep } from '../generation-tracking.ts';
 import { markAssetAccessFailure } from '../media/asset-access.ts';
@@ -37,7 +37,6 @@ export type { GeneratedMediaOutput, NodeModelValidationContext } from './executi
 import { atlasUpscalerId } from '../../shared/atlas-upscaler.ts';
 import { getDefaultNodeDimensions, markDownstreamStale } from '../../shared/canvas-graph.ts';
 import { canonicalizeVideoMode } from '../../shared/model-capabilities.ts';
-import { plannedImageInputPaths } from '../../shared/video-frames.ts';
 import { getAllSelectedPresetIds, hasDelimitedPresetSnippet } from '../../shared/node-presets.ts';
 import { computeEstimatedCostUsd } from '../../shared/model-presets.ts';
 import { applyImageScenarioToPrompt } from '../../shared/image-scenarios.ts';
@@ -1105,19 +1104,19 @@ export class WorkflowExecutor {
     );
     const canvasNodesById = new Map(canvas.nodes.map((n) => [n.id, n]));
 
-    const videoMode = node.type === 'video' ? resolveCanvasVideoMode(canvas, node, true) : undefined;
+    const framesOnly = node.type === 'video' && resolveCanvasVideoMode(canvas, node, true) === 'first-last-frame';
     for (const charId of lock.characterIds ?? []) {
       const entity = entitiesById.get(charId);
       if (entity) {
         if (entity.visualPrompt?.trim()) {
           promptSnippets.push(`${entity.name}: ${entity.visualPrompt.trim()}`);
         }
-        if (videoMode === 'first-last-frame') continue;
+        if (framesOnly) continue;
         await pushAssetPath(entity.refAssetPath, entity.name);
         if (entity.refNodeId) {
           const refNode = canvasNodesById.get(entity.refNodeId);
           if (refNode?.type === 'image' && plannedUpstreamNodeIds?.has(refNode.id)) {
-            refImagePaths.push(...plannedImageInputPaths(refNode, videoMode));
+            refImagePaths.push(...plannedInputPaths(canvas, node, refNode));
             continue;
           }
           for (const out of refNode?.data.outputAssets ?? []) {
@@ -1238,13 +1237,18 @@ export class WorkflowExecutor {
               !imageAssets.some(ref => ref.kind === 'image')) missingImageInput = true;
         }
         if (willRunUpstream) {
-          const mode = node.type === 'video' ? resolveCanvasVideoMode(canvas, node, true) : undefined;
-          for (const path of plannedImageInputPaths(up, mode)) {
-            plannedImageEntries.push({
-              path, ref: { id: path, relativePath: '', kind: 'image', name: up.data.label || up.id, createdAt: '' },
-              targetHandle, orderIdx: entryIdx,
-            });
-          }
+          for (const path of plannedInputPaths(canvas, node, up)) plannedImageEntries.push({
+            path,
+            ref: {
+              id: path,
+              relativePath: '',
+              kind: 'image',
+              name: up.data.label || up.id,
+              createdAt: '',
+            },
+            targetHandle,
+            orderIdx: entryIdx,
+          });
         } else {
           for (const ref of imageAssets) {
             if (ref.kind === 'image') {
