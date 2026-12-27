@@ -10,6 +10,8 @@ import { classifyAgentTool } from '../shared/agent-utils.ts';
 import { alternativeInputs } from '../shared/alternative-inputs.ts';
 import { NodeValidationError } from '../shared/node-validation.ts';
 import type { CanvasDocument, ModelDescriptor } from '../shared/types.ts';
+import type { VideoGenerationRequest } from '../server/providers/store.ts';
+import { makeValidPng, VALID_MP4_BUFFER } from './fixtures/media.ts';
 
 export const validateCanvasTools = {
   opentv_validate_canvas: ['projectId'],
@@ -333,6 +335,66 @@ if (import.meta.main) describe('opentv_validate_canvas', () => {
         }
       }
     }
+  });
+
+  it('checks the resolved OpenDesign reference limit before generating a locked and wired sheet', async t => {
+    const root = await makeTempDir('opentv-sheet-limit-');
+    const deps = createDefaultMcpDeps({ projectsRoot: path.join(root, 'projects'), configPath: path.join(root, 'config.json') });
+    deps.skipToolCallTracking = true;
+    const { projectStore: store, providers } = deps;
+    const providerId = 'opendesign-account';
+    const model: ModelDescriptor = {
+      id: 'opendesign:shot', providerId, providerKind: providerId, modality: 'video',
+      name: 'Shot', displayName: 'Shot', categories: [], costTier: 'standard', supportedModes: ['reference-to-video'],
+      capabilities: { maxInputImages: 2 },
+    };
+    t.mock.method(providers, 'listModelsWithWarnings', async () => ({ models: [model], warnings: [] }));
+    t.mock.method(providers, 'resolveModel', async () => ({ model, provider: { kind: providerId, id: providerId } }));
+    let images = 0;
+    t.mock.method(providers, 'generateImage', async () => ({
+      modelId: 'sheet', providerId, estimatedCostUsd: 0,
+      outputs: [{ buffer: makeValidPng(20, 40, ++images), mimeType: 'image/png' }],
+    }));
+    const video = t.mock.method(providers, 'generateVideo', async (request: VideoGenerationRequest) => {
+      assert.equal(request.referenceImages?.length, 2);
+      return {
+        modelId: model.id, providerId, estimatedCostUsd: 0,
+        outputs: [{ buffer: VALID_MP4_BUFFER, mimeType: 'video/mp4' }],
+      };
+    });
+    const { project, canvas } = await store.createProject({ name: 'Sheet limit' });
+    const ids = [project.id, canvas.id] as const;
+    const { node: sheet } = await store.addNode(...ids, { type: 'image', data: { mode: 'text-to-image', prompt: 'Hero', batchCount: 4 } });
+    const { node: shot } = await store.addNode(...ids, { type: 'video', data: {
+      mode: 'reference-to-video', prompt: 'Walk', model: model.id, providerId,
+    } });
+    await store.updateProject(project.id, { entities: [
+      { id: 'hero', name: 'Hero', kind: 'character', description: '', visualPrompt: '', refNodeId: sheet.id },
+    ] });
+    await store.updateCanvas(...ids, {
+      consistencyLock: { locked: true, characterIds: ['hero'] },
+      edges: [{ id: 'wire', source: sheet.id, target: shot.id, targetHandle: 'ref_image' }],
+    });
+    const validate = async () => (await callOpenTvMcpTool('opentv_validate_canvas',
+      { projectId: project.id, canvasId: canvas.id }, deps)).structuredContent as {
+        valid: boolean; issues: Array<{ code: string; nodeId: string }>;
+      };
+    const report = await validate();
+    assert.equal(report.valid, false);
+    assert.equal(report.issues[0].nodeId, shot.id);
+    assert.equal(report.issues[0].code, 'video_ref_unsupported');
+    assert.equal(images, 0);
+    await assert.rejects(deps.executor.runWorkflow(...ids, { all: true }), { code: 'video_ref_unsupported' });
+    assert.equal(images, 0);
+    assert.equal(video.mock.callCount(), 0);
+
+    sheet.data.batchCount = 2;
+    await store.updateCanvas(...ids, { nodes: [sheet, shot] });
+    assert.equal((await validate()).valid, true);
+    const { job } = await deps.executor.runWorkflow(...ids, { all: true });
+    assert.equal(job.status, 'completed', job.error);
+    assert.equal(images, 2);
+    assert.equal(video.mock.callCount(), 1);
   });
 
   it('matches the real WorkflowExecutor failure reason on an invalid canvas and rejects empty nodeIds', async (t) => {
