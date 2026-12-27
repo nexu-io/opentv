@@ -193,6 +193,37 @@ for (const other of [false, true]) {
   });
 }
 
+for (const concurrency of [1, 2, 3]) for (const failing of ['first', 'second']) for (const other of [false, true]) {
+  test(`a video uses the surviving sheet when the ${failing} one fails (concurrency ${concurrency}, blocked sibling ${other})`, async t => {
+    const s = await setup(t, { nodes: { first: image(), second: image(), shot: clipNode, ...(other && { extra: image(2), clip: clipNode }) },
+      links: other ? [['extra', 'clip']] : [], locked: ['first', 'second'] });
+    s.failing.add(failing);
+    const { data, outputs } = await s.run(concurrency);
+    assert.equal(data('shot').status, 'completed', data('shot').errorMessage);
+    assert.deepEqual(s.videos.get('shot'), await outputs(failing === 'first' ? 'second' : 'first'));
+    assert.equal(s.count('extra'), 0);
+  });
+}
+
+test('optional sheets that are each too large still block the video', async t => {
+  const s = await setup(t, { nodes: { first: image(2), second: image(3), shot: clipNode }, locked: ['first', 'second'] });
+  assert.match((await s.run()).job.error ?? '', limit);
+  assert.equal(s.images.length, 0);
+});
+
+for (const concurrency of [2, 3]) for (const sheetFirst of [true, false]) {
+  test(`a saved-frame video still runs beside a slow sheet (concurrency ${concurrency}, sheet first ${sheetFirst})`, async t => {
+    const pair = sheetFirst ? { sheet: image(), shot: framed } : { shot: framed, sheet: image() };
+    const s = await setup(t, { nodes: { ...pair, extra: image(2), clip: clipNode },
+      links: [['extra', 'clip']], locked: ['sheet'], savedFrame: 'shot' });
+    s.slow.add('sheet');
+    const { data } = await s.run(concurrency);
+    assert.equal(data('shot').status, 'completed', data('shot').errorMessage);
+    assert.equal(s.videos.get('shot')?.length, 1);
+    assert.equal(s.count('extra'), 0);
+  });
+}
+
 test('a failed optional sheet does not stop its readers', async t => {
   const s = await setup(t, { nodes: { sheet: image(4), clip: clipNode, scene: image() }, links: [['sheet', 'clip']], locked: ['sheet'] });
   s.failing.add('sheet');

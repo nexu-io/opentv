@@ -3754,7 +3754,7 @@ export class WorkflowExecutor {
 
     const editSources = new Map<string, Blob>();
     const validationContexts = new Map<string, NodeModelValidationContext>();
-    const forecast = new VideoForecast(scheduled, project.entities);
+    const forecast = new VideoForecast(scheduled, project.entities, levels.flat());
     if (totalNodes > 0) {
       try {
         const planned = new Set<string>();

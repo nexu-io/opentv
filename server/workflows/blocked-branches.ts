@@ -10,35 +10,47 @@ const withoutReferences = new Set(['text-to-video', 'first-last-frame', 'lipsync
 /** Checks one video against the nodes that will run first. Returns whether its request leaves out locked images. */
 type CheckVideo = (planned: ReadonlySet<string>) => Promise<{ mode?: string; edit: boolean }>;
 
+const isImageLimit = (error: unknown) => error instanceof ImageLimitError ||
+  (error instanceof NodeValidationError && limitCodes.has(error.code ?? ''));
+
 /** What a workflow that continues after errors learns about its videos before generating anything. */
 export class VideoForecast {
-  /** Videos whose model can never accept their inputs. */
+  /** Videos whose model rejects their inputs whichever optional sheets succeed. */
   readonly blocked = new Map<string, Error>();
   /** Videos that fit only if a locked sheet fails or arrives after they start. */
   readonly tooManyWithSheets = new Set<string>();
   private readonly textOnly = new Set<string>();
   private readonly canvas: CanvasDocument;
-  private readonly entities: readonly StoryEntity[] | undefined;
+  private readonly order: string[];
+  private readonly sheets: string[];
 
-  constructor(canvas: CanvasDocument, entities: readonly StoryEntity[] | undefined) {
+  constructor(canvas: CanvasDocument, entities: readonly StoryEntity[] | undefined, scheduled: CanvasNode[]) {
     this.canvas = canvas;
-    this.entities = entities;
+    this.order = scheduled.map(node => node.id);
+    this.sheets = lockedReferenceImages(canvas, entities).map(node => node.id);
   }
 
   async check(node: CanvasNode, planned: ReadonlySet<string>, validate: CheckVideo) {
-    // Other failures may clear before the node's turn, so it still runs and reports them then.
-    const attempt = (ids: ReadonlySet<string>) => validate(ids).then(({ mode, edit }) => {
-      if (edit || withoutReferences.has(mode ?? '')) this.textOnly.add(node.id);
-    }, (error: unknown) => error instanceof Error ? error : new Error(String(error)));
-    const error = await attempt(planned);
-    if (!(error instanceof ImageLimitError || (error instanceof NodeValidationError && limitCodes.has(error.code ?? '')))) return;
-    // A sheet without a wire is optional. The video still runs if that sheet fails, so check it without one too.
+    // A sheet without a wire is optional: it may fail, or still be running when the video starts.
     const wired = new Set(this.canvas.edges.filter(edge => edge.target === node.id).map(edge => edge.source));
-    const optional = lockedReferenceImages(this.canvas, this.entities).filter(({ id }) => planned.has(id) && !wired.has(id));
-    const required = new Set(planned);
-    for (const { id } of optional) required.delete(id);
-    if (!optional.length || await attempt(required)) this.blocked.set(node.id, error);
-    else this.tooManyWithSheets.add(node.id);
+    const ahead = new Set(this.order.slice(0, this.order.indexOf(node.id)));
+    const optional = this.sheets.filter(id => ahead.has(id) && !wired.has(id));
+    const required = [...planned].filter(id => !optional.includes(id));
+    const attempt = (sheets: string[]) => validate(new Set([...required, ...sheets])).catch((error: unknown) =>
+      error instanceof Error ? error : new Error(String(error)));
+
+    const result = await attempt(optional);
+    if (!(result instanceof Error)) {
+      if (result.edit || withoutReferences.has(result.mode ?? '')) this.textOnly.add(node.id);
+      return;
+    }
+    // Other failures may clear before the node's turn, so it still runs and reports them then.
+    if (!isImageLimit(result)) return;
+    this.tooManyWithSheets.add(node.id);
+    // Block the video only if it fails without any sheet and no single sheet fits either.
+    if (optional.length && !(await attempt([]) instanceof Error)) return;
+    for (const sheet of optional) if (!isImageLimit(await attempt([sheet]))) return;
+    this.blocked.set(node.id, result);
   }
 
   readsSheets(node: CanvasNode) {
