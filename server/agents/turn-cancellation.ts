@@ -476,6 +476,12 @@ export async function stopAgentSession(
   // This stop also cancels an automatic drain whose next message reuses the ID.
   // Nothing else restarts the queue then.
   let cancelledAutoDrain = false;
+  let endedSnap: AgentSession | null = null;
+  // Read before the holds are released, so a matching retry stays blocked.
+  const endedDuringStop = async () => {
+    endedSnap = await host.getMutableSession(projectId, id);
+    return null;
+  };
   const resumeQueue = (snap: AgentSession | null) => {
     if (snap?.state === 'idle' && snap.queuedMessages?.length
       && !host.activeRuns.has(key) && !host.starting.has(key)
@@ -616,7 +622,7 @@ export async function stopAgentSession(
   const session = await check;
   active?.stopChecks?.delete(check);
   if (normalizedRequestId !== undefined && (host.activeRuns.get(key) !== active || active?.session.state === 'idle')) {
-    return null;
+    return await endedDuringStop();
   }
   if (!session || session.state === 'failed') return session;
   if (active?.projectId === projectId) {
@@ -637,7 +643,7 @@ export async function stopAgentSession(
       || Boolean(rawKey && host.waitingStarts.hasOtherRunning(rawKey, normalizedRequestId));
   };
   if (normalizedRequestId !== undefined && active) {
-    if (active.session.state === 'idle') return null;
+    if (active.session.state === 'idle') return await endedDuringStop();
     if (hasOtherTurn()) return active.session.state === 'cancelled' ? active.session : null;
   }
 
@@ -669,7 +675,7 @@ export async function stopAgentSession(
   try {
     const target = (await host.getMutableSession(projectId, id)) ?? session;
     if (normalizedRequestId !== undefined && active) {
-      if (active.session.state === 'idle') return null;
+      if (active.session.state === 'idle') return await endedDuringStop();
       if (hasOtherTurn() || (active.session.state === 'cancelled' && target.state !== 'cancelled')) {
         return active.session.state === 'cancelled' ? active.session : null;
       }
@@ -701,8 +707,7 @@ export async function stopAgentSession(
   } finally {
     releaseKey?.();
     releaseRaw?.();
-    // The active turn can end after the checks above, while its ownership is read.
-    if (cancelledAutoDrain) resumeQueue(await host.getMutableSession(projectId, id));
+    if (cancelledAutoDrain) resumeQueue(endedSnap);
   }
 }
 
