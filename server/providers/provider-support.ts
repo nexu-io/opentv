@@ -5,6 +5,7 @@ import { modelMatchesMediaMode } from '../../shared/model-capabilities.ts';
 import type { CanvasNode, CanvasNodeData, ProviderConfig, ProviderEndpointExpectation, ModelDescriptor, ModelModality } from '../../shared/types.ts';
 import { compatibleCatalog } from '../../shared/compatible-capabilities.ts';
 import { compatibleVideoProtocol } from '../../shared/compatible-provider.ts';
+import { bailianVideoDescriptor, bailianVideoSpec, isBailianBaseUrl } from '../../shared/bailian.ts';
 import { currentGeneration } from '../generation-tracking.ts';
 import { MissingProviderCredentialsError, ModelUnavailableError } from './errors.ts';
 import { detectLocalVideoEngine } from './local-video.ts';
@@ -28,6 +29,10 @@ export function pinnedCompatibleVideo(provider: ProviderConfig | undefined, id: 
   if (provider?.kind !== 'openai-compatible' || !provider.apiKey?.trim() || !provider.baseUrl) return;
   const listed = models.find(m => m.providerId === provider.id && m.id === id);
   if (listed) return listed.modality === 'video' && listed.available !== false ? listed : undefined;
+  if (isBailianBaseUrl(provider.baseUrl)) {
+    const spec = bailianVideoSpec(id);
+    return spec ? bailianVideoDescriptor(spec, provider.id) : undefined;
+  }
   const protocol = compatibleVideoProtocol(provider.id, provider.baseUrl, id);
   if (protocol !== 'agnes-video' && protocol !== 'ark-video') return;
   const channel = { providerId: provider.id, baseUrl: provider.baseUrl, customModels: provider.customModels };

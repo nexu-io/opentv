@@ -12,7 +12,7 @@ import { LoginButton } from '../common/LoginButton';
 import { alternativeModelPatch } from '../../../../shared/model-alternatives.ts';
 import { MediaThumbnail } from '@/components/common/MediaThumbnail';
 import { PortalContainer } from '../../productRoot';
-import { isArkVideoModel } from '@shared/compatible-provider';
+import { isCompatibleVideoTarget } from '@shared/compatible-provider';
 import { useNodeRunAvailability } from './useMissingAccountModel';
 import { resolveMappedOpenDesignModel, shouldShowCatalogErrorNotice } from './nodeModelAvailability';
 import React, { use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
@@ -1220,7 +1220,7 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
           completeCatalog ? models : undefined,
         );
   const arkMode = videoProvider?.kind === 'openai-compatible' && modelId &&
-    isArkVideoModel(videoProvider.id, videoProvider.baseUrl ?? '', currentModel?.id ?? modelId)
+    isCompatibleVideoTarget(videoProvider.id, videoProvider.baseUrl ?? '', currentModel?.id ?? modelId)
     ? activeVideoMode : undefined;
   const strictVideoMode = activeVideoMode && isStrictVideoTaskMode(activeVideoMode) ? activeVideoMode : undefined;
   const sync = strictVideoMode === 'lipsync' && currentModel?.compatible?.protocol === 'sync-lipsync';

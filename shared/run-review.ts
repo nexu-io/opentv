@@ -50,13 +50,14 @@ export function reviewModel(node: CanvasNode, models: readonly ModelDescriptor[]
   if (node.type === 'video') {
     const video = compatibleVideoModel(models, id, node.data.providerId);
     if (video?.compatible?.protocol === 'runway-video' || referenceProtocol(video?.compatible?.protocol) ||
-        video?.compatible?.protocol === 'openai-videos') return video;
+        video?.compatible?.protocol === 'openai-videos' || video?.compatible?.protocol === 'bailian-video') return video;
   }
   if (!id) return;
   const preset = findCuratedModel(id);
   const matches = (m: ModelDescriptor) => m.modality === node.type &&
     (!node.data.providerId || node.data.providerId === m.providerId);
-  return models.find(m => matches(m) && m.compatible?.protocol !== 'openai-videos' && (m.id === id || m.aliases?.includes(id))) ??
+  return models.find(m => matches(m) && m.compatible?.protocol !== 'openai-videos' &&
+    m.compatible?.protocol !== 'bailian-video' && (m.id === id || m.aliases?.includes(id))) ??
     (preset && matches(preset) ? preset : undefined);
 }
 

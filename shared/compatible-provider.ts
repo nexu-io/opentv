@@ -2,6 +2,8 @@ import { videoUpscaleBase, videoUpscaleProtocol } from './video-upscale.ts';
 import { isSyncHost, syncEndpoint } from './sync-lipsync.ts';
 import { compatibleApiBase, referenceBase, referenceProtocol } from './video-references.ts';
 import type { CompatibleProtocol, ModelDescriptor, ModelModality, ProviderConfig } from './types.ts';
+import { bailianReferenceAudio, bailianVideoSpec, isBailianVideoModelName, isBailianBaseUrl } from './bailian.ts';
+export { bailianReferenceAudio, isBailianBaseUrl };
 
 export const KEY_REQUIRED_PRESETS = new Set(['openrouter', 'openai', 'gemini', 'deepseek', 'new-api', 'volcengine-ark']);
 
@@ -26,7 +28,7 @@ export function isArkProvider(providerId: string, baseUrl: string): boolean {
 }
 
 export function requiresCompatibleKey(id: string, baseUrl = ''): boolean {
-  return KEY_REQUIRED_PRESETS.has(id) || isArkProvider(id, baseUrl) || isAgnesEndpoint(baseUrl) || isRunwayEndpoint(baseUrl) || isSyncHost(baseUrl);
+  return KEY_REQUIRED_PRESETS.has(id) || isArkProvider(id, baseUrl) || isAgnesEndpoint(baseUrl) || isRunwayEndpoint(baseUrl) || isSyncHost(baseUrl) || isBailianBaseUrl(baseUrl);
 }
 
 export function isRunwayEndpoint(baseUrl: string) {
@@ -73,6 +75,7 @@ export function compatibleVideoResolution(model?: ModelDescriptor, provider?: Pr
   const raw = modelId?.trim() || provider.defaultVideoModel?.trim();
   if (!raw) return;
   const id = raw.startsWith(provider.id + '/') ? raw.slice(provider.id.length + 1) : raw;
+  if (isBailianBaseUrl(provider.baseUrl)) return bailianVideoSpec(id)?.defaultResolution;
   const manual = provider.customModels?.find(m => m.id === id || m.aliases?.some(a => a.toLowerCase() === id.toLowerCase()));
   return agnesVideoFeatures(provider.baseUrl, manual?.id ?? id)?.capabilities.defaultResolution ??
     (manual && isManualCompatibleModel(manual) ? manual.capabilities?.defaultResolution : undefined);
@@ -84,6 +87,7 @@ export function permitsOpenAIVideo(id: string, declared?: CompatibleProtocol) {
 
 // Dedicated hosts never fall through to the generic Videos API.
 export function compatibleVideoProtocol(providerId: string, baseUrl: string, model: string, declared?: CompatibleProtocol) {
+  if (isBailianBaseUrl(baseUrl)) return isBailianVideoModelName(model) ? 'bailian-video' : 'unsupported';
   const direct = isSyncHost(baseUrl);
   if (direct || declared === 'sync-lipsync') {
     if (!syncEndpoint(baseUrl) || isArkProvider(providerId, baseUrl) || isAgnesEndpoint(baseUrl) ||
@@ -142,6 +146,11 @@ export function isArkVideoModel(providerId: string, baseUrl: string, model: stri
   // A catalog prefix or a provider path identifies the family for canvas
   // validation, but does not make that ID a native Ark model.
   return seedanceId.test(model) && isArkProvider(providerId, baseUrl);
+}
+
+/** OpenAI-compatible providers that serve native video APIs: Ark Seedance and Alibaba Bailian. */
+export function isCompatibleVideoTarget(providerId: string, baseUrl: string, model?: string): boolean {
+  return isArkVideoModel(providerId, baseUrl, model ?? '') || isBailianBaseUrl(baseUrl);
 }
 
 // Never send an explicit account or explicitly pinned provider+model request to a different endpoint.

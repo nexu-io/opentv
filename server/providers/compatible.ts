@@ -21,6 +21,7 @@ import { readCompatibleCatalog } from '../../shared/compatible-capabilities.ts';
 import { customGptSize } from '../../shared/image-ratios.ts';
 import { sendSizedImage } from './compatible-image-size.ts';
 import { compatibleImageSpec } from '../../shared/ark-image.ts';
+import { bailianVideoCatalog, isBailianBaseUrl } from '../../shared/bailian.ts';
 import type { ModelDescriptor, ProviderTestResult } from '../../shared/types.ts';
 import { buildProviderConnectionFailure } from '../../shared/provider-errors.ts';
 import { NodeValidationError, normalizeVideoMode } from '../../shared/node-validation.ts';
@@ -120,6 +121,9 @@ function readCatalog(key: string, opts: CatalogRequest): CatalogFlight | undefin
   const request = (direct ? syncModels(opts, signal, compatibleFetch) :
     requestCompatibleApi({ ...opts, signal }, opts.videoCatalog ? '/videos/models' : '/models')).then(async res => {
     if (!res.ok) {
+      if ((res.status === 401 || res.status === 403) && isBailianBaseUrl(opts.baseUrl) && pending.get(key) === flight) {
+        bailianAuthRejections.set(key, res.status);
+      }
       if (opts.videoCatalog || !flight.wantErrorCode) void res.body?.cancel().catch(() => {});
       else {
         const body = await readErrorBody(res) as { error?: { code?: unknown } } | undefined;
@@ -142,8 +146,10 @@ function readCatalog(key: string, opts: CatalogRequest): CatalogFlight | undefin
     // A configuration save may already have replaced this request.
     if (pending.get(key) !== flight) return;
     pending.delete(key);
-    if (success) failures.delete(key);
-    else if (!flight.previewOnly) {
+    if (success) {
+      failures.delete(key);
+      bailianAuthRejections.delete(key);
+    } else if (!flight.previewOnly) {
       // A later successful probe clears backoff without supplying a cached list.
       compatibleModelsCache.delete(key);
       const count = flight.manual ? 1 : (failure?.count ?? 0) + 1;
@@ -188,13 +194,7 @@ export async function testCompatibleConnection(opts: CatalogRequest): Promise<Pr
       return { ok: true, message: 'Connected to Runway', latencyMs: Date.now() - startedAt };
     }
     const res = await catalogResponse({ ...opts, preview: true });
-    if (!res.data) {
-      return {
-        ok: false,
-        message: 'Invalid model catalog.',
-        latencyMs: Date.now() - startedAt,
-      };
-    }
+    if (!res.data) return { ok: false, message: 'Invalid model catalog.', latencyMs: Date.now() - startedAt };
     const count = res.data.length;
     return {
       ok: true,
@@ -214,10 +214,12 @@ export async function testCompatibleConnection(opts: CatalogRequest): Promise<Pr
 
 const COMPATIBLE_MODELS_TTL_MS = 60_000;
 const compatibleModelsCache = new Map<string, { fetchedAt: number; rows: ReturnType<typeof readCompatibleCatalog> }>();
+const bailianAuthRejections = new Map<string, number>();
 
 export function resetCompatibleFailures(providerId: string): void {
   const matches = (key: string) => key.slice(0, key.lastIndexOf(':')) === providerId;
   for (const key of failures.keys()) if (matches(key)) failures.delete(key);
+  for (const key of bailianAuthRejections.keys()) if (matches(key)) bailianAuthRejections.delete(key);
   for (const [key, flight] of pending) {
     if (!matches(key)) continue;
     pending.delete(key);
@@ -261,8 +263,9 @@ export async function listCompatibleModels(opts: CatalogRequest & {
   // Register the shared request synchronously so probes, invalidation and cancellation see it.
   const rows = await cachedCatalog(opts, readCompatibleCatalog, opts.onCatalogFailure);
   const { discoverVideoModels, readVideoCatalog, resolveModels } = await import('./video-upscale-catalog.ts');
-  return resolveModels(opts, await discoverVideoModels(opts, rows, baseUrl =>
+  const models = resolveModels(opts, await discoverVideoModels(opts, rows, baseUrl =>
     cachedCatalog({ ...opts, baseUrl, videoCatalog: true }, readVideoCatalog)));
+  return bailianVideoCatalog(models, opts, bailianAuthRejections.get(catalogKey(opts)));
 }
 
 async function cachedCatalog(opts: CatalogRequest,

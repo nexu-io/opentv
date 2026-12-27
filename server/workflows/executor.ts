@@ -32,7 +32,7 @@ import { ExecutionReceipt, ExecutionRevision, isGuarded, type ExecutionOptions }
 import { clearFailedVideoReceipt, finishInterruptedBatch } from './receipt-protection.ts';
 import { MediaNodeBusyError, MissingProviderCredentialsError, pendingVideoStopsQueue, VideoPendingError } from '../providers/errors.ts';
 import { videoConfirmation, deliveryOrder, editReplacement, isVideoEditOrder, outstandingVideoOrder, recoveringJobId, restoreOnlyVideoOrder, videoOrderInputKey, videoOrderInputsChanged } from './video-orders.ts';
-import { bindExecutionProvider, requireUpscaleReview, validateBindings, validateInputMedia, type GenerationGateway, type NodeModelValidationContext } from './execution-provider.ts';
+import { bindExecutionProvider, requireUpscaleReview, takesReferenceAudio, validateBindings, validateInputMedia, type GenerationGateway, type NodeModelValidationContext } from './execution-provider.ts';
 export type { GeneratedMediaOutput, NodeModelValidationContext } from './execution-provider.ts';
 import { atlasUpscalerId } from '../../shared/atlas-upscaler.ts';
 import { getDefaultNodeDimensions, markDownstreamStale } from '../../shared/canvas-graph.ts';
@@ -2824,7 +2824,7 @@ export class WorkflowExecutor {
             referenceReview: validationContext.referenceReview,
             videoReview, outscale: videoReview ? effectiveNode.data.outscale : undefined,
             videoPath: videoReview?.sourceHost ? effectiveNode.data.videoUpscaleUrl : validationContext.videoInputs?.video,
-            audioPath: isLipsync ? upstreamAudioPath : undefined,
+            audioPath: isLipsync || takesReferenceAudio(effectiveNode, videoMode) ? upstreamAudioPath : undefined,
             mode: validationContext.mode,
             nodeMode: modeLower,
             seed: batchSeed,

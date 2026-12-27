@@ -1,6 +1,7 @@
 import { magnificVideo } from '../../../shared/video-upscale.ts';
 import type { AccountStatus, CanvasNode, ModelDescriptor, ProviderConfig } from '../../../shared/types.ts';
 import { compatibleVideoProtocol, permitsOpenAIVideo, isArkProvider, isManualCompatibleModel, missingArkKey, requiresCompatibleKey } from '../../../shared/compatible-provider.ts';
+import { bailianVideoSpec, isBailianBaseUrl } from '../../../shared/bailian.ts';
 import { normalizeVideoMode } from '../../../shared/node-validation.ts';
 import { isLocalCodingAgentModel } from '../../../shared/local-agent-models.ts';
 
@@ -62,6 +63,7 @@ function isCompatibleVideoReady(
   if (!baseUrl || (!provider.hasApiKey && !provider.apiKey?.trim())) return false;
   const nodeModel = node?.data.model?.trim();
   if (node?.data.providerId && node.data.providerId !== provider.id) return false;
+  if (isBailianBaseUrl(baseUrl) && node && !node.data.providerId && !nodeModel?.startsWith(provider.id + '/')) return false;
   const matches = (model: ModelDescriptor) => !nodeModel || nodeModel === model.id ||
     nodeModel === provider.id + '/' + model.id || model.aliases?.some(alias => alias.toLowerCase() === nodeModel.toLowerCase());
   const available = (model: ModelDescriptor) => {
@@ -89,6 +91,9 @@ function isCompatibleVideoReady(
   if (manual.some(available)) return true;
   if (!nodeModel) return false;
   const bare = nodeModel.startsWith(provider.id + '/') ? nodeModel.slice(provider.id.length + 1) : nodeModel;
+  // Documented Bailian models are known without a loaded catalog (the catalog
+  // still decides readiness above whenever it lists entries or rejects the key).
+  if (isBailianBaseUrl(baseUrl)) return Boolean(bailianVideoSpec(bare));
   const protocol = compatibleVideoProtocol(provider.id, baseUrl, bare);
   return protocol === 'ark-video' || protocol === 'agnes-video';
 }

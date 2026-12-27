@@ -3,6 +3,7 @@ import type { FrameReviewer } from '../remake/keyframe-review.ts';
 import type { TakeReviewer } from '../remake/take-observer.ts';
 import type { CanvasDocument, ModelDescriptor, VideoOrder } from '../../shared/types.ts';
 import type { VideoOrderUpdate } from '../providers/media-recovery.ts';
+import { bailianVideoSpec, isBailianVideoNode } from '../../shared/bailian.ts';
 import { canonicalizeVideoMode } from '../../shared/model-capabilities.ts';
 import { referenceProtocol } from '../../shared/video-references.ts';
 import { videoUpscaleProtocol } from '../../shared/video-upscale.ts';
@@ -17,6 +18,11 @@ import type { BeforeVideoDispatch, VideoQueueStateEvent } from '../providers/ope
 import type { VideoReceipt } from '../providers/media-recovery.ts';
 import type { AspectRatio, CanvasNode } from '../../shared/types.ts';
 import type { ExecutionOptions } from './execution-guard.ts';
+
+export function takesReferenceAudio(node: CanvasNode, videoMode: string | undefined): boolean {
+  return videoMode === 'reference-to-video' && isBailianVideoNode(node) &&
+    Boolean(bailianVideoSpec(node.data.model?.trim() ?? '')?.supportsReferenceAudio);
+}
 
 // Use the same provider for preflight and generation without mutating the stored node.
 function hasPriorAtlasCloudTake(node: CanvasNode): boolean {

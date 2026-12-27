@@ -229,7 +229,7 @@ export function pendingOrderNotice(copy: typeof translations['en-US'], waitTimed
 // Keep the promise tied to the original receipt, even when the replacement uses another channel.
 // Each of these routes returns video bytes to restoreVideoOrder, which appends a superseded take.
 const recoveryRoutes = {
-  'openai-videos': true, 'ark-video': true, 'agnes-video': true, 'sync-lipsync': true,
+  'openai-videos': true, 'ark-video': true, 'bailian-video': true, 'agnes-video': true, 'sync-lipsync': true,
   'runway-video': true, 'runway-reference': true, 'openrouter-reference': true,
   'runway-video-upscale': true, 'openrouter-video-upscale': true, 'imagineart-video': true,
 } satisfies Record<NonNullable<VideoOrder['compatible']>['protocol'], boolean>;

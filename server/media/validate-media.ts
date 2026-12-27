@@ -966,7 +966,7 @@ export async function validateProviderMediaInput(
     );
     throw new NodeValidationError(message, code);
   }
-  if (/^https?:\/\//i.test(trimmed)) {
+  if (/^(?:https?|oss):\/\//i.test(trimmed)) {
     return;
   }
   const dataMatch = /^data:([^;,]+)?(;base64)?,(.*)$/is.exec(trimmed);

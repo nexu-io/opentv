@@ -12,7 +12,8 @@ export interface MediaRequest {
 export function matchMedia(models: readonly ModelDescriptor[], modality: string, request: MediaRequest, incomplete = false, account: ModelDescriptor[] = []) {
   const { model, providerId, prefix } = request;
   if (!providerId && incomplete) return { model, providerId, entry: undefined, conflict: false };
-  const candidates = models.filter(entry => entry.modality === modality && (!providerId || entry.providerId === providerId));
+  const candidates = models.filter(entry => entry.modality === modality && (!providerId || entry.providerId === providerId) &&
+    (entry.compatible?.protocol !== 'bailian-video' || providerId || prefix === entry.providerId));
   // A keyless compatible endpoint can serve text and images, but cannot own a video job.
   const eligible = (entries: ModelDescriptor[]) => {
     if (modality !== 'video' || providerId || entries.length < 2) return entries;

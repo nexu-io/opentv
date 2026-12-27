@@ -286,6 +286,14 @@ export async function generateCompatibleVideo(opts: Options & { providerId: stri
   if (opts.generateAudio !== undefined && typeof opts.generateAudio !== 'boolean') {
     throw new Error('Video generateAudio must be a boolean.');
   }
+  if (protocol === 'bailian-video') {
+    const { generateBailianVideo } = await import('./bailian.ts');
+    return generateBailianVideo({
+      ...opts, apiKey: opts.apiKey,
+      resolution: opts.useModelResolution ? model.capabilities?.defaultResolution : opts.resolution,
+      duration: opts.useModelDuration ? model.capabilities?.defaultDuration : opts.duration,
+    }, {}, tasks);
+  }
   await opts.onQueueState?.({ status: 'running', reason: 'direct' });
   if (protocol === 'runway-video-upscale' || protocol === 'openrouter-video-upscale') {
     return (await import('./video-upscale.ts')).upscaleVideo({ ...opts, apiKey: opts.apiKey }, tasks);
@@ -450,6 +458,10 @@ export async function recoverCompatibleVideo(
   if (referenceProtocol(compatible.protocol)) {
     const { lookupReferenceVideo } = await import('./reference-video.ts');
     return lookupReferenceVideo(opts, compatible.protocol, taskId, ffmpeg);
+  }
+  if (compatible.protocol === 'bailian-video') {
+    const { lookupBailianVideo } = await import('./bailian.ts');
+    return lookupBailianVideo(opts, taskId, ffmpeg);
   }
   if (compatible.protocol === 'ark-video') return lookupArkVideo(opts, taskId, ffmpeg);
   if (compatible.protocol === 'runway-video') {
