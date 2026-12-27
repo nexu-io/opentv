@@ -37,6 +37,7 @@ export type { GeneratedMediaOutput, NodeModelValidationContext } from './executi
 import { atlasUpscalerId } from '../../shared/atlas-upscaler.ts';
 import { getDefaultNodeDimensions, markDownstreamStale } from '../../shared/canvas-graph.ts';
 import { canonicalizeVideoMode } from '../../shared/model-capabilities.ts';
+import { plannedImageInputPaths } from '../../shared/video-frames.ts';
 import { getAllSelectedPresetIds, hasDelimitedPresetSnippet } from '../../shared/node-presets.ts';
 import { computeEstimatedCostUsd } from '../../shared/model-presets.ts';
 import { applyImageScenarioToPrompt } from '../../shared/image-scenarios.ts';
@@ -1237,18 +1238,13 @@ export class WorkflowExecutor {
               !imageAssets.some(ref => ref.kind === 'image')) missingImageInput = true;
         }
         if (willRunUpstream) {
-          plannedImageEntries.push({
-            path: `__planned_image__:${up.id}`,
-            ref: {
-              id: `__planned_image__:${up.id}`,
-              relativePath: '',
-              kind: 'image',
-              name: up.data.label || up.id,
-              createdAt: '',
-            },
-            targetHandle,
-            orderIdx: entryIdx,
-          });
+          const mode = node.type === 'video' ? resolveCanvasVideoMode(canvas, node, true) : undefined;
+          for (const path of plannedImageInputPaths(up, mode)) {
+            plannedImageEntries.push({
+              path, ref: { id: path, relativePath: '', kind: 'image', name: up.data.label || up.id, createdAt: '' },
+              targetHandle, orderIdx: entryIdx,
+            });
+          }
         } else {
           for (const ref of imageAssets) {
             if (ref.kind === 'image') {

@@ -1,4 +1,39 @@
-import type { AssetRole } from './types.ts';
+import copy from './compatible-failure.json' with { type: 'json' };
+import { matchOpenDesignModel } from './model-capabilities.ts';
+import { resolveModelAlias } from './model-presets.ts';
+import type { AssetRole, CanvasNode, ModelDescriptor } from './types.ts';
+
+export function plannedImageInputPaths(source: CanvasNode, mode?: string) {
+  const path = `__planned_image__:${source.id}`;
+  if (source.type !== 'image' || (mode !== 'image-to-video' && mode !== 'first-last-frame')) return [path];
+  const count = Math.max(1, Math.min(4, Math.round(source.data.batchCount ?? 1)));
+  // Keep the first output's identity when a consistency lock also references this source.
+  return Array.from({ length: count }, (_, index) => index ? `__planned_image__:${index}:${source.id}` : path);
+}
+
+export function frameImageLimitError(model: ModelDescriptor, first: string | undefined,
+  last: string | undefined, images: readonly string[], locale = 'zh-CN') {
+  const limit = model.capabilities?.maxInputImages;
+  if (limit === undefined || !first) return;
+  // Each frame occupies a slot, even when both use the same file. Only extra references count again.
+  const references = new Set(images);
+  references.delete(first);
+  if (last) references.delete(last);
+  if (1 + Number(Boolean(last)) + references.size <= limit) return;
+  const messages = copy[locale as keyof typeof copy] ?? copy['en-US'];
+  return limit === 1 ? messages.single_image : messages.image_limit.replace('{limit}', String(limit));
+}
+
+export function canvasFrameIssue(node: CanvasNode, mode: string | undefined, models: readonly ModelDescriptor[] | undefined,
+  entries: readonly { key: string }[], first?: string, last?: string, locale?: string) {
+  const { model: raw, providerId } = node.data;
+  if ((mode !== 'first-last-frame' && mode !== 'image-to-video') || !raw || !models) return;
+  const account = matchOpenDesignModel(raw, resolveModelAlias(raw), 'video', models.filter(m =>
+    m.providerKind === 'opendesign-account' && (!providerId || m.providerId === providerId)));
+  const message = account && frameImageLimitError(account, first,
+    mode === 'first-last-frame' ? last : undefined, entries.map(entry => entry.key), locale);
+  if (message) return { nodeId: node.id, nodeType: node.type, mode, code: 'video_frame_reference_conflict' as const, message };
+}
 
 // Legacy ordering cannot establish the two named positions required by Runway.
 export function explicitFrameIssue(entries: readonly { role?: AssetRole; targetHandle?: string }[]) {

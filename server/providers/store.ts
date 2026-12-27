@@ -118,7 +118,7 @@ import { implicitVideoModel, matchMedia, mediaRequest, missingMediaModel, reques
 import { DEFAULT_FAL_QUEUE_URL, falCatalogUrl, generateFalMedia, listFalModels } from './fal.ts';
 import { LOCAL_CODING_AGENT_PROVIDER_ID, parseLocalCodingAgentId } from '../../shared/local-agent-models.ts';
 import type { VideoOrderUpdate } from './media-recovery.ts';
-import { preflightSyncVideo, confirmedSyncRequest, assertLipsyncAudioSupport, canResolveCompatibleVideo, checkCompatibleLimits, checkProviderSupport, endpointChanged, isConfigured, localFallback, pinnedCompatibleVideo, sanitizeProviderForClient, withDefaultKey } from './provider-support.ts';
+import { preflightSyncVideo, confirmedSyncRequest, assertFrameInputs, assertLipsyncAudioSupport, canResolveCompatibleVideo, checkCompatibleLimits, checkProviderSupport, endpointChanged, isConfigured, localFallback, pinnedCompatibleVideo, sanitizeProviderForClient, withDefaultKey } from './provider-support.ts';
 import { localH3Model, routedH3Model } from './local-video-models.ts';
 import { saveLocalMedia } from './local-media-save.ts';
 import { unavailableLocalImage } from './local-image.ts';
@@ -3388,9 +3388,8 @@ export function createWorkflowProviderAdapter(service: ProviderService = getProv
         const resolveBinding = async () => {
           const binding = await service.resolveModel(rawModel || undefined, modality, data.providerId, signal,
             type === 'video' ? { ...context, nodeMode: data.mode ?? '' } : context);
-          if (type === 'image' && context.hasReferenceImages) {
-            assertImageReferenceSupport(binding.model, binding.provider, context.mode);
-          }
+          assertFrameInputs(binding.model, binding.provider, context.videoInputs);
+          if (type === 'image' && context.hasReferenceImages) assertImageReferenceSupport(binding.model, binding.provider, context.mode);
           return binding;
         };
         // Direct inputs must be checked before any upstream dispatch, even on bare catalog IDs.
