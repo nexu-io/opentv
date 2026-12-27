@@ -7,6 +7,7 @@ import { TurnGuard } from '../server/agents/turn-guard.ts';
 import { validateCanvasWorkflow } from '../server/mcp/canvas-validate.ts';
 import { callOpenTvMcpTool, createDefaultMcpDeps } from '../server/mcp/tools.ts';
 import { classifyAgentTool } from '../shared/agent-utils.ts';
+import { alternativeInputs } from '../shared/alternative-inputs.ts';
 import { NodeValidationError } from '../shared/node-validation.ts';
 import type { CanvasDocument, ModelDescriptor } from '../shared/types.ts';
 
@@ -286,6 +287,52 @@ if (import.meta.main) describe('opentv_validate_canvas', () => {
     const partialReport = partialRes.structuredContent as { valid: boolean; issues: Array<{ code: string }> };
     assert.equal(partialReport.valid, false);
     assert.equal(partialReport.issues[0]?.code, 'media_input_missing');
+  });
+
+  it('checks planned character sheet batches before generating any images', async t => {
+    const root = await makeTempDir('opentv-sheet-');
+    const deps = createDefaultMcpDeps({ projectsRoot: path.join(root, 'projects'), configPath: path.join(root, 'config.json') });
+    deps.skipToolCallTracking = true;
+    const { projectStore: store, providers } = deps;
+    const single: ModelDescriptor = {
+      id: 'fal:shot', providerId: 'fal', providerKind: 'fal', modality: 'video',
+      name: 'Shot', displayName: 'Shot', categories: [], costTier: 'standard', supportedModes: ['reference-to-video'],
+    };
+    const multi: ModelDescriptor = { ...single, id: 'multi', providerId: 'atlascloud', providerKind: 'atlascloud',
+      capabilities: { maxInputImages: 4 } };
+    t.mock.method(providers, 'listModelsWithWarnings', async () => ({ models: [single, multi], warnings: [] }));
+    t.mock.method(providers, 'resolveModel', async () => ({ model: single, provider: { kind: 'fal', id: 'fal' } }));
+    const generate = t.mock.method(providers, 'generateImage', async () => assert.fail('unexpected generation'));
+    const { project, canvas } = await store.createProject({ name: 'Sheet' });
+    const ids = [project.id, canvas.id] as const;
+    const { node: sheet } = await store.addNode(...ids, { type: 'image', data: { mode: 'text-to-image', prompt: 'Hero' } });
+    const { node: shot } = await store.addNode(...ids, { type: 'video', data: { mode: 'reference-to-video', prompt: 'Walk' } });
+    const entities = [{ id: 'hero', name: 'Hero', kind: 'character' as const, description: '', visualPrompt: '', refNodeId: sheet.id }];
+    await store.updateProject(project.id, { entities });
+    for (const [locked, wired] of [[true, false], [true, true], [false, true]] as const) {
+      for (const batchCount of [1, 2, 4]) {
+        for (const model of [single, multi]) {
+          sheet.data.batchCount = batchCount;
+          shot.data.model = model.id;
+          shot.data.providerId = model.providerId;
+          await store.updateCanvas(...ids, {
+            nodes: [sheet, shot], consistencyLock: { locked, characterIds: ['hero'] },
+            edges: wired ? [{ id: 'wire', source: sheet.id, target: shot.id, targetHandle: 'ref_image' }] : [],
+          });
+          const result = await callOpenTvMcpTool('opentv_validate_canvas', { projectId: project.id, canvasId: canvas.id }, deps);
+          const report = result.structuredContent as { valid: boolean; issues: Array<{ code: string; nodeId: string }> };
+          const invalid = model === single && batchCount > 1;
+          assert.equal(report.valid, !invalid, JSON.stringify({ locked, wired, batchCount, model: model.id, report }));
+          if (invalid) {
+            assert.equal(report.issues[0].nodeId, shot.id);
+            assert.equal(report.issues[0].code, 'video_ref_single_image');
+            await assert.rejects(deps.executor.runWorkflow(...ids, { all: true }), { code: 'video_ref_single_image' });
+          }
+          assert.equal(generate.mock.callCount(), 0);
+          assert.equal(alternativeInputs(shot, await store.getCanvas(...ids), undefined, entities).images, batchCount);
+        }
+      }
+    }
   });
 
   it('matches the real WorkflowExecutor failure reason on an invalid canvas and rejects empty nodeIds', async (t) => {

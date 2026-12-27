@@ -1,10 +1,16 @@
 import { isSafeRelativeAssetPath } from '../../shared/asset-urls.ts';
+import { plannedImagePaths } from '../../shared/canvas-inputs.ts';
 import type { ImageExpand } from '../../shared/image-expand.ts';
-import { NodeValidationError, normalizeImageMode } from '../../shared/node-validation.ts';
-import type { AspectRatio, AssetRef, CanvasNode } from '../../shared/types.ts';
+import { NodeValidationError, normalizeImageMode, resolveCanvasVideoMode } from '../../shared/node-validation.ts';
+import type { AspectRatio, AssetRef, CanvasDocument, CanvasNode } from '../../shared/types.ts';
 import type { explicitFrameIssue } from '../../shared/video-frames.ts';
 import { resolveInputAsset, type ProjectAccess } from '../projects/source-access.ts';
 import type { ProjectStore } from '../projects/store.ts';
+
+export function plannedInputPaths(canvas: CanvasDocument, node: CanvasNode, source: CanvasNode) {
+  return node.type === 'video' && resolveCanvasVideoMode(canvas, node, true) === 'reference-to-video'
+    ? plannedImagePaths(source) : [`__planned_image__:${source.id}`];
+}
 
 export interface ImageEditInputs {
   resolvedMask?: { path: string; route: string };

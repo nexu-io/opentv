@@ -1,5 +1,5 @@
 import { generationStep } from '../generation-tracking.ts';
-import { hasReferenceMedia, referenceProtocol } from '../../shared/video-references.ts';
+import { hasReferenceMedia, referenceProtocol, singleReferenceProvider } from '../../shared/video-references.ts';
 import { NodeValidationError, validationMessage } from '../../shared/node-validation.ts';
 import { detectLocalVideoEngine } from '../../shared/local-video-engine.ts';
 import { localH3Model } from './local-video-models.ts';
@@ -57,7 +57,7 @@ export interface VideoGenerationRequest {
 export function assertVideoReferenceCount(provider: ProviderConfig, mode: string | undefined, count: number) {
   if (mode !== 'reference-to-video' || count <= 1) return;
   const engine = provider.kind === 'local-video' ? detectLocalVideoEngine(provider) : undefined;
-  if (provider.kind === 'fal' || provider.kind === 'wavespeed' || engine === 'sglang') {
+  if (singleReferenceProvider(provider.kind) || engine === 'sglang') {
     throw new NodeValidationError(validationMessage('video_ref_single_image', 'en-US'), 'video_ref_single_image');
   }
 }
