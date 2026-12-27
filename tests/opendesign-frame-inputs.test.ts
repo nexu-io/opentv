@@ -66,14 +66,6 @@ for (const [source, batchCount, atlas] of [
       assert.equal(report.valid, false);
       assert.equal(report.issues[0].nodeId, 'video');
       assert.equal(report.issues[0].code, 'video_frame_reference_conflict');
-      // An unwired locked sheet may still fail, leaving a request that fits, so it cannot rule the video out in advance.
-      if (source === 'locked') return;
-      const { job } = await executor.runWorkflow(project.id, canvas.id, { all: true, stopOnError: false });
-      assert.equal(image.mock.callCount(), 0);
-      assert.equal(job.status, 'error');
-      assert.ok(job.nodeFailures?.some(failure => failure.nodeId === 'video' && failure.reason === 'other'));
-      assert.equal(image.mock.callCount(), 0);
-      assert.equal(video.mock.callCount(), 0);
       return;
     }
     await run;

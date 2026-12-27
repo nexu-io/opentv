@@ -33,7 +33,7 @@ import { clearFailedVideoReceipt, finishInterruptedBatch } from './receipt-prote
 import { MediaNodeBusyError, MissingProviderCredentialsError, pendingVideoStopsQueue, VideoPendingError } from '../providers/errors.ts';
 import { videoConfirmation, deliveryOrder, editReplacement, isVideoEditOrder, outstandingVideoOrder, recoveringJobId, restoreOnlyVideoOrder, videoOrderInputKey, videoOrderInputsChanged } from './video-orders.ts';
 import { consumedMediaItems } from './consumed-media.ts';
-import { VideoForecast, withoutBlockedBranches } from './blocked-branches.ts';
+import { canSkipWork, isImageLimit, withoutBlockedBranches } from './blocked-branches.ts';
 import { bindExecutionProvider, requireUpscaleReview, validateBindings, validateInputMedia, type GenerationGateway, type NodeModelValidationContext } from './execution-provider.ts';
 export type { GeneratedMediaOutput, NodeModelValidationContext } from './execution-provider.ts';
 import { atlasUpscalerId } from '../../shared/atlas-upscaler.ts';
@@ -3754,7 +3754,8 @@ export class WorkflowExecutor {
 
     const editSources = new Map<string, Blob>();
     const validationContexts = new Map<string, NodeModelValidationContext>();
-    const forecast = new VideoForecast(scheduled, project.entities, levels.flat());
+    const blocked = new Map<string, Error>();
+    const skipsWork = !stopOnError && canSkipWork(levels, scheduled, project.entities);
     if (totalNodes > 0) {
       try {
         const planned = new Set<string>();
@@ -3781,14 +3782,16 @@ export class WorkflowExecutor {
             if (!stopOnError) {
               await this.providers.preflightSyncVideo?.(node, { mode: resolveCanvasVideoMode(initialCanvas, node),
                 requireProvider: !!requiredProviderId, syncBinding }, options.signal);
-              if (!levels.some(level => level.some(n => n.type === 'image'))) continue;
-              await forecast.check(node, planned, async upstream => {
-                const { context, videoMode: mode } = await this.prepareAndValidateNodeInputs(project, initialCanvas, node, upstream,
+              if (!skipsWork) continue;
+              try {
+                const { context } = await this.prepareAndValidateNodeInputs(project, initialCanvas, node, planned,
                   options.signal, options.canAccessProject, options.referenceReviews?.get(node.id));
-                const edits = await validateBindings(this.providers, [node], options.signal,
+                await validateBindings(this.providers, [node], options.signal,
                   new Map([[node.id, { ...context, requireProvider: !!requiredProviderId, syncBinding }]]), undefined, true);
-                return { mode, edit: !!edits?.has(node.id) };
-              });
+              } catch (error) {
+                // Other failures may clear before the node's turn, so it still runs and reports them then.
+                if (isImageLimit(error)) blocked.set(node.id, error);
+              }
               options.signal?.throwIfAborted();
               continue;
             }
@@ -3839,7 +3842,7 @@ export class WorkflowExecutor {
     }
 
     let unused: CanvasNode[] = [];
-    if (forecast.blocked.size) ({ levels, unused } = withoutBlockedBranches(levels, scheduled, project.entities, forecast, recovering));
+    if (blocked.size) ({ levels, unused } = withoutBlockedBranches(levels, scheduled, blocked, recovering));
 
     if (options.jobId && this.cancelledJobs.has(options.jobId)) throw new Error('Job cancelled');
     const jobId = runId;
@@ -3920,7 +3923,7 @@ export class WorkflowExecutor {
         await this.setNodesTransientStatus(project.id, initialCanvas.id, staleErrorClearMap, revision, jobId);
       }
 
-      for (const [id, error] of forecast.blocked) {
+      for (const [id, error] of blocked) {
         const node = initialCanvas.nodes.find(n => n.id === id)!;
         unavailable.add(id);
         executedNodes += 1;
