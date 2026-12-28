@@ -18,19 +18,6 @@ import { ScriptShotDialog } from './ScriptShotDialog';
 import { hasShotConflict, scriptShotPatch, shotDialogue, shotScene } from './scriptShotEdit';
 import { NodeFrame } from './NodeFrame';
 
-const STARTER_SCRIPT_ZH =
-  '雨夜霓虹街头，侦探林夜撑伞回头看向暗巷深处，女黑客苏晚手握全息终端低声警告：“只有三分钟，数据马上销毁。”';
-const STARTER_SCRIPT_EN =
-  'On a neon-lit rainy street, Detective Lin Ye turns toward a dark alley as hacker Su Wan holds a glowing holo-pad: "Three minutes before the data wipes."';
-const STARTER_CHAR_SCRIPT_ZH =
-  '围绕冷峻侦探林夜与叛逆黑客苏晚的双人对手戏，设计 4 个连续分镜：建立环境、特写对视、道具交接与危机转折。';
-const STARTER_CHAR_SCRIPT_EN =
-  'Design 4 continuous shots around Detective Lin Ye and hacker Su Wan: establishing rain street, close-up eye contact, holo-drive handoff, and alarm reveal.';
-const STARTER_DRAMA_SCRIPT_ZH =
-  '短剧开篇强钩子：暴雨夜豪门客厅，林晚把离婚协议拍在桌上，推门而出的男主眼神震惊，3 个快节奏反转镜头。';
-const STARTER_DRAMA_SCRIPT_EN =
-  'Short-drama cold open: inside a storm-lit mansion, Lin Wan slams divorce papers onto the table as the stunned lead walks in—3 punchy reverse shots.';
-
 export const ScriptNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const nodeData = data as CanvasNodeData;
   const locale = useAppStore((s) => s.locale);
@@ -40,7 +27,6 @@ export const ScriptNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const selectNode = useAppStore((s) => s.selectNode);
   const extractEntities = useAppStore((s) => s.extractEntities);
   const [extracting, setExtracting] = useState(false);
-  const isZh = locale === 'zh-CN';
 
   const copy = useI18n().scriptShots;
   const [editor, setEditor] = useState<{ shot: ScriptShot; position?: number }>();
@@ -98,7 +84,7 @@ export const ScriptNode: React.FC<NodeProps> = ({ id, data, selected }) => {
 
   const handleGenerateShotsFromScript = () => {
     if (!promptTrim) {
-      const starter = isZh ? STARTER_SCRIPT_ZH : STARTER_SCRIPT_EN;
+      const starter = copy.sampleScript;
       updateNode(id, { prompt: starter });
       selectNode(id);
       return;
@@ -109,7 +95,7 @@ export const ScriptNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const handleQuickExtract = () => {
     const existing = promptTrim || outputTrim;
     if (!existing) {
-      const starter = isZh ? STARTER_SCRIPT_ZH : STARTER_SCRIPT_EN;
+      const starter = copy.sampleScript;
       updateNode(id, { prompt: starter });
       void handleExtract(starter);
       return;
@@ -127,7 +113,7 @@ export const ScriptNode: React.FC<NodeProps> = ({ id, data, selected }) => {
       mediaFrameless={showEmptyTry}
       widthOverride={showEmptyTry ? 292 : undefined}
       layoutSignature={showEmptyTry ? 'empty' : shots.length > 0 ? `shots-${shots.length}` : 'text'}
-      eyebrowRight={shots.length > 0 ? (isZh ? `${shots.length} 镜` : `${shots.length} shots`) : undefined}
+      eyebrowRight={shots.length > 0 ? copy.count(shots.length) : undefined}
     >
       {shots.length > 0 ? (
         <div className="nodrag nowheel" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--od-space-6)', maxHeight: 224, overflowY: 'auto' }}>
@@ -157,7 +143,7 @@ export const ScriptNode: React.FC<NodeProps> = ({ id, data, selected }) => {
           </div>
 
           <div className="otv-empty-try-section nodrag">
-            <span className="otv-empty-try-kicker">{isZh ? '尝试：' : 'Try:'}</span>
+            <span className="otv-empty-try-kicker">{copy.tryLabel}</span>
             <div className="otv-empty-try-list">
               {manualButton}
               <Button
@@ -167,13 +153,13 @@ export const ScriptNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                 className="otv-empty-try-row"
                 onClick={(e) => {
                   e.stopPropagation();
-                  updateNode(id, { prompt: isZh ? STARTER_SCRIPT_ZH : STARTER_SCRIPT_EN });
+                  updateNode(id, { prompt: copy.sampleScript });
                   selectNode(id);
                 }}
               >
                 <RiSparkling2Line size={13} aria-hidden="true" />
                 <span className="otv-empty-try-label">
-                  {isZh ? '剧本生成分镜脚本' : 'Script to Storyboard'}
+                  {copy.fromScript}
                 </span>
                 <RiArrowRightSLine size={12} className="otv-empty-try-arrow" aria-hidden="true" />
               </Button>
@@ -184,13 +170,13 @@ export const ScriptNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                 className="otv-empty-try-row"
                 onClick={(e) => {
                   e.stopPropagation();
-                  updateNode(id, { prompt: isZh ? STARTER_CHAR_SCRIPT_ZH : STARTER_CHAR_SCRIPT_EN });
+                  updateNode(id, { prompt: copy.sampleCharacters });
                   selectNode(id);
                 }}
               >
                 <RiUserLine size={13} aria-hidden="true" />
                 <span className="otv-empty-try-label">
-                  {isZh ? '角色生成分镜脚本' : 'Character to Storyboard'}
+                  {copy.fromCharacter}
                 </span>
                 <RiArrowRightSLine size={12} className="otv-empty-try-arrow" aria-hidden="true" />
               </Button>
@@ -201,13 +187,13 @@ export const ScriptNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                 className="otv-empty-try-row"
                 onClick={(e) => {
                   e.stopPropagation();
-                  updateNode(id, { prompt: isZh ? STARTER_DRAMA_SCRIPT_ZH : STARTER_DRAMA_SCRIPT_EN });
+                  updateNode(id, { prompt: copy.sampleDrama });
                   selectNode(id);
                 }}
               >
                 <RiFilmLine size={13} aria-hidden="true" />
                 <span className="otv-empty-try-label">
-                  {isZh ? '构思微剧分镜脚本' : 'Micro-Drama Storyboard'}
+                  {copy.fromDrama}
                 </span>
                 <RiArrowRightSLine size={12} className="otv-empty-try-arrow" aria-hidden="true" />
               </Button>
@@ -221,11 +207,7 @@ export const ScriptNode: React.FC<NodeProps> = ({ id, data, selected }) => {
             rows={4}
             value={nodeData.prompt ?? ''}
             onChange={(e) => updateNode(id, { prompt: e.target.value })}
-            placeholder={
-              isZh
-                ? '描述剧情片段、故事，为你生成分镜脚本…'
-                : 'Describe a story beat or plot to generate a storyboard script…'
-            }
+            placeholder={copy.scriptHint}
           />
 
           {outputTrim && outputTrim !== promptTrim && (
@@ -247,7 +229,7 @@ export const ScriptNode: React.FC<NodeProps> = ({ id, data, selected }) => {
             >
               <RiSparkling2Line size={13} aria-hidden="true" />
               <span className="otv-empty-try-label">
-                {isZh ? '生成分镜脚本文本' : 'Generate Script Text'}
+                {copy.generate}
               </span>
               <RiArrowRightSLine size={12} className="otv-empty-try-arrow" aria-hidden="true" />
             </Button>
@@ -267,7 +249,7 @@ export const ScriptNode: React.FC<NodeProps> = ({ id, data, selected }) => {
             >
               {!extracting && getMaterialCategoryIcon('character', 13)}
               <span className="otv-empty-try-label">
-                {isZh ? '提取角色设定' : 'Extract Character Sheet'}
+                {copy.extractSheet}
               </span>
               <RiArrowRightSLine size={12} className="otv-empty-try-arrow" aria-hidden="true" />
             </Button>

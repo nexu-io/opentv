@@ -1,3 +1,4 @@
+import type { Director3DLabels } from '../../../i18n/director3d.ts';
 import { ACTOR_SWATCH_COLORS } from '../../../utils/stage3dActors.ts';
 import * as THREE from 'three';
 import type {
@@ -13,19 +14,17 @@ export type DirectorAspectRatio = '16:9' | '9:16' | '1:1' | '2.39:1';
 export type DirectorFormationId = 'dialogue' | 'chase' | 'standoff' | 'trio';
 
 export interface ShotPresetSpec {
-  id: string;
-  labelZh: string;
-  labelEn: string;
+  id: keyof Director3DLabels['focalLengths'];
   focalLengthMm: number;
 }
 
 export const SHOT_PRESETS: ShotPresetSpec[] = [
-  { id: 'ews', labelZh: '16mm 极广角', labelEn: '16mm EWS', focalLengthMm: 16 },
-  { id: 'ws', labelZh: '24mm 广角全景', labelEn: '24mm Wide', focalLengthMm: 24 },
-  { id: 'ms', labelZh: '35mm 人文中景', labelEn: '35mm Medium', focalLengthMm: 35 },
-  { id: 'std', labelZh: '50mm 标准镜头', labelEn: '50mm Standard', focalLengthMm: 50 },
-  { id: 'cu', labelZh: '85mm 电影特写', labelEn: '85mm Portrait', focalLengthMm: 85 },
-  { id: 'tele', labelZh: '135mm 长焦压缩', labelEn: '135mm Tele', focalLengthMm: 135 },
+  { id: 'ews', focalLengthMm: 16 },
+  { id: 'ws', focalLengthMm: 24 },
+  { id: 'ms', focalLengthMm: 35 },
+  { id: 'std', focalLengthMm: 50 },
+  { id: 'cu', focalLengthMm: 85 },
+  { id: 'tele', focalLengthMm: 135 },
 ];
 
 export const ASPECT_RATIO_OPTIONS: Array<{
@@ -50,23 +49,21 @@ export const PROP_SWATCH_COLORS = [
 
 export interface PropCatalogItem {
   kind: Exclude<Stage3DPropKind, 'glb'>;
-  labelZh: string;
-  labelEn: string;
   defaultColor: string;
   defaultScale: [number, number, number];
 }
 
 export const PROP_CATALOG: PropCatalogItem[] = [
-  { kind: 'box', labelZh: '立方体', labelEn: 'Box', defaultColor: '#64748b', defaultScale: [1, 1, 1] },
-  { kind: 'cylinder', labelZh: '圆柱体', labelEn: 'Cylinder', defaultColor: '#64748b', defaultScale: [1, 1, 1] },
-  { kind: 'sphere', labelZh: '球体', labelEn: 'Sphere', defaultColor: '#94a3b8', defaultScale: [1, 1, 1] },
-  { kind: 'wall', labelZh: '墙体', labelEn: 'Wall', defaultColor: '#475569', defaultScale: [1, 1, 1] },
-  { kind: 'floor', labelZh: '地板', labelEn: 'Floor', defaultColor: '#334155', defaultScale: [1, 1, 1] },
-  { kind: 'desk', labelZh: '桌子', labelEn: 'Desk', defaultColor: '#78716c', defaultScale: [1, 1, 1] },
-  { kind: 'chair', labelZh: '椅子', labelEn: 'Chair', defaultColor: '#57534e', defaultScale: [1, 1, 1] },
-  { kind: 'pillar', labelZh: '立柱', labelEn: 'Pillar', defaultColor: '#94a3b8', defaultScale: [1, 1, 1] },
-  { kind: 'stairs', labelZh: '阶梯', labelEn: 'Stairs', defaultColor: '#64748b', defaultScale: [1, 1, 1] },
-  { kind: 'arch', labelZh: '拱门', labelEn: 'Arch', defaultColor: '#94a3b8', defaultScale: [1, 1, 1] },
+  { kind: 'box', defaultColor: '#64748b', defaultScale: [1, 1, 1] },
+  { kind: 'cylinder', defaultColor: '#64748b', defaultScale: [1, 1, 1] },
+  { kind: 'sphere', defaultColor: '#94a3b8', defaultScale: [1, 1, 1] },
+  { kind: 'wall', defaultColor: '#475569', defaultScale: [1, 1, 1] },
+  { kind: 'floor', defaultColor: '#334155', defaultScale: [1, 1, 1] },
+  { kind: 'desk', defaultColor: '#78716c', defaultScale: [1, 1, 1] },
+  { kind: 'chair', defaultColor: '#57534e', defaultScale: [1, 1, 1] },
+  { kind: 'pillar', defaultColor: '#94a3b8', defaultScale: [1, 1, 1] },
+  { kind: 'stairs', defaultColor: '#64748b', defaultScale: [1, 1, 1] },
+  { kind: 'arch', defaultColor: '#94a3b8', defaultScale: [1, 1, 1] },
 ];
 
 const SENSOR_HEIGHT_MM = 24;
@@ -414,22 +411,22 @@ export interface PromptBuiltScene {
 }
 
 /**
- * Parses natural-language scene descriptions (CN/EN) into a structured 3D set with
+ * Parses natural-language scene descriptions (Chinese, English and Spanish) into a structured 3D set with
  * props, posed actors, cinema camera pins, lighting preset, and matching Sculta preset.
  */
 export function buildSceneFromPrompt(
   prompt: string,
-  isZh: boolean,
+  desk: Director3DLabels,
 ): PromptBuiltScene {
   const lower = prompt.toLowerCase();
   const makeId = (prefix: string, idx: number) =>
     `${prefix}-${Date.now().toString(36)}-${idx}`;
 
   // 1. Detect environment archetype
-  const isCyber = /cyber|赛博|neon|霓虹|street|街|雨夜|alley|巷|rain/i.test(lower);
-  const isPavilion = /pavilion|ancient|古风|亭|武侠|仙侠|palace|宫|temple|寺|江湖/i.test(lower);
-  const isScifi = /sci-?fi|科幻|airlock|舱门|spaceship|飞船|lab|实验|机舱|corridor/i.test(lower);
-  const isInterior = /interior|room|室内|房间|office|办公|desk|桌|sofa|沙发|cafe|咖啡|书房|会议/i.test(lower);
+  const isCyber = /calle|neón|lluvia|cyber|赛博|neon|霓虹|street|街|雨夜|alley|巷|rain/i.test(lower);
+  const isPavilion = /pabellón|palacio|templo|pavilion|ancient|古风|亭|武侠|仙侠|palace|宫|temple|寺|江湖/i.test(lower);
+  const isScifi = /ciencia ficción|esclusa|nave espacial|pasillo|sci-?fi|科幻|airlock|舱门|spaceship|飞船|lab|实验|机舱|corridor/i.test(lower);
+  const isInterior = /habitación|despacho|oficina|interior|room|室内|房间|office|办公|desk|桌|sofa|沙发|cafe|咖啡|书房|会议/i.test(lower);
 
   let lightingPreset: DirectorLightingPreset = 'studio';
   let suggestedScultaPresetId = 'interior-stage-room';
@@ -441,7 +438,7 @@ export function buildSceneFromPrompt(
     props.push(
       {
         id: makeId('prop', 1),
-        label: isZh ? '湿润街面' : 'Street Floor',
+        label: desk.street,
         kind: 'floor',
         position: [0, 0, 0],
         rotation: [0, 0, 0],
@@ -450,7 +447,7 @@ export function buildSceneFromPrompt(
       },
       {
         id: makeId('prop', 2),
-        label: isZh ? '霓虹立柱 A' : 'Neon Pillar A',
+        label: desk.neonA,
         kind: 'pillar',
         position: [-2.6, 0, -2.0],
         rotation: [0, 0, 0],
@@ -459,7 +456,7 @@ export function buildSceneFromPrompt(
       },
       {
         id: makeId('prop', 3),
-        label: isZh ? '霓虹立柱 B' : 'Neon Pillar B',
+        label: desk.neonB,
         kind: 'pillar',
         position: [2.6, 0, -2.0],
         rotation: [0, 0, 0],
@@ -468,7 +465,7 @@ export function buildSceneFromPrompt(
       },
       {
         id: makeId('prop', 4),
-        label: isZh ? '街巷后墙' : 'Alley Wall',
+        label: desk.alley,
         kind: 'wall',
         position: [0, 0, -3.2],
         rotation: [0, 0, 0],
@@ -482,7 +479,7 @@ export function buildSceneFromPrompt(
     props.push(
       {
         id: makeId('prop', 1),
-        label: isZh ? '石阶基台' : 'Stone Terrace',
+        label: desk.terrace,
         kind: 'floor',
         position: [0, 0, 0],
         rotation: [0, 0, 0],
@@ -491,7 +488,7 @@ export function buildSceneFromPrompt(
       },
       {
         id: makeId('prop', 2),
-        label: isZh ? '古风立柱左' : 'Pavilion Pillar L',
+        label: desk.leftPillar,
         kind: 'pillar',
         position: [-1.8, 0, -1.6],
         rotation: [0, 0, 0],
@@ -500,7 +497,7 @@ export function buildSceneFromPrompt(
       },
       {
         id: makeId('prop', 3),
-        label: isZh ? '古风立柱右' : 'Pavilion Pillar R',
+        label: desk.rightPillar,
         kind: 'pillar',
         position: [1.8, 0, -1.6],
         rotation: [0, 0, 0],
@@ -509,7 +506,7 @@ export function buildSceneFromPrompt(
       },
       {
         id: makeId('prop', 4),
-        label: isZh ? '石阶' : 'Stone Stairs',
+        label: desk.steps,
         kind: 'stairs',
         position: [0, 0, -2.6],
         rotation: [0, 0, 0],
@@ -518,7 +515,7 @@ export function buildSceneFromPrompt(
       },
       {
         id: makeId('prop', 5),
-        label: isZh ? '亭门拱顶' : 'Pavilion Arch',
+        label: desk.pavilionArch,
         kind: 'arch',
         position: [0, 0, -1.8],
         rotation: [0, 0, 0],
@@ -532,7 +529,7 @@ export function buildSceneFromPrompt(
     props.push(
       {
         id: makeId('prop', 1),
-        label: isZh ? '甲板地板' : 'Deck Floor',
+        label: desk.deck,
         kind: 'floor',
         position: [0, 0, 0],
         rotation: [0, 0, 0],
@@ -541,7 +538,7 @@ export function buildSceneFromPrompt(
       },
       {
         id: makeId('prop', 2),
-        label: isZh ? '气闸拱门' : 'Airlock Arch',
+        label: desk.airlock,
         kind: 'arch',
         position: [0, 0, -2.1],
         rotation: [0, 0, 0],
@@ -550,7 +547,7 @@ export function buildSceneFromPrompt(
       },
       {
         id: makeId('prop', 3),
-        label: isZh ? '控制台' : 'Control Console',
+        label: desk.console,
         kind: 'desk',
         position: [-1.6, 0, -0.8],
         rotation: [0, 0.4, 0],
@@ -559,7 +556,7 @@ export function buildSceneFromPrompt(
       },
       {
         id: makeId('prop', 4),
-        label: isZh ? '舱壁墙面' : 'Bulkhead Wall',
+        label: desk.wall,
         kind: 'wall',
         position: [0, 0, -3.1],
         rotation: [0, 0, 0],
@@ -573,7 +570,7 @@ export function buildSceneFromPrompt(
     props.push(
       {
         id: makeId('prop', 1),
-        label: isZh ? '片场地面' : 'Stage Floor',
+        label: desk.floor,
         kind: 'floor',
         position: [0, 0, 0],
         rotation: [0, 0, 0],
@@ -582,7 +579,7 @@ export function buildSceneFromPrompt(
       },
       {
         id: makeId('prop', 2),
-        label: isZh ? '背景墙' : 'Back Wall',
+        label: desk.backWall,
         kind: 'wall',
         position: [0, 0, -2.8],
         rotation: [0, 0, 0],
@@ -591,7 +588,7 @@ export function buildSceneFromPrompt(
       },
       {
         id: makeId('prop', 3),
-        label: isZh ? '桌面' : 'Studio Desk',
+        label: desk.desk,
         kind: 'desk',
         position: [0, 0, 0],
         rotation: [0, 0, 0],
@@ -600,7 +597,7 @@ export function buildSceneFromPrompt(
       },
       {
         id: makeId('prop', 4),
-        label: isZh ? '座椅 A' : 'Chair A',
+        label: desk.chairA,
         kind: 'chair',
         position: [-0.95, 0, 0.25],
         rotation: [0, Math.PI / 2, 0],
@@ -609,7 +606,7 @@ export function buildSceneFromPrompt(
       },
       {
         id: makeId('prop', 5),
-        label: isZh ? '座椅 B' : 'Chair B',
+        label: desk.chairB,
         kind: 'chair',
         position: [0.95, 0, -0.25],
         rotation: [0, -Math.PI / 2, 0],
@@ -620,24 +617,24 @@ export function buildSceneFromPrompt(
   }
 
   // Explicit lighting keyword overrides
-  if (/sunset|golden|落日|黄昏|夕阳|暖光/i.test(lower)) {
+  if (/atardecer|puesta de sol|luz cálida|sunset|golden|落日|黄昏|夕阳|暖光/i.test(lower)) {
     lightingPreset = 'golden';
-  } else if (/night|moon|月夜|夜晚|暗|neon|赛博/i.test(lower)) {
+  } else if (/noche|luna|neón|night|moon|月夜|夜晚|暗|neon|赛博/i.test(lower)) {
     lightingPreset = 'cyber';
-  } else if (/studio|棚拍|明亮|白天/i.test(lower)) {
+  } else if (/estudio|de día|studio|棚拍|明亮|白天/i.test(lower)) {
     lightingPreset = 'studio';
   }
 
   // 2. Detect actor count & blocking pose
-  const isOneActor = /solo|single|1\s*person|1\s*character|单人|独角|1人|一人/i.test(lower);
-  const isThreeActors = /trio|three|3\s*person|3\s*character|三人|3人|围合/i.test(lower);
+  const isOneActor = /una persona|un personaje|una actriz|un actor|solo|single|1\s*person|1\s*character|单人|独角|1人|一人/i.test(lower);
+  const isThreeActors = /trío|tres (?:personas|personajes|actores|actrices)|trio|three|3\s*person|3\s*character|三人|3人|围合/i.test(lower);
   const actorCount = isThreeActors ? 3 : isOneActor ? 1 : 2;
 
-  const isSit = /sit|坐|谈判|桌|咖啡|office|desk|餐/i.test(lower);
-  const isChase = /chase|追逐|奔跑|run|逃/i.test(lower);
-  const isStandoff = /standoff|对峙|决斗|fight|打斗|action|交锋/i.test(lower);
-  const isCrouch = /crouch|蹲|潜伏|隐蔽/i.test(lower);
-  const isPoint = /point|指|指挥/i.test(lower);
+  const isSit = /sentad[oa]|oficina|escritorio|café|sit|坐|谈判|桌|咖啡|office|desk|餐/i.test(lower);
+  const isChase = /persecución|persigue|corriendo|chase|追逐|奔跑|run|逃/i.test(lower);
+  const isStandoff = /enfrentamiento|duelo|pelea|standoff|对峙|决斗|fight|打斗|action|交锋/i.test(lower);
+  const isCrouch = /agachad[oa]|en cuclillas|crouch|蹲|潜伏|隐蔽/i.test(lower);
+  const isPoint = /señala|apunta|point|指|指挥/i.test(lower);
 
   const poseA: Stage3DPosePreset = isSit
     ? 'sit'
@@ -656,7 +653,7 @@ export function buildSceneFromPrompt(
   for (let i = 0; i < actorCount; i += 1) {
     actors.push({
       id: makeId('actor', i + 1),
-      label: isZh ? `角色 ${letters[i]}` : `Actor ${letters[i]}`,
+      label: desk.actorName(letters[i]),
       color: ACTOR_SWATCH_COLORS[i % ACTOR_SWATCH_COLORS.length],
       position: [0, 0, 0],
       rotationY: 0,
@@ -665,10 +662,11 @@ export function buildSceneFromPrompt(
     });
   }
 
-  const formation: DirectorFormationId = isThreeActors
-    ? 'trio'
-    : isChase
-      ? 'chase'
+  // Three people set the cast size. An explicit chase still needs moving poses.
+  const formation: DirectorFormationId = isChase
+    ? 'chase'
+    : isThreeActors
+      ? 'trio'
       : isStandoff
         ? 'standoff'
         : 'dialogue';
@@ -691,15 +689,15 @@ export function buildSceneFromPrompt(
   });
 
   // 3. Cameras + active shot framing
-  const preferLow = /low-?angle|低仰|仰拍|低机位/i.test(lower);
-  const preferTop = /top-?down|俯拍|上帝视角|bird/i.test(lower);
-  const preferCloseup = /close-?up|特写|近景/i.test(lower);
-  const preferWide = /wide|全景|广角/i.test(lower);
+  const preferLow = /contrapicado|ángulo bajo|low-?angle|低仰|仰拍|低机位/i.test(lower);
+  const preferTop = /cenital|vista aérea|top-?down|俯拍|上帝视角|bird/i.test(lower);
+  const preferCloseup = /primer plano|close-?up|特写|近景/i.test(lower);
+  const preferWide = /plano general|gran angular|wide|全景|广角/i.test(lower);
 
   const cameras: Stage3DCameraPin[] = [
     {
       id: 'cam-1',
-      label: isZh ? 'Cam 1 全景' : 'Cam 1 Wide',
+      label: desk.camWide,
       position: [3.8, 2.2, 4.2],
       target: [0, 1.0, 0],
       fov: focalLengthToFov(24),
@@ -709,7 +707,7 @@ export function buildSceneFromPrompt(
     },
     {
       id: 'cam-2',
-      label: isZh ? 'Cam 2 正反打' : 'Cam 2 OTS',
+      label: desk.camReverse,
       position: [-1.8, 1.55, 2.1],
       target: [0.6, 1.25, -0.2],
       fov: focalLengthToFov(50),
@@ -719,7 +717,7 @@ export function buildSceneFromPrompt(
     },
     {
       id: 'cam-3',
-      label: isZh ? 'Cam 3 低仰拍' : 'Cam 3 Low',
+      label: desk.camLow,
       position: [1.5, 0.45, 2.4],
       target: [0, 1.45, 0],
       fov: focalLengthToFov(35),
@@ -729,7 +727,7 @@ export function buildSceneFromPrompt(
     },
     {
       id: 'cam-4',
-      label: isZh ? 'Cam 4 特写' : 'Cam 4 Close',
+      label: desk.camClose,
       position: [-0.2, 1.5, 1.85],
       target: [-0.65, 1.38, 0.25],
       fov: focalLengthToFov(85),
@@ -742,7 +740,7 @@ export function buildSceneFromPrompt(
   if (preferTop) {
     cameras[2] = {
       id: 'cam-3',
-      label: isZh ? 'Cam 3 俯拍' : 'Cam 3 Top',
+      label: desk.camHigh,
       position: [0.1, 5.4, 1.4],
       target: [0, 0.4, 0],
       fov: focalLengthToFov(24),

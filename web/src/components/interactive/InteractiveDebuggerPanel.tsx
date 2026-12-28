@@ -1,3 +1,4 @@
+import type { Locale } from '@/i18n/locale';
 import { useState } from 'react';
 import { Button } from 'open-design-ui/button';
 import { Divider } from 'open-design-ui/divider';
@@ -12,7 +13,7 @@ export interface InteractiveDebuggerPanelProps {
   session: PlaySessionState;
   onLaunchDebug: (startNodeId: string, initialVariables: StoryVariableMap) => void;
   onRewindNode: (nodeId: string) => void;
-  locale: 'zh-CN' | 'en-US';
+  locale: Locale;
 }
 
 export function InteractiveDebuggerPanel({

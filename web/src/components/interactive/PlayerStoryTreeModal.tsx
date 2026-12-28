@@ -1,3 +1,4 @@
+import type { Locale } from '@/i18n/locale';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Controls, Position, ReactFlow } from '@xyflow/react';
 import reactFlowCss from '@xyflow/react/dist/style.css?inline';
@@ -20,7 +21,7 @@ export interface PlayerStoryTreeModalProps {
   onRewind: (nodeId: string) => void;
   onRewindLastChoice: () => void;
   onClose: () => void;
-  locale: 'zh-CN' | 'en-US';
+  locale: Locale;
 }
 
 export function PlayerStoryTreeModal({

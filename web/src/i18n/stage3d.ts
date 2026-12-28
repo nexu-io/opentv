@@ -41,3 +41,17 @@ export const enStageRecording = {
   cameraRecordingFailed: 'Failed to record 3D camera move',
   cameraTranscodeFailed: 'Saved the original recording. MP4 conversion failed, so AI restyling may not accept this video.',
 } as const;
+
+export const esStageActors = {
+  actor: 'Actor',
+  figure: 'Figura',
+  hint: 'Añadir una figura de 1,7 m como referencia de encuadre o escala',
+  added: 'Se ha añadido una figura de 1,7 m. Puedes ajustarla o eliminarla en la mesa de dirección 3D.',
+  limit: (count: number) => `Máximo de ${count} actores en escena`,
+};
+
+export const esStageRecording = {
+  cameraRecorded: 'Se ha grabado el movimiento 3D y conectado el nodo de cambio de estilo V2V con IA (HappyWan). Pulsa Generar para aplicar el estilo.',
+  cameraRecordingFailed: 'No se pudo grabar el movimiento de la cámara 3D',
+  cameraTranscodeFailed: 'Se ha guardado la grabación original. La conversión a MP4 ha fallado y es posible que el cambio de estilo con IA no admita este video.',
+} as const;

@@ -3,13 +3,14 @@ import { parseUiLocale, type UiLocale } from '../../shared/ui-preferences.ts';
 import legacy from './turn-language.json' with { type: 'json' };
 import english from './turn-summary.en-US.json' with { type: 'json' };
 import japanese from './turn-summary.ja-JP.json' with { type: 'json' };
+import spanish from './turn-summary.es-ES.json' with { type: 'json' };
 import korean from './turn-summary.ko-KR.json' with { type: 'json' };
 import chinese from './turn-summary.zh-CN.json' with { type: 'json' };
 
 export type TurnLocale = Exclude<UiLocale, 'system'>;
 
-const translations = { 'zh-CN': chinese, 'en-US': english, 'ja-JP': japanese, 'ko-KR': korean };
-const names = { 'zh-CN': 'Chinese', 'ja-JP': 'Japanese', 'ko-KR': 'Korean', 'en-US': 'English' };
+const translations = { 'zh-CN': chinese, 'en-US': english, 'ja-JP': japanese, 'ko-KR': korean, 'es-ES': spanish };
+const names = { 'zh-CN': 'Chinese', 'ja-JP': 'Japanese', 'ko-KR': 'Korean', 'es-ES': 'Spanish', 'en-US': 'English' };
 
 export function concreteLocale(value: unknown) {
   const locale = parseUiLocale(value);

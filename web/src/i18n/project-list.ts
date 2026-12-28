@@ -33,4 +33,12 @@ export const projectListCopy = {
     permission_denied: '읽기 권한 없음', linked_registry_corrupt: '연결된 폴더 목록 손상',
     linked_missing: '연결된 폴더 또는 프로젝트 파일을 찾을 수 없음', read_error: '프로젝트 데이터를 읽을 수 없음',
   },
+  'es-ES': {
+    failed: 'No se pudieron cargar los proyectos.', partial: 'Elementos ilegibles ({count})',
+    hint: 'Es posible que los archivos de tus proyectos sigan en el disco.', retry: 'Reintentar', folder: 'Abrir carpeta de proyectos',
+    unavailable: 'No se pudo abrir la carpeta de proyectos.',
+    corrupt_metadata: 'Metadatos del proyecto dañados', invalid_schema: 'Formato del proyecto no válido o no compatible',
+    permission_denied: 'Permiso denegado', linked_registry_corrupt: 'Lista de carpetas vinculadas dañada',
+    linked_missing: 'Carpeta vinculada o archivo del proyecto no disponible', read_error: 'No se pudieron leer los datos del proyecto',
+  },
 } satisfies Record<Locale, Record<ProjectListIssue['code'] | 'failed' | 'partial' | 'hint' | 'retry' | 'folder' | 'unavailable', string>>;

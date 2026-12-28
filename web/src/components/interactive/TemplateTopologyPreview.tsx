@@ -1,3 +1,4 @@
+import type { Locale } from '@/i18n/locale';
 import { useState } from 'react';
 import { getInteractiveStudioCopy } from '@/i18n/interactive-studio';
 import type { InteractiveTemplateMeta, InteractiveTemplateTopology } from '@shared/interactive-types';
@@ -22,15 +23,15 @@ const TEMPLATE_BACKDROPS: Record<string, { name: string; focus: string }> = {
   'unboxing-showcase': { name: 'game-pixel-dungeon', focus: '50% 48%' },
 };
 
-export function difficultyLabels(zh: boolean) {
-  return { ...getInteractiveStudioCopy(zh).topology.difficulty };
+export function difficultyLabels(locale: Locale) {
+  return { ...getInteractiveStudioCopy(locale).topology.difficulty };
 }
 
 const pill = { background: 'var(--otv-stage-hud-bg)', color: 'var(--otv-stage-hud-text)', border: '1px solid var(--otv-stage-hud-border)' };
 
-export function TemplateTopologyPreview({ template, zh }: { template: InteractiveTemplateMeta; zh: boolean }) {
+export function TemplateTopologyPreview({ template, locale }: { template: InteractiveTemplateMeta; locale: Locale }) {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
-  const copy = getInteractiveStudioCopy(zh).topology;
+  const copy = getInteractiveStudioCopy(locale).topology;
   const hasTopology = Boolean(template.topology?.nodes.length);
   const { nodes, edges } = hasTopology ? template.topology! : fork;
   const points = new Map(nodes.map(node => [node.id, { ...node, x: node.x * 2.8 }]));

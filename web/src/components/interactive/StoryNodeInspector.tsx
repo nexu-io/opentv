@@ -1,3 +1,4 @@
+import type { Locale } from '@/i18n/locale';
 import { useState } from 'react';
 import { Button } from 'open-design-ui/button';
 import { Divider } from 'open-design-ui/divider';
@@ -38,11 +39,10 @@ export interface StoryNodeInspectorProps {
   onPlayFromNode: (nodeId: string) => void;
   onDeleteNode: (nodeId: string) => void;
   onDuplicateNode: (nodeId: string) => void;
-  locale: 'zh-CN' | 'en-US';
+  locale: Locale;
 }
 
 export { StoryNumber, StoryText };
-export { englishIssues } from '@/i18n/interactive-player';
 
 function Target({ story, copy, value, change, label }: Fields & {
   value?: string | null; change: (id: string | null) => void; label?: string;

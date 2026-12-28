@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import updatePromptStrings from '../src/i18n/update-prompts.json' with { type: 'json' };
 import { nativeStrings } from '../src/i18n.ts';
 
-const strings = nativeStrings['en-US'];
+const strings = { ...nativeStrings['en-US'], ...updatePromptStrings['en-US'] };
 
 export function testUpdateDialogs({ readyFixture, requiredOffer, readyOffer, tick }) {
   test('banner and restart dialog both defer, reject stale clicks and allow a manual restart', async t => {

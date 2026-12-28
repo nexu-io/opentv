@@ -23,6 +23,18 @@ const copy = {
     updated: 'OpenDesign plan updated.',
     pending: 'Plan updates may take time. We’ll check again, or you can select Refresh balance.',
   },
+  'es-ES': {
+    current: (plan: string) => `Actual · ${plan}`,
+    local: 'Estudio local',
+    manage: 'Gestionar suscripción',
+    upgrade: 'Mejorar a Plus',
+    description: 'Inicia sesión sin claves de API. Plus y los planes superiores incluyen generación de imágenes, video y audio en la nube y más tareas simultáneas por lote. Go solo incluye texto y código.',
+    perk: 'Plus da acceso a modelos de imagen, video y audio en la nube',
+    estimate: (rate: number) => `Solo video, 12 planos × 5 s = 60 s a $${rate}/s`,
+    tierFailure: 'La última generación falló por un límite del plan. No se aplicaron cargos.',
+    updated: 'Plan de OpenDesign actualizado.',
+    pending: 'La actualización del plan puede tardar. Volveremos a comprobarlo o puedes pulsar Actualizar saldo.',
+  },
 };
 
 export const membership = { ...copy, 'ja-JP': copy['en-US'], 'ko-KR': copy['en-US'] };

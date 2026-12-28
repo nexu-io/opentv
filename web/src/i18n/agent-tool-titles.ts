@@ -23,3 +23,16 @@ export const zhAgentToolTitles = {
   opentv_disconnect_nodes: '断开节点连线',
   opentv_batch_build_workflow: '替换现有工作流',
 };
+
+export const esAgentToolTitles = {
+  opentv_write_canvas_file: 'Escribir o sustituir un guion del lienzo',
+  opentv_build_3d_sculta: 'Ejecutar Sculta en local (puede descargar software)',
+  opentv_render_3d_views: 'Renderizar vistas 3D (puede descargar y ejecutar Sculta)',
+  opentv_stage_update: 'Actualizar el escenario 3D (puede descargar y ejecutar Sculta)',
+  opentv_run_node: 'Ejecutar nodo del lienzo',
+  opentv_run_workflow: 'Ejecutar flujo del lienzo',
+  opentv_extract_entities: 'Extraer entidades de la historia',
+  opentv_delete_node: 'Eliminar nodo del lienzo',
+  opentv_disconnect_nodes: 'Desconectar nodos',
+  opentv_batch_build_workflow: 'Sustituir el flujo existente',
+};

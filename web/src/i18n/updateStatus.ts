@@ -19,6 +19,11 @@ const updateStatusText = {
     disk: '저장 공간과 폴더 권한을 확인하세요.', signature: '서명 확인에 실패했습니다. 업데이트를 다시 확인하세요.',
     checksum: '업데이트 파일이 손상되었습니다. 다시 다운로드하세요.', other: '업데이트에 실패했습니다. 다시 시도하거나 진단 정보를 내보내세요.',
   },
+  'es-ES': {
+    download: 'Descargando actualización', network: 'Comprueba la conexión o los ajustes del proxy e inténtalo de nuevo.',
+    disk: 'Comprueba el espacio libre y los permisos de la carpeta.', signature: 'Falló la verificación de la firma. Vuelve a buscar actualizaciones.',
+    checksum: 'El archivo de actualización está dañado. Descárgalo de nuevo.', other: 'Falló la actualización. Vuelve a intentarlo o exporta el diagnóstico.',
+  },
 };
 
 export function updateStatusFor(locale: string) {

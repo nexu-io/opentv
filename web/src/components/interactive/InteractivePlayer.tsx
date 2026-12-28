@@ -1,3 +1,4 @@
+import type { Locale } from '@/i18n/locale';
 import {
   forwardRef, useCallback, useEffect, useEffectEvent, useImperativeHandle, useMemo, useRef, useState,
   type CSSProperties,
@@ -36,7 +37,7 @@ export interface InteractivePlayerProps {
   onSessionChange?: (session: PlaySessionState) => void;
   onExit?: () => void;
   onShare?: () => void;
-  locale: 'zh-CN' | 'en-US';
+  locale: Locale;
 }
 
 export interface InteractivePlayerHandle {

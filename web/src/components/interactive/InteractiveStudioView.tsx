@@ -1,3 +1,4 @@
+import { getInteractivePlayerCopy } from '@/i18n/interactive-player';
 import { getInteractiveShareCopy } from '@/i18n/interactive-share';
 import { getInteractiveStudioCopy } from '@/i18n/interactive-studio';
 import { use, useEffect, useEffectEvent, useMemo, useRef, useState, type CSSProperties } from 'react';
@@ -74,8 +75,9 @@ export function InteractiveStudioView(props: InteractiveStudioViewProps) {
 function Studio({ projectId, canvasId, initialStoryId }: InteractiveStudioViewProps) {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  const { studio, locale, isZh: zh } = getInteractiveStudioCopy(useAppStore(state => state.locale));
+  const { hub, studio, locale } = getInteractiveStudioCopy(useAppStore(state => state.locale));
   const shareCopy = getInteractiveShareCopy(locale);
+  const playerCopy = getInteractivePlayerCopy(locale);
   const activeCanvasId = useAppStore(state => state.activeCanvasId);
   const standalone = useAppStore(state => state.standalone);
   const projectAssets = useAppStore(state => state.projectAssets[projectId]);
@@ -390,7 +392,9 @@ function Studio({ projectId, canvasId, initialStoryId }: InteractiveStudioViewPr
     void run(async () => {
       const response = input.mode === 'canvas'
         ? await interactiveApi.importFromCanvas(projectId, { canvasId: canvas })
-        : await interactiveApi.createStory(projectId, { ...input, sourceCanvasId: canvas });
+        : await interactiveApi.createStory(projectId, {
+          ...(input.mode === 'blank' ? { title: hub.untitled } : {}), ...input, sourceCanvasId: canvas,
+        });
       open(response.story.id);
     });
   }
@@ -483,7 +487,7 @@ function Studio({ projectId, canvasId, initialStoryId }: InteractiveStudioViewPr
     setViewMode(view);
     void navigate(buildWorkspacePath(projectId, view, canvas));
   });
-  const script = <ScriptImport zh={zh} busy={busy} onImport={(scriptText, title) => create({ mode: 'script', scriptText, title })} />;
+  const script = <ScriptImport locale={locale} busy={busy} onImport={(scriptText, title) => create({ mode: 'script', scriptText, title })} />;
   const importCanvas = (
     <Button disabled={busy} size="sm" variant="secondary" data-testid="studio-import-canvas" icon={<RiFilmLine />}
       onClick={() => create({ mode: 'canvas' })}>{studio.importCanvas}</Button>
@@ -712,7 +716,7 @@ function Studio({ projectId, canvasId, initialStoryId }: InteractiveStudioViewPr
           {validation?.budgetExceeded && <p>{studio.budgetExceeded}</p>}
           {!issues.length && validation?.valid && <p>{studio.noIssues}</p>}
           {issues.map(issue => <div key={issue.id}>
-            <Button variant="ghost" size="sm" onClick={() => focusIssue(issue.nodeId)}>{issue.message} · {issue.fixHint}</Button>
+            <Button variant="ghost" size="sm" onClick={() => focusIssue(issue.nodeId)}>{playerCopy.issue(issue)}</Button>
           </div>)}
         </div>}
         {mode === 'edit' ? (
@@ -769,7 +773,7 @@ function Studio({ projectId, canvasId, initialStoryId }: InteractiveStudioViewPr
             } } : {})}
           />
         )}
-        {blocked && <ExportIssuesDialog report={blocked.report} zh={zh} onFocus={focusIssue}
+        {blocked && <ExportIssuesDialog report={blocked.report} locale={locale} onFocus={focusIssue}
           onClose={() => setBlocked(undefined)} onRetry={() => exportFilm(blocked.format, true)} />}
         {standalone && showShare && (
           <InteractiveShareModal

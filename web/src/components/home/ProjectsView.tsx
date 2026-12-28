@@ -106,7 +106,7 @@ export function ProjectsView() {
         <div className="otv-bundle-drop-overlay" aria-hidden="true">
           <div className="otv-bundle-drop-pill">
             <RiUpload2Line size={16} aria-hidden="true" />
-            <span>{locale === 'zh-CN' ? '松开以导入 .opendesign-tv.zip 项目包' : 'Drop .opendesign-tv.zip bundle to import'}</span>
+            <span>{t.home.projectActions.dropBundle}</span>
           </div>
         </div>
       )}
@@ -250,10 +250,10 @@ export function ProjectsView() {
                     </div>
                     <div className="otv-project-meta">
                       <time dateTime={p.updatedAt} title={p.rootDir}>
-                        {locale === 'zh-CN' ? '更新于' : 'Updated'} {timestamp}
+                        {t.home.projectActions.updated} {timestamp}
                       </time>
                       {p.canvases?.length > 1 && (
-                        <span><RiStackLine size={12} aria-hidden="true" /> {p.canvases.length} {locale === 'zh-CN' ? '个画布' : 'canvases'}</span>
+                        <span><RiStackLine size={12} aria-hidden="true" /> {p.canvases.length} {t.home.projectActions.canvases}</span>
                       )}
                     </div>
                   </div>
@@ -262,7 +262,7 @@ export function ProjectsView() {
                   <Link className="otv-project-meta" data-testid="project-adaptation-link"
                     to={'/remake?session=' + encodeURIComponent(p.adaptationMeta.sourceAnalysisId) +
                       (p.adaptationMeta.runId ? '&run=' + encodeURIComponent(p.adaptationMeta.runId) : '')}>
-                    {locale === 'zh-CN' ? '改编自' : 'Adapted from '}{typeof p.adaptationMeta.sourceTitle === 'string' && p.adaptationMeta.sourceTitle}
+                    {t.home.projectActions.adaptedFrom}{typeof p.adaptationMeta.sourceTitle === 'string' && p.adaptationMeta.sourceTitle}
                   </Link>
                 )}
                 <div className="otv-project-actions">

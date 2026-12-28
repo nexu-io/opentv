@@ -3,8 +3,6 @@ import type { Stage3DActor, Stage3DPoseJoints, Stage3DPosePreset } from '@shared
 
 export interface PosePresetSpec {
   id: Stage3DPosePreset;
-  labelZh: string;
-  labelEn: string;
   pelvisYOffset: number;
   joints: Required<Stage3DPoseJoints>;
 }
@@ -12,8 +10,6 @@ export interface PosePresetSpec {
 export const POSE_PRESETS: Record<Stage3DPosePreset, PosePresetSpec> = {
   idle: {
     id: 'idle',
-    labelZh: '站立',
-    labelEn: 'Idle',
     pelvisYOffset: 0,
     joints: {
       headYaw: 0,
@@ -29,8 +25,6 @@ export const POSE_PRESETS: Record<Stage3DPosePreset, PosePresetSpec> = {
   },
   walk: {
     id: 'walk',
-    labelZh: '行走',
-    labelEn: 'Walk',
     pelvisYOffset: -0.02,
     joints: {
       headYaw: 0,
@@ -46,8 +40,6 @@ export const POSE_PRESETS: Record<Stage3DPosePreset, PosePresetSpec> = {
   },
   run: {
     id: 'run',
-    labelZh: '奔跑',
-    labelEn: 'Run',
     pelvisYOffset: -0.07,
     joints: {
       headYaw: 0,
@@ -63,8 +55,6 @@ export const POSE_PRESETS: Record<Stage3DPosePreset, PosePresetSpec> = {
   },
   sit: {
     id: 'sit',
-    labelZh: '坐姿',
-    labelEn: 'Sit',
     pelvisYOffset: -0.36,
     joints: {
       headYaw: 0,
@@ -80,8 +70,6 @@ export const POSE_PRESETS: Record<Stage3DPosePreset, PosePresetSpec> = {
   },
   dialogue: {
     id: 'dialogue',
-    labelZh: '对话',
-    labelEn: 'Dialogue',
     pelvisYOffset: 0,
     joints: {
       headYaw: 0.12,
@@ -97,8 +85,6 @@ export const POSE_PRESETS: Record<Stage3DPosePreset, PosePresetSpec> = {
   },
   action: {
     id: 'action',
-    labelZh: '动作',
-    labelEn: 'Action',
     pelvisYOffset: -0.1,
     joints: {
       headYaw: -0.18,
@@ -114,8 +100,6 @@ export const POSE_PRESETS: Record<Stage3DPosePreset, PosePresetSpec> = {
   },
   crouch: {
     id: 'crouch',
-    labelZh: '蹲伏',
-    labelEn: 'Crouch',
     pelvisYOffset: -0.27,
     joints: {
       headYaw: 0,
@@ -131,8 +115,6 @@ export const POSE_PRESETS: Record<Stage3DPosePreset, PosePresetSpec> = {
   },
   point: {
     id: 'point',
-    labelZh: '指引',
-    labelEn: 'Point',
     pelvisYOffset: 0,
     joints: {
       headYaw: -0.08,

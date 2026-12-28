@@ -18,5 +18,15 @@
     "unsupported_scale": "This model does not support {scale}× upscaling.",
     "image_limit": "This model supports at most {limit} input images.",
     "single_image": "This model supports at most 1 input image."
+  },
+  "es-ES": {
+    "missing_source": "Sube o conecta una imagen de origen.",
+    "disabled": "El proveedor {name} o el modelo seleccionado está desactivado. Revisa los ajustes.",
+    "missing_key": "Configura la clave de API de {name} en Ajustes.",
+    "stale_catalog": "El catálogo de modelos está desactualizado o no está disponible. Actualízalo e inténtalo de nuevo.",
+    "unsupported_spec": "Este modelo no admite la relación de aspecto o la resolución seleccionada.",
+    "unsupported_scale": "Este modelo no admite la ampliación de {scale}×.",
+    "image_limit": "Este modelo admite un máximo de {limit} imágenes de entrada.",
+    "single_image": "Este modelo admite una sola imagen de entrada."
   }
 }

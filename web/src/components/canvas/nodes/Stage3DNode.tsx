@@ -1,3 +1,4 @@
+import type { Director3DLabels } from '@/i18n/director3d';
 import React, { useMemo, useState } from 'react';
 import type { NodeProps } from '@xyflow/react';
 import RiBox3Line from 'open-design-ui/icons/box-3-line';
@@ -25,46 +26,32 @@ import { trackUiClick } from '@/tracking/tracert';
 import './Stage3DNode.css';
 import { NodeFrame } from './NodeFrame';
 
-const PRESET_SHORT_LABELS: Record<string, { zh: string; en: string }> = {
-  'cyber-street-lamp': { zh: '赛博路灯', en: 'Cyber Lamp' },
-  'tang-pavilion-base': { zh: '古风亭台', en: 'Tang Pavilion' },
-  'scifi-airlock-door': { zh: '科幻舱门', en: 'Sci-Fi Airlock' },
-  'interior-stage-room': { zh: '室内分镜房', en: 'Interior Room' },
-  'hero-prop-pedestal': { zh: '悬疑道具台', en: 'Prop Pedestal' },
-};
-
-const LIGHTING_LABELS: Record<'studio' | 'cyber' | 'golden', { zh: string; en: string }> = {
-  studio: { zh: '棚拍', en: 'Studio' },
-  cyber: { zh: '赛博', en: 'Cyber' },
-  golden: { zh: '落日', en: 'Golden' },
-};
-
-function makeDefaultCameras(isZh: boolean): Stage3DCameraPin[] {
+function makeDefaultCameras(desk: Director3DLabels): Stage3DCameraPin[] {
   return [
     {
       id: 'cam-1',
-      label: isZh ? 'Cam 1 全景' : 'Cam 1 Wide',
+      label: desk.camWide,
       position: [3.8, 2.4, 4.2],
       target: [0, 1.0, 0],
       fov: 45,
     },
     {
       id: 'cam-2',
-      label: isZh ? 'Cam 2 过肩' : 'Cam 2 OTS',
+      label: desk.camShoulder,
       position: [-1.8, 1.65, 2.2],
       target: [0.6, 1.25, -0.3],
       fov: 40,
     },
     {
       id: 'cam-3',
-      label: isZh ? 'Cam 3 低仰拍' : 'Cam 3 Low',
+      label: desk.camLow,
       position: [1.6, 0.55, 2.6],
       target: [0, 1.6, 0],
       fov: 42,
     },
     {
       id: 'cam-4',
-      label: isZh ? 'Cam 4 俯拍' : 'Cam 4 Top',
+      label: desk.camTop,
       position: [0.2, 5.2, 1.8],
       target: [0, 0.5, 0],
       fov: 48,
@@ -72,9 +59,9 @@ function makeDefaultCameras(isZh: boolean): Stage3DCameraPin[] {
   ];
 }
 
-function resolveStageState(raw: Stage3DState | undefined, isZh: boolean, actorLabel: string): Stage3DState {
+function resolveStageState(raw: Stage3DState | undefined, desk: Director3DLabels, actorLabel: string): Stage3DState {
   const cameras =
-    raw?.cameras && raw.cameras.length > 0 ? raw.cameras : makeDefaultCameras(isZh);
+    raw?.cameras && raw.cameras.length > 0 ? raw.cameras : makeDefaultCameras(desk);
   const actors = resolveStageActors(raw?.actors, actorLabel);
 
   return {
@@ -90,7 +77,6 @@ function resolveStageState(raw: Stage3DState | undefined, isZh: boolean, actorLa
 
 export const Stage3DNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const nodeData = data as CanvasNodeData;
-  const locale = useAppStore((s) => s.locale);
   const project = useAppStore((s) => s.getActiveProject());
   const updateNode = useAppStore((s) => s.updateNode);
   const addNode = useAppStore((s) => s.addNode);
@@ -99,13 +85,12 @@ export const Stage3DNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const openDirector3D = useAppStore((s) => s.openDirector3D);
   const pushToast = useAppStore((s) => s.pushToast);
 
-  const copy = useI18n().stageActors;
-  const isZh = locale === 'zh-CN';
+  const { stageActors: copy, director3d: desk, fileSeparator } = useI18n();
   const [syncing, setSyncing] = useState(false);
 
   const stage = useMemo(
-    () => resolveStageState(nodeData.stage3d, isZh, copy.actor),
-    [nodeData.stage3d, isZh, copy.actor],
+    () => resolveStageState(nodeData.stage3d, desk, copy.actor),
+    [nodeData.stage3d, desk, copy.actor],
   );
 
   const activeCanvas = useAppStore((s) => s.getActiveCanvas());
@@ -163,21 +148,12 @@ export const Stage3DNode: React.FC<NodeProps> = ({ id, data, selected }) => {
     return api.getAssetFileUrl(project.id, snapPath);
   }, [project, stage.snapshots, stage.cameras, nodeData.outputAssets]);
 
-  const presetLabel = useMemo(() => {
-    const pid = stage.presetId ?? 'interior-stage-room';
-    const match = PRESET_SHORT_LABELS[pid];
-    if (match) return isZh ? match.zh : match.en;
-    return pid;
-  }, [stage.presetId, isZh]);
-
-  const lightingLabel = useMemo(() => {
-    const key = stage.lightingPreset ?? 'studio';
-    return isZh ? LIGHTING_LABELS[key].zh : LIGHTING_LABELS[key].en;
-  }, [stage.lightingPreset, isZh]);
+  const presetLabel = desk.presetShort(stage.presetId ?? 'interior-stage-room');
+  const lightingLabel = desk.lightShort[stage.lightingPreset ?? 'studio'];
 
   const handleQuickSyncCameras = () => {
     if (!project) {
-      pushToast(isZh ? '请先打开一个项目' : 'Open a project first', 'warning');
+      pushToast(desk.openProject, 'warning');
       return;
     }
 
@@ -185,9 +161,7 @@ export const Stage3DNode: React.FC<NodeProps> = ({ id, data, selected }) => {
     if (capturedPins.length === 0) {
       openDirector3D(id);
       pushToast(
-        isZh
-          ? '已打开 3D 导演台，请确认机位后点击「批量同步全部机位」'
-          : 'Opened 3D Director Desk — click Sync All Cams to capture pins',
+        desk.syncHint,
         'info',
       );
       return;
@@ -198,7 +172,7 @@ export const Stage3DNode: React.FC<NodeProps> = ({ id, data, selected }) => {
       const latestCanvas = useAppStore.getState().getActiveCanvas();
       const selfNode = latestCanvas?.nodes.find((n) => n.id === id);
       const originPos = selfNode?.position ?? { x: 140, y: 120 };
-      const actorSummary = stage.actors.map((a) => a.label).join('、');
+      const actorSummary = stage.actors.map((a) => a.label).join(fileSeparator);
 
       let createdCount = 0;
       let updatedCount = 0;
@@ -214,9 +188,7 @@ export const Stage3DNode: React.FC<NodeProps> = ({ id, data, selected }) => {
           name: `${pin.label}.png`,
           createdAt: new Date().toISOString(),
         };
-        const basePrompt = isZh
-          ? `严格保持 3D 片场「${pin.label}」机位构图、空间透视与人物站位${actorSummary ? `（${actorSummary}）` : ''}，精绘为电影级质感分镜画面`
-          : `Preserve exact 3D stage "${pin.label}" camera framing and actor blocking${actorSummary ? ` (${actorSummary})` : ''}, render as cinematic film keyframe`;
+        const basePrompt = desk.framePrompt(pin.label, actorSummary);
         const promptText = upstreamPrompt ? `${basePrompt}\n${upstreamPrompt}` : basePrompt;
 
         const existingLinked =
@@ -263,9 +235,7 @@ export const Stage3DNode: React.FC<NodeProps> = ({ id, data, selected }) => {
         stage3d: { ...stage, cameras: nextCameras },
       });
       pushToast(
-        isZh
-          ? `已同步 ${capturedPins.length} 个机位到画布（新建 ${createdCount} / 刷新 ${updatedCount}）`
-          : `Synced ${capturedPins.length} cameras (${createdCount} new, ${updatedCount} updated)`,
+        desk.synced(capturedPins.length, createdCount, updatedCount),
         'success',
       );
     } finally {
@@ -284,7 +254,7 @@ export const Stage3DNode: React.FC<NodeProps> = ({ id, data, selected }) => {
             {upstreamPrompt && (
               <span className="otv-node-input-chip" title={upstreamPrompt}>
                 <RiFileTextLine size={11} aria-hidden="true" />
-                <span>{isZh ? '已接入场景指令' : 'Scene Brief'}</span>
+                <span>{desk.brief}</span>
               </span>
             )}
             {upstreamRefImages.map((img) => (
@@ -305,7 +275,7 @@ export const Stage3DNode: React.FC<NodeProps> = ({ id, data, selected }) => {
             e.stopPropagation();
             openDirector3D(id);
           }}
-          title={isZh ? '双击打开 3D 导演台' : 'Double-click to open 3D Director Desk'}
+          title={desk.openHint}
         >
           {latestThumbUrl ? (
             <img
@@ -352,7 +322,7 @@ export const Stage3DNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                 />
               </svg>
               <span className="otv-stage3d-iso-caption">
-                {isZh ? '交互式 3D 虚拟片场' : 'Interactive 3D Stage'}
+                {desk.stageTitle}
               </span>
             </div>
           )}
@@ -371,13 +341,11 @@ export const Stage3DNode: React.FC<NodeProps> = ({ id, data, selected }) => {
         {/* Active Scene Stats */}
         <div className="otv-stage3d-stats-row nodrag nopan nowheel">
           <span>
-            {isZh
-              ? `${stage.actors.length} 角色 · ${stage.cameras.length} 机位 · ${propsCount} 道具`
-              : `${stage.actors.length} Actors · ${stage.cameras.length} Cams · ${propsCount} Props`}
+            {desk.counts(stage.actors.length, stage.cameras.length, propsCount)}
           </span>
           <span className={cn('otv-badge', stage.glbRelativePath && 'otv-badge-accent')}>
             <RiSparkling2Line size={10} aria-hidden="true" />
-            <span>{stage.glbRelativePath ? (isZh ? '已载白模' : 'GLB Ready') : presetLabel}</span>
+            <span>{stage.glbRelativePath ? (desk.glbReady) : presetLabel}</span>
           </span>
         </div>
 
@@ -398,7 +366,7 @@ export const Stage3DNode: React.FC<NodeProps> = ({ id, data, selected }) => {
             data-testid="open-director-3d-btn"
             icon={<DirectorChairIcon size={13} />}
           >
-            <span>{isZh ? '打开 3D 导演台' : 'Open 3D Director Desk'}</span>
+            <span>{desk.openDesk}</span>
           </Button>
         </div>
 
@@ -424,7 +392,7 @@ export const Stage3DNode: React.FC<NodeProps> = ({ id, data, selected }) => {
               )
             }
           >
-            <span>{isZh ? '同步全部机位' : 'Sync All Cams'}</span>
+            <span>{desk.sync}</span>
           </Button>
 
           <Button
@@ -441,7 +409,7 @@ export const Stage3DNode: React.FC<NodeProps> = ({ id, data, selected }) => {
             }}
             icon={<RiCodeSSlashLine size={12} aria-hidden="true" />}
           >
-            <span>{isZh ? '建模代码' : 'Modeling Code'}</span>
+            <span>{desk.code}</span>
           </Button>
         </div>
       </NodeFrame>

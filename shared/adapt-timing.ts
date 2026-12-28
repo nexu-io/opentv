@@ -21,10 +21,10 @@ export function shootingDurations(model?: ModelDescriptor): number[] {
   return getAllowedDurations(model).filter(n => n <= MAX_SHOT_SEC);
 }
 
-export function durationLabel(options: number[]): string {
+export function durationLabel(options: number[], unit = '秒'): string {
   if (!options.length) return '';
   const continuous = options.length > 1 && options.every((n, i) => n === options[0] + i);
-  return (continuous ? options[0] + '–' + options.at(-1) : options.join('/')) + ' 秒';
+  return (continuous ? options[0] + '–' + options.at(-1) : options.join('/')) + ' ' + unit;
 }
 
 // A pacing estimate, not a TTS measurement. Count words for Latin dialogue so

@@ -17,3 +17,13 @@ export const credentialsZh = {
   keyUnreadable: '无法读取此供应商已保存的 API Key。请重新填写并保存。',
   reenterKey: '需重填 Key',
 };
+
+export const credentialsEs = {
+  credentialStore: {
+    win32: 'No se pueden leer las credenciales guardadas. Vuelve a iniciar sesión en Windows con la misma cuenta e inténtalo de nuevo.',
+    darwin: 'No se pueden leer las credenciales guardadas. Desbloquea el llavero de inicio de sesión en Acceso a Llaveros e inténtalo de nuevo.',
+    linux: 'No se pueden leer las credenciales guardadas. Desbloquea el depósito de claves o activa GNOME Keyring o KWallet e inténtalo de nuevo.',
+  },
+  keyUnreadable: 'No se puede leer la clave de API guardada de este proveedor. Vuelve a introducirla y guárdala.',
+  reenterKey: 'Volver a introducir la clave',
+};

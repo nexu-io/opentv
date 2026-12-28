@@ -23,6 +23,7 @@ import type {
 import type { InteractiveStoryDocument, ValidationReport } from '@shared/interactive-types';
 import { encodeQrMatrix, qrMatrixToSvgPath } from '@shared/qr-encode';
 import { interactiveApi, InteractiveExportBlockedError, storyMediaUrl } from '@/api/interactive';
+import { getInteractivePlayerCopy } from '@/i18n/interactive-player';
 import { getInteractiveShareCopy } from '@/i18n/interactive-share';
 import { getInteractiveStudioCopy } from '@/i18n/interactive-studio';
 import type { Locale } from '@/i18n/locale';
@@ -503,7 +504,7 @@ export function InteractiveShareModal({
                       {blocked.report.budgetExceeded && <p className="otv-ig-share-hint">{studio.budgetExceeded}</p>}
                       {blockedErrors.map(issue => (
                         <div key={issue.id} className="otv-ig-share-issues-item">
-                          <span>{issue.message}</span>
+                          <span>{getInteractivePlayerCopy(locale).issue(issue)}</span>
                           {issue.nodeId && (
                             <Button
                               size="xs"
@@ -616,14 +617,14 @@ export function InteractiveShareModal({
 const dialogRow: CSSProperties = { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 'var(--od-space-8)' };
 const dialogStack: CSSProperties = { display: 'grid', gap: 'var(--od-space-12)', alignContent: 'start' };
 
-export function ExportIssuesDialog({ report, zh, onFocus, onRetry, onClose }: {
+export function ExportIssuesDialog({ report, locale, onFocus, onRetry, onClose }: {
   report: ValidationReport;
-  zh: boolean;
+  locale: Locale;
   onFocus: (nodeId?: string) => void;
   onRetry: () => void;
   onClose: () => void;
 }) {
-  const { studio } = getInteractiveStudioCopy(zh);
+  const { studio } = getInteractiveStudioCopy(locale);
   const dialog = useRef<HTMLDialogElement>(null);
   const [allow, setAllow] = useState(false);
   const errors = report.issues.filter(issue => issue.severity === 'error');
@@ -644,8 +645,7 @@ export function ExportIssuesDialog({ report, zh, onFocus, onRetry, onClose }: {
         {report.budgetExceeded && <p>{studio.budgetExceeded}</p>}
         {report.issues.map(issue => (
           <div key={issue.id}>
-            <strong>{issue.message}</strong>
-            <p>{issue.fixHint}</p>
+            <strong>{getInteractivePlayerCopy(locale).issue(issue)}</strong>
             <Button size="sm" variant="outline" onClick={() => onFocus(issue.nodeId)}>{studio.locate}</Button>
           </div>
         ))}

@@ -96,6 +96,7 @@ import {
   isBlankPaneDoubleClickTarget,
 } from '@/utils/canvasInput';
 import { editRecoveryId } from './editRecovery';
+import { useI18n } from '@/store/useI18n';
 import { workflowTargets } from '@/store/workflowTargets';
 import { validateCanvasNodeMediaHealth, validateCanvasWorkflowInputs } from '@shared/node-validation';
 import { hasActiveCanvasAgentTurn } from './DockAudioSpecSection';
@@ -225,6 +226,7 @@ function isEditableTarget(target: EventTarget | null) {
 }
 
 const CanvasInner: React.FC = () => {
+  const empty = useI18n().emptyCanvas;
   const locale = useAppStore((s) => s.locale);
   const bootstrapped = useAppStore((s) => s.bootstrapped);
   const activeProjectId = useAppStore((s) => s.activeProjectId);
@@ -1946,9 +1948,9 @@ const CanvasInner: React.FC = () => {
           <div className="otv-empty-canvas-overlay">
             <div className="otv-empty-canvas-box">
               <div className="otv-empty-hint-pill">
-                <span>{isZh ? '双击画布' : 'Double-click canvas'}</span>
+                <span>{empty.doubleClick}</span>
                 <RiCursorLine size={13} className="otv-empty-hint-icon" aria-hidden="true" />
-                <span>{isZh ? '创建节点' : 'Create node'}</span>
+                <span>{empty.create}</span>
               </div>
 
               <div className="otv-empty-cards-4">
@@ -1956,7 +1958,7 @@ const CanvasInner: React.FC = () => {
                   type="button"
                   variant="plain"
                   className="otv-empty-card"
-                  title={isZh ? '打开侧边栏资产库并上传本地文件' : 'Open Asset Library to upload local files'}
+                  title={empty.libraryHint}
                   onClick={() => {
                     trackUiClick('project_import', 'link_folder', {
                       ...(activeProjectId ? { work_id: activeProjectId } : {}),
@@ -1967,16 +1969,14 @@ const CanvasInner: React.FC = () => {
                   <span className="otv-empty-card-icon">
                     <RiFolderAddLine size={20} aria-hidden="true" />
                   </span>
-                  <span className="otv-empty-card-title">
-                    {isZh ? '连接本地资产库' : 'Local Asset Library'}
-                  </span>
+                  <span className="otv-empty-card-title">{empty.library}</span>
                 </Button>
 
                 <Button
                   type="button"
                   variant="plain"
                   className="otv-empty-card"
-                  title={isZh ? '文生图、图生图与角色参考图' : 'Text-to-image, edits & reference frames'}
+                  title={empty.imageHint}
                   onClick={() => {
                     trackUiClick('canvas_create', 'add_node', {
                       option_value: 'image',
@@ -1989,16 +1989,14 @@ const CanvasInner: React.FC = () => {
                   <span className="otv-empty-card-icon">
                     <RiImageAddLine size={20} aria-hidden="true" />
                   </span>
-                  <span className="otv-empty-card-title">
-                    {isZh ? '生成图片' : 'Generate Image'}
-                  </span>
+                  <span className="otv-empty-card-title">{empty.image}</span>
                 </Button>
 
                 <Button
                   type="button"
                   variant="plain"
                   className="otv-empty-card"
-                  title={isZh ? '首帧、首尾帧与参考图生成视频' : 'Animate keyframes and references into video'}
+                  title={empty.videoHint}
                   onClick={() => {
                     trackUiClick('canvas_create', 'add_node', {
                       option_value: 'video',
@@ -2011,16 +2009,14 @@ const CanvasInner: React.FC = () => {
                   <span className="otv-empty-card-icon">
                     <RiVideoLine size={20} aria-hidden="true" />
                   </span>
-                  <span className="otv-empty-card-title">
-                    {isZh ? '生成视频' : 'Generate Video'}
-                  </span>
+                  <span className="otv-empty-card-title">{empty.video}</span>
                 </Button>
 
                 <Button
                   type="button"
                   variant="plain"
                   className="otv-empty-card"
-                  title={isZh ? '角色配音、环境音效与背景配乐' : 'Voiceover, sound effects & background music'}
+                  title={empty.audioHint}
                   onClick={() => {
                     trackUiClick('canvas_create', 'add_node', {
                       option_value: 'audio',
@@ -2033,9 +2029,7 @@ const CanvasInner: React.FC = () => {
                   <span className="otv-empty-card-icon">
                     <RiRhythmLine size={20} aria-hidden="true" />
                   </span>
-                  <span className="otv-empty-card-title">
-                    {isZh ? '生成音频' : 'Generate Audio'}
-                  </span>
+                  <span className="otv-empty-card-title">{empty.audio}</span>
                 </Button>
               </div>
             </div>

@@ -1,5 +1,5 @@
 import { BRAND, DISPLAY_NAMES } from '../../../shared/brand.ts';
-export type SettingsNavLocale = 'zh-CN' | 'en-US';
+import type { Locale } from './locale.ts';
 
 const localH3Keywords = 'local minimax h3 video freevideo comfyui sglang h3c gpu 本地视频 H3 本地 视频 免费 tela serve tela :8765';
 
@@ -98,19 +98,66 @@ export const settingsNav = {
       },
     },
   },
+  'es-ES': {
+    searchPlaceholder: 'Buscar en ajustes…',
+    clearSearch: 'Borrar búsqueda',
+    noMatchingSettings: 'No se encontraron ajustes',
+    noMatchingSettingsHint: 'Prueba con otra palabra o borra la búsqueda para ver todas las secciones.',
+    nav: {
+      navigationAria: 'Navegación de ajustes',
+      sectionsAria: 'Secciones de ajustes',
+      goBack: 'Volver',
+      groups: {
+        personal: 'Personal',
+        modelsConnections: 'Modelos y conexiones',
+        preferences: 'Preferencias',
+        resources: 'Recursos',
+      },
+      items: {
+        account: 'Cuenta',
+        usage: 'Suscripción y uso',
+        providers: 'Proveedores',
+        'local-h3': 'MiniMax H3 local',
+        openskydive: 'OpenSkydive',
+        defaults: 'Agente y modelos',
+        local: 'Agentes locales',
+        mcp: 'MCP · Conectar agente',
+        general: 'General',
+        appearance: 'Apariencia',
+        privacy: 'Privacidad y datos',
+        help: 'Ayuda',
+        about: `Acerca de ${BRAND.displayName}`,
+      },
+      keywords: {
+        account: 'cuenta inicio sesión opendesign oauth perfil',
+        usage: 'suscripción uso facturación plan créditos coste',
+        providers: 'proveedor modelo atlascloud fal wavespeed openai byok clave api',
+        'local-h3': localH3Keywords + ' video gratis',
+        openskydive: 'openskydive opendive voz visión pantalla permisos dexter qwen vl mlx',
+        defaults: 'predeterminado texto imagen video audio',
+        local: 'agentes locales opendesign go codex claude antigravity agy opencode hermes cursor gemini',
+        mcp: 'conexión servidor stdio http herramientas complementos',
+        general: 'idioma lenguaje lienzo atajos mensajes de seguimiento',
+        appearance: 'apariencia tema oscuro claro sistema',
+        privacy: 'privacidad datos telemetría diagnóstico zip ffmpeg carpeta local',
+        help: 'ayuda documentación comentarios asistencia comunidad discord',
+        about: `acerca de ${DISPLAY_NAMES.join(' ').toLowerCase()} versión código abierto licencia`,
+      },
+    },
+  },
 } as const;
 
 // Windows uses a custom title bar without a visible native Help menu.
-export function settingsNavFor(locale: SettingsNavLocale, windowsUpdates: boolean) {
-  const labels = settingsNav[locale];
+export function settingsNavFor(locale: Locale, windowsUpdates: boolean) {
+  const labels = settingsNav[locale === 'es-ES' || locale === 'zh-CN' ? locale : 'en-US'];
   if (!windowsUpdates) return labels;
   const { nav } = labels;
   return {
     ...labels,
     nav: {
       ...nav,
-      items: { ...nav.items, about: locale === 'zh-CN' ? '关于与更新' : 'About & Updates' },
-      keywords: { ...nav.keywords, about: nav.keywords.about + ' check for updates 检查更新 升级' },
+      items: { ...nav.items, about: locale === 'zh-CN' ? '关于与更新' : locale === 'es-ES' ? 'Acerca de y actualizaciones' : 'About & Updates' },
+      keywords: { ...nav.keywords, about: nav.keywords.about + (locale === 'es-ES' ? ' buscar actualizaciones' : ' check for updates 检查更新 升级') },
     },
   };
 }

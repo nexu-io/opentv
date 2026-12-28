@@ -2,7 +2,7 @@ import { Component, lazy, Suspense, type ReactNode } from 'react';
 import type { NodeProps } from '@xyflow/react';
 import { Button } from 'open-design-ui/button';
 import type { CanvasNodeData } from '@shared/types';
-import { useAppStore } from '@/store/useAppStore';
+import { useI18n } from '@/store/useI18n';
 import { NodeFrame } from './NodeFrame';
 
 function loadStage() {
@@ -11,16 +11,16 @@ function loadStage() {
 
 // Keep both handles mounted so React Flow can measure and connect the node.
 function StagePlaceholder({ node, retry }: { node: NodeProps; retry?: () => void }) {
-  const zh = useAppStore(s => s.locale === 'zh-CN');
+  const desk = useI18n().director3d;
   return (
     <NodeFrame id={node.id} nodeType="stage3d" data={node.data as CanvasNodeData}
       selected={node.selected} wide widthOverride={380}>
       <div role="status" className="otv-stage3d-placeholder">
         {retry ? (
           <Button className="nodrag" onClick={retry}>
-            {zh ? '重新加载 3D 场景' : 'Retry loading 3D stage'}
+            {desk.retryStage}
           </Button>
-        ) : (zh ? '正在加载 3D 场景…' : 'Loading 3D stage…')}
+        ) : (desk.loadingStage)}
       </div>
     </NodeFrame>
   );

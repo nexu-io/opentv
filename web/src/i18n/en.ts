@@ -3,6 +3,7 @@ import { scultaSetup } from './sculta-setup.ts';
 import referenceLinkCopy from '../../../shared/reference-link-copy.json' with { type: 'json' };
 import { compatibleFailureCopy } from '../../../shared/compatible-failure.ts';
 import { modelAdviceCopy } from '../../../shared/model-advice-copy.ts';
+import { enBreakdown } from './remake-breakdown.ts';
 import { enRemakeInput } from './remake-input.ts';
 import { mcpEn } from './mcp-session.ts';
 import { enTelemetry } from './telemetry.ts';
@@ -13,7 +14,9 @@ import { enExportTask } from './export-task.ts';
 import { enStageActors, enStageRecording } from './stage3d.ts';
 import { openskydiveEn, voiceCompanionEn, voiceLauncherEn } from './openskydive.ts';
 import { BRAND } from '../../../shared/brand.ts';
+import { enDirector3D } from './director3d.ts';
 export const en = {
+  director3d: enDirector3D,
   canvasGroup: {
     selection: (count: number) => `${count} nodes selected`, duplicate: 'Duplicate', runSelected: 'Run Selected',
     search: 'Search groups, nodes, prompts or models…',
@@ -262,7 +265,98 @@ export const en = {
     newProject: 'New Project',
     projectSwitcher: 'Switch or Open Project',
   },
+  generalSettings: {
+    title: 'General',
+    environment: 'API environment',
+    environmentHint: 'Switching requires a restart and a new sign-in. Prod charges are real.',
+    switchError: 'Could not switch environments',
+    language: 'Language',
+    languageHint: 'Display language for the workspace.',
+    connect: 'Connect Agent',
+    connectHint: 'Connect your preferred local Agent to this workspace.',
+    configure: 'Set up connection',
+    followUps: 'Follow-ups',
+    followUpBehavior: 'Follow-up behavior',
+    followUpHint: 'Queue follow-ups while the Agent runs or steer the current run immediately.',
+    steer: 'Steer',
+    queue: 'Queue',
+    autoGenerate: 'Auto-generate multimodal assets',
+    autoGenerateHint: 'Automatically generate AI images, video, and audio in tasks. Turn off to confirm before each generation.',
+    defaults: 'Canvas defaults',
+    aspectRatio: 'Default aspect ratio',
+    aspectRatioHint: 'Aspect ratio applied to new drama and comic projects.',
+    vertical: 'Vertical Drama',
+    wide: 'Widescreen',
+    square: 'Square',
+    resolution: 'Default resolution',
+    fast: 'Fast',
+    fullHd: 'Full HD',
+    input: 'Canvas input device',
+    auto: 'Auto',
+    trackpad: 'Trackpad',
+    mouse: 'Mouse',
+    scrollbars: 'Canvas scrollbars',
+    panning: 'Show while panning',
+    always: 'Always show',
+    hidden: 'Hidden',
+    shortcuts: 'Keyboard shortcuts',
+    open: 'Open settings',
+    undo: 'Undo / Redo canvas',
+    close: 'Close dialog or go back',
+  },
+  emptyCanvas: {
+    doubleClick: 'Double-click canvas',
+    create: 'Create node',
+    libraryHint: 'Open Asset Library to upload local files',
+    library: 'Local Asset Library',
+    imageHint: 'Text-to-image, edits & reference frames',
+    image: 'Generate Image',
+    videoHint: 'Animate keyframes and references into video',
+    video: 'Generate Video',
+    audioHint: 'Voiceover, sound effects & background music',
+    audio: 'Generate Audio',
+  },
+  canvasRail: {
+    stageAdded: '3D stage added',
+    nodes: 'Nodes',
+    materials: 'Materials',
+    assets: 'Assets',
+    add: 'Add',
+    tools: 'Tools',
+    label: 'Canvas Tools',
+    stageHint: 'Add 3D Stage Node (AI 3D Blocking · Multi-Cam · Camera Move)',
+    stage: '3D Stage',
+    stageShort: '3D',
+    settings: 'Settings',
+    shortcuts: 'Shortcuts',
+    help: 'Help',
+  },
+  agentWelcome: {
+    newChat: 'New Chat',
+    title: 'Create films end-to-end with your AI Director',
+    waiting: 'Waiting for step confirmation above…',
+    message: 'Message Agent, or drop / paste files…',
+    prompts: [
+      {
+        title: 'Plan a storyboard from one idea',
+        prompt: 'Plan a 16:9 short film workflow — confirm visual style, pacing, and voiceover choices with me first, then build the script, character sheets, keyframes, video clips, and final cut.',
+      },
+      {
+        title: 'Create character & scene sheets',
+        prompt: 'Review the project and create reusable character and scene visual cards for consistent multi-shot generation.',
+      },
+      {
+        title: 'Complete canvas & generate shots',
+        prompt: 'Inspect current canvas nodes, outline a clear step-by-step plan, and wire missing image, video, and audio steps.',
+      },
+      {
+        title: 'Import local scripts & media',
+        prompt: 'Inspect local project scripts, reference images, and media assets, then recommend a production workflow.',
+      },
+    ],
+  },
   home: {
+    importShort: 'Import',
     announcement: '1/10 Cost Cinema Production · MiniMax H3 $0.015/s & HappyWan $0.045/s live now',
     viewModels: 'Explore 1/10-Cost Models',
     newCanvasTitle: 'New Canvas',
@@ -299,6 +393,10 @@ export const en = {
     video: 'Video',
     linkFolder: 'Link Local Folder',
     projectActions: {
+      dropBundle: 'Drop .opendesign-tv.zip bundle to import',
+      updated: 'Updated',
+      canvases: 'canvases',
+      adaptedFrom: 'Adapted from ',
       linkFolder: 'Link Folder',
       importBundle: 'Import',
       newProject: 'New',
@@ -481,6 +579,16 @@ export const en = {
     copyConfig: 'Copy Config',
   },
   community: {
+    categoryNames: {
+      'recommended': 'Featured',
+      'short-drama': 'Short Drama',
+      'comic-drama': 'Motion Comic',
+      'pet-ip': 'Pet IP',
+      'game-ad': 'Game Ads',
+      'commercial': 'Commercial',
+      'mv': 'Sci-Fi & MV',
+      'workflow': 'Workflows',
+    },
     featuredTitle: 'Featured templates',
     featuredSubtitle: 'Curated short drama, motion comic, and workflow templates ready to remix.',
     allTemplates: 'All templates',
@@ -588,6 +696,7 @@ export const en = {
   },
   remake: {
     studio: {
+      guide: enBreakdown,
       editedPortraitAuto: 'Automatic filming paused because the current model may reject edited portraits. In model settings, choose a different video model or explicitly select the current one.',
       editedPortraitFixed: 'This model may reject an edited first frame with realistic faces. Try a preview first or switch video models.',
       title: 'Drama adaptation',

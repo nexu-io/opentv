@@ -21,3 +21,14 @@ export const mcpEn = {
   httpSession: `Copied HTTP settings expire when ${BRAND.displayName} restarts. Copy them again or use Managed Stdio to reconnect automatically.`,
   httpAvailability: `Keep ${BRAND.displayName} open to use HTTP.`,
 };
+
+export const mcpEs = {
+  mcpEndpoint: 'Punto de conexión MCP por HTTP con streaming',
+  copyFailed: 'Permite el acceso al portapapeles y vuelve a copiar.',
+  privateConfig: 'Esta configuración contiene un token de sesión. Pégala solo en un cliente de confianza.',
+  syncRetry: 'Error de sincronización. Revisa la configuración del anfitrión e inténtalo de nuevo.',
+  repair: 'Reparar',
+  staleSession: 'La autorización o la dirección de la sesión HTTP ha caducado. Pulsa Reparar para volver a conectarte a esta aplicación.',
+  httpSession: `Los ajustes HTTP copiados caducan al reiniciar ${BRAND.displayName}. Vuelve a copiarlos o usa Stdio gestionado para reconectarte automáticamente.`,
+  httpAvailability: `Mantén ${BRAND.displayName} abierto para usar HTTP.`,
+};

@@ -1,3 +1,5 @@
+import { getTranslations } from '@/i18n';
+import type { Locale } from '@/i18n/locale';
 import { getInteractiveStudioCopy } from '@/i18n/interactive-studio';
 import { useState } from 'react';
 import { Badge } from 'open-design-ui/badge';
@@ -17,7 +19,8 @@ import type { AssetItem } from '@shared/types';
 import { storyMediaUrl } from '@/api/interactive';
 import { SelectDropdown } from '@/components/common/SelectDropdown';
 import { modelOption, useProductionModels } from '@/components/remake/ProductionSettings';
-import { englishIssues, RemoveItem, StoryNumber, StoryText } from './StoryNodeInspector';
+import { getInteractivePlayerCopy } from '@/i18n/interactive-player';
+import { RemoveItem, StoryNumber, StoryText } from './StoryNodeInspector';
 
 export interface StoryVariablesAndDiagnosticsProps {
   story: InteractiveStoryDocument;
@@ -30,13 +33,14 @@ export interface StoryVariablesAndDiagnosticsProps {
   onFixTiming: (nodeId: string) => Promise<void>;
   onRunFullSimulation: () => Promise<void>;
   onPlayPath?: (startNodeId: string, initialVars?: StoryVariableMap) => void;
-  locale: 'zh-CN' | 'en-US';
+  locale: Locale;
 }
 
 function Cast({ story, projectAssets, onChangeStory, onFocusNode, locale }: StoryVariablesAndDiagnosticsProps) {
   const copy = getInteractiveStudioCopy(locale).diagnostics;
   const { production = {}, cast = [] } = story;
   const models = useProductionModels();
+  const guide = getTranslations(locale).remake.studio.guide;
   const images = (projectAssets ?? []).filter(asset => asset.kind === 'image' && asset.projectId === story.projectId && asset.relativePath);
   const portraits = new Map(images.map(asset => [asset.relativePath, asset]));
   const settings = (patch: Partial<StoryProductionSettings>) => onChangeStory({ ...story, production: { ...production, ...patch } });
@@ -49,7 +53,7 @@ function Cast({ story, projectAssets, onChangeStory, onFocusNode, locale }: Stor
     });
   }
   function modelField(key: 'imageModel' | 'videoModel', label: string) {
-    const options = models[key].map(modelOption);
+    const options = models[key].map(m => modelOption(m, guide));
     return <div className="otv-ig-field">{label}
       <SelectDropdown variant="outline" ariaLabel={label} value={production[key] ?? ''} disabled={!options.length}
         placeholder={options.length ? copy.selectModel : copy.noModels}
@@ -210,7 +214,7 @@ function Diagnostics({ story, validation, onFocusNode, onFixTiming, locale }: St
           const node = issue.nodeId ? byId.get(issue.nodeId) : story.nodes[0];
           return <div className="otv-ig-note" key={issue.id} data-severity={severity}>
             <Button size="xs" variant="plain" className="otv-ig-item" disabled={!node} onClick={() => node && onFocusNode(node.id)}>
-              <strong>{node && `${node.code} · `}{copy.issueMessage(issue.message, englishIssues[issue.code])}</strong>
+              <strong>{node && `${node.code} · `}{copy.issueMessage(issue.message, getInteractivePlayerCopy(locale).issue(issue))}</strong>
               {copy.showFixHint && <span>{issue.fixHint}</span>}
             </Button>
             {issue.code === 'timing_out_of_bounds' && node && <Button variant="secondary" size="xs" loading={fixing === node.id}

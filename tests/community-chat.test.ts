@@ -121,7 +121,7 @@ test('the community entry follows the UI language in the top bar, help and setti
   await checkChat('.otv-modal', 'discord');
 
   await page.goto(url + '/settings/general', { waitUntil: 'domcontentloaded' });
-  for (const [locale, platform] of [['ja-JP', 'discord'], ['ko-KR', 'discord'], ['zh-CN', 'feishu']] as const) {
+  for (const [locale, platform] of [['ja-JP', 'discord'], ['ko-KR', 'discord'], ['es-ES', 'discord'], ['zh-CN', 'feishu']] as const) {
     await page.waitForSelector('[data-testid="settings-language-select"]');
     await page.click('[data-testid="settings-language-select"]');
     const option = '[data-testid="settings-language-select-option-' + locale + '"]';

@@ -4,12 +4,13 @@ import RiFileTextLine from 'open-design-ui/icons/file-text-line';
 import { Button } from 'open-design-ui/button';
 import type { AssetRef, CanvasNode, CanvasNodeData } from '@shared/types';
 import { api } from '@/api/client';
+import { useI18n } from '@/store/useI18n';
 import { useAppStore } from '@/store/useAppStore';
 import { NodeFrame } from './NodeFrame';
 
 export const DirectorNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const nodeData = data as CanvasNodeData;
-  const locale = useAppStore((s) => s.locale);
+  const copy = useI18n().scriptShots;
   const activeProjectId = useAppStore((s) => s.activeProjectId);
   const project = useAppStore((s) => s.getActiveProject());
   const canvas = useAppStore((s) => s.getActiveCanvas());
@@ -17,7 +18,6 @@ export const DirectorNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const updateNode = useAppStore((s) => s.updateNode);
   const extractEntities = useAppStore((s) => s.extractEntities);
   const [extracting, setExtracting] = useState(false);
-  const isZh = locale === 'zh-CN';
 
   const isRunning = nodeData.status === 'running' || nodeData.status === 'queued';
   const shotCount = nodeData.scriptShots?.length ?? 0;
@@ -83,18 +83,14 @@ export const DirectorNode: React.FC<NodeProps> = ({ id, data, selected }) => {
       data={nodeData}
       selected={selected}
       wide
-      eyebrowRight={shotCount > 0 ? (isZh ? `${shotCount} 镜` : `${shotCount} shots`) : undefined}
+      eyebrowRight={shotCount > 0 ? copy.count(shotCount) : undefined}
     >
       <textarea
         className="otv-node-clean-textarea nodrag nowheel"
         rows={3}
         value={nodeData.prompt ?? ''}
         onChange={(e) => updateNode(id, { prompt: e.target.value })}
-        placeholder={
-          isZh
-            ? '输入故事创意或剧本大纲，自动拆解分镜…'
-            : 'Describe your story premise to break down shots…'
-        }
+        placeholder={copy.directorHint}
       />
 
       <label className="nodrag" style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--od-space-6)', fontSize: 'var(--od-text-xs)', cursor: 'pointer' }}>
@@ -103,7 +99,7 @@ export const DirectorNode: React.FC<NodeProps> = ({ id, data, selected }) => {
           checked={nodeData.autoCreateWorkflow !== false}
           onChange={(e) => updateNode(id, { autoCreateWorkflow: e.target.checked })}
         />
-        <span className="otv-muted">{isZh ? '自动搭建分镜工作流，保留已有分支' : 'Build shot workflow and keep existing branches'}</span>
+        <span className="otv-muted">{copy.keepBranches}</span>
       </label>
 
       {(upstreamText || upstreamRefImages.length > 0) && (
@@ -111,7 +107,7 @@ export const DirectorNode: React.FC<NodeProps> = ({ id, data, selected }) => {
           {upstreamText && (
             <span className="otv-node-input-chip" title={upstreamText}>
               <RiFileTextLine size={11} aria-hidden="true" />
-              <span>{isZh ? '已接入剧本/文本' : 'Text Brief'}</span>
+              <span>{copy.brief}</span>
             </span>
           )}
           {upstreamRefImages.map((img) => (
@@ -142,7 +138,7 @@ export const DirectorNode: React.FC<NodeProps> = ({ id, data, selected }) => {
           onClick={() => void runNode(id, { autoCreateWorkflow: nodeData.autoCreateWorkflow !== false })}
           style={{ flex: '1 1 0', height: 32, fontSize: 'var(--od-text-sm)' }}
         >
-          <span>{isZh ? '拆解分镜工作流' : 'Build Workflow'}</span>
+          <span>{copy.build}</span>
         </Button>
 
         <Button
@@ -153,9 +149,9 @@ export const DirectorNode: React.FC<NodeProps> = ({ id, data, selected }) => {
           disabled={!nodeData.prompt?.trim() && !nodeData.outputText?.trim() && !upstreamText}
           style={{ flex: '0 0 auto', height: 32, fontSize: 'var(--od-text-xs)' }}
           onClick={() => void handleExtract()}
-          title={isZh ? '提取角色三视图与场景设定' : 'Extract characters & scenes'}
+          title={copy.extractHint}
         >
-          <span>{isZh ? '提取角色' : 'Characters'}</span>
+          <span>{copy.characters}</span>
         </Button>
       </div>
     </NodeFrame>

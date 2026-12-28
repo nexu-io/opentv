@@ -1,5 +1,6 @@
 import type { InteractiveStorySummary, InteractiveTemplateMeta } from '../../../shared/interactive-types.ts';
 import type { Locale } from './locale.ts';
+import { esInteractiveStudio } from './interactive-studio.es.ts';
 
 const messages = {
   'zh-CN': {
@@ -661,7 +662,7 @@ const messages = {
   },
 };
 
-// ScriptImport and TemplateTopologyPreview also accept a boolean language flag.
-export function getInteractiveStudioCopy(locale: Locale | boolean) {
-  return messages[locale === true || locale === 'zh-CN' ? 'zh-CN' : 'en-US'];
+export function getInteractiveStudioCopy(locale: Locale) {
+  if (locale === 'es-ES') return esInteractiveStudio;
+  return messages[locale === 'zh-CN' ? 'zh-CN' : 'en-US'];
 }

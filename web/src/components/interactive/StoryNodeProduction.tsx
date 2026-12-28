@@ -12,6 +12,7 @@ import type { AssetItem } from '@shared/types';
 import { api } from '@/api/client';
 import { storyMediaUrl } from '@/api/interactive';
 import { SelectDropdown, type SelectDropdownOption } from '@/components/common/SelectDropdown';
+import { getTranslations } from '@/i18n';
 import { modelOption, useProductionModels } from '@/components/remake/ProductionSettings';
 import type { InteractivePlayerCopy } from '@/i18n/interactive-player';
 import type { StoryNodeInspectorProps } from './StoryNodeInspector';
@@ -163,7 +164,8 @@ export function BranchEditor({ story, node, copy, branch, change }: Fields & {
 
 const STORY_DEFAULT = '__story_default__';
 
-function Production({ editor, disabled, onGenerate }: {
+function Production({ editor, disabled, onGenerate, locale }: {
+  locale: StoryNodeInspectorProps['locale'];
   editor: Editor;
   disabled: boolean;
   onGenerate: (request: StoryNodeGenerateRequest) => Promise<void>;
@@ -171,6 +173,7 @@ function Production({ editor, disabled, onGenerate }: {
   const { story, node, update, copy } = editor;
   const { characterIds = [] } = node;
   const models = useProductionModels();
+  const guide = getTranslations(locale).remake.studio.guide;
   const [image, setImage] = useState(STORY_DEFAULT);
   const [video, setVideo] = useState(STORY_DEFAULT);
   const [duration, setDuration] = useState<number>();
@@ -194,7 +197,7 @@ function Production({ editor, disabled, onGenerate }: {
         value={kind === 'image' ? image : video} onValueChange={kind === 'image' ? setImage : setVideo}
         menuStyle={{ maxWidth: 'min(420px, 90vw)' }}
         options={[{ value: STORY_DEFAULT, label: copy.defaultModel },
-          ...models[kind === 'image' ? 'imageModel' : 'videoModel'].map(modelOption)]} />
+          ...models[kind === 'image' ? 'imageModel' : 'videoModel'].map(m => modelOption(m, guide))]} />
     </div>
   );
   async function generate(kind: StoryNodeGenerateRequest['target']) {
@@ -326,7 +329,7 @@ export function Media({ editor, props }: { editor: Editor; props: StoryNodeInspe
       {media.kind === 'video' && src ? <video controls playsInline muted preload="metadata" src={src} poster={poster || undefined} />
         : src || poster ? <img src={src || poster} alt={node.title} /> : <span>{node.title}</span>}
     </div>
-    {onGenerateNodeMedia && <Production editor={editor} disabled={pending}
+    {onGenerateNodeMedia && <Production editor={editor} locale={props.locale} disabled={pending}
       onGenerate={request => run(() => onGenerateNodeMedia(request))} />}
     {(onLinkNodeToCanvas || (media.sourceCanvasNodeId && onSyncNodeFromCanvas)) && <section className="otv-ig-block">
       <header>
@@ -380,7 +383,7 @@ export function Media({ editor, props }: { editor: Editor; props: StoryNodeInspe
     </label>}
     {(bounds.length > 0 || issues.length > 0) && <div className="otv-ig-block" role="alert" data-severity="error">
       <strong>{copy.timingOutOfBounds}</strong>
-      {(bounds.length ? bounds : issues.map(issue => issue.message)).map((text, index) => <div key={index}>{text}</div>)}
+      {(bounds.length ? bounds : issues.map(copy.issue)).map((text, index) => <div key={index}>{text}</div>)}
       <Button size="xs" variant="secondary" disabled={pending} onClick={() => run(() => props.onFixTiming(node.id))}>
         {copy.fixTiming}
       </Button>

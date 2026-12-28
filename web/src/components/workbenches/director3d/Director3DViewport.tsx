@@ -1,3 +1,4 @@
+import { useI18n } from '@/store/useI18n';
 import React, { useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { disposeObject3D, viewportFrames } from '@/utils/viewport3d';
 import * as THREE from 'three';
@@ -95,7 +96,6 @@ export interface Director3DViewportProps {
     pose: { position: [number, number, number]; target?: [number, number, number]; fov?: number },
   ) => void;
   onLoadStats?: (stats: { meshes: number; triangles: number }) => void;
-  isZh: boolean;
 }
 
 interface LightingConfig {
@@ -249,10 +249,10 @@ export const Director3DViewport = React.forwardRef<
       onUpdatePropTransform,
       onUpdateCameraPose,
       onLoadStats,
-      isZh,
     },
     ref,
   ) => {
+    const desk = useI18n().director3d;
     const containerRef = useRef<HTMLDivElement | null>(null);
     const [viewportSize, setViewportSize] = useState({ width: 960, height: 600 });
     const [webglError, setWebglError] = useState(false);
@@ -1478,7 +1478,7 @@ export const Director3DViewport = React.forwardRef<
 
         {webglError && (
           <div className="otv-d3d-webgl-error">
-            {isZh ? '无法打开 3D 预览，请检查浏览器的硬件加速设置' : 'Cannot open 3D preview. Check browser hardware acceleration.'}
+            {desk.previewError}
           </div>
         )}
 
@@ -1492,7 +1492,7 @@ export const Director3DViewport = React.forwardRef<
                 size="xs"
                 className="otv-d3d-axis-btn otv-d3d-axis-x"
                 onClick={() => snapDirectorAxis('x')}
-                title={isZh ? '从 +X 方向正视' : 'Snap +X view'}
+                title={desk.positiveX}
               >
                 +X
               </Button>
@@ -1502,7 +1502,7 @@ export const Director3DViewport = React.forwardRef<
                 size="xs"
                 className="otv-d3d-axis-btn otv-d3d-axis-y"
                 onClick={() => snapDirectorAxis('y')}
-                title={isZh ? '顶视图 (+Y)' : 'Top view (+Y)'}
+                title={desk.top}
               >
                 +Y
               </Button>
@@ -1512,7 +1512,7 @@ export const Director3DViewport = React.forwardRef<
                 size="xs"
                 className="otv-d3d-axis-btn otv-d3d-axis-z"
                 onClick={() => snapDirectorAxis('z')}
-                title={isZh ? '从 +Z 方向正视' : 'Snap +Z view'}
+                title={desk.positiveZ}
               >
                 +Z
               </Button>
@@ -1524,7 +1524,7 @@ export const Director3DViewport = React.forwardRef<
                 size="xs"
                 className="otv-d3d-axis-btn"
                 onClick={() => snapDirectorAxis('-x')}
-                title={isZh ? '从 -X 方向正视' : 'Snap -X view'}
+                title={desk.negativeX}
               >
                 -X
               </Button>
@@ -1534,7 +1534,7 @@ export const Director3DViewport = React.forwardRef<
                 size="xs"
                 className="otv-d3d-axis-btn"
                 onClick={() => snapDirectorAxis('-z')}
-                title={isZh ? '从 -Z 方向正视' : 'Snap -Z view'}
+                title={desk.negativeZ}
               >
                 -Z
               </Button>
@@ -1545,9 +1545,9 @@ export const Director3DViewport = React.forwardRef<
                 className="otv-d3d-axis-btn"
                 icon={<RiResetLeftLine size={11} aria-hidden="true" />}
                 onClick={() => snapDirectorAxis('reset')}
-                title={isZh ? '重置导演视角' : 'Reset Director View'}
+                title={desk.resetView}
               >
-                {isZh ? '重置' : 'Reset'}
+                {desk.reset}
               </Button>
             </div>
           </div>
@@ -1577,7 +1577,7 @@ export const Director3DViewport = React.forwardRef<
                 <span>{activeAspect}</span>
               </div>
               <div className="otv-d3d-viewfinder-hint">
-                {isZh ? '拖拽微调机位构图（实时保存）' : 'Orbit/Pan to adjust camera framing (auto-saved)'}
+                {desk.orbit}
               </div>
             </div>
           </div>

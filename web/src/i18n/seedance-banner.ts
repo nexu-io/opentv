@@ -93,3 +93,27 @@ export const koSeedanceBanner = {
   toastGeneric: '영상 노드를 열었습니다. 프롬프트를 편집해 생성해 보세요.',
   toastFailed: '영상 노드를 열지 못했습니다. 다시 시도해 주세요.',
 };
+
+export const esSeedanceBanner = {
+  regionLabel: 'Presentación animada de Seedance 2.6',
+  eyebrow: 'VIDEO',
+  wordmarkBrand: 'Seedance',
+  wordmarkVersion: '2.6',
+  tagline: '4K nativo · Directo al lienzo',
+  spec: '720P · 1080P · 4K',
+  cta: 'Probar ahora',
+  ctaOpening: 'Abriendo el lienzo…',
+  previewCaption: 'Ejemplo de Seedance 2.5',
+  pausePreview: 'Pausar el video de fondo',
+  playPreview: 'Reproducir el video de fondo',
+  projectName: 'Seedance 2.6 · El remolino de la serpiente marina',
+  prompt:
+    'Gran plano general cinematográfico de un gigantesco remolino que se agita con violencia bajo nubes de tormenta. Una colosal serpiente marina de escamas oscuras se arquea sobre la cresta de una ola y se disuelve en la columna de agua y espuma. Sus escamas se deshacen en una rugiente bruma mientras pequeñas embarcaciones cabecean en primer plano. Estética cinematográfica fotorrealista de 35 mm y dinámica de fluidos realista.',
+  nodeLabel: 'Nodo de video de Seedance 2.6',
+  nodeLabelFallback: 'Nodo de video',
+  toastReady: 'Se ha abierto un nodo de video de Seedance 2.6. Edita las instrucciones y pulsa Generar.',
+  toastFallback: (modelName: string) =>
+    `Se ha abierto un nodo de video (se usará ${modelName} hasta que esté disponible la versión 2.6). Edita las instrucciones y pulsa Generar.`,
+  toastGeneric: 'Se ha abierto un nodo de video. Edita las instrucciones y pulsa Generar.',
+  toastFailed: 'No se pudo abrir el nodo de video. Inténtalo de nuevo.',
+};

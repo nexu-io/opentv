@@ -1,3 +1,4 @@
+import type { Director3DLabels } from '@/i18n/director3d';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import RiAddLine from 'open-design-ui/icons/add-line';
 import RiAiGenerate3dLine from 'open-design-ui/icons/ai-generate-3d-line';
@@ -94,32 +95,22 @@ export interface Director3DWorkbenchProps {
 
 type LeftRailTab = 'scene' | 'actors' | 'cameras' | 'props' | 'lighting' | 'snapshots';
 
-const LIGHTING_OPTIONS: Array<{
-  id: DirectorLightingPreset;
-  zh: string;
-  en: string;
-}> = [
-  { id: 'studio', zh: '棚拍 Studio', en: 'Studio' },
-  { id: 'cyber', zh: '赛博 Cyber', en: 'Cyber' },
-  { id: 'golden', zh: '落日 Golden', en: 'Golden' },
-];
+const LIGHTING_OPTIONS: DirectorLightingPreset[] = ['studio', 'cyber', 'golden'];
 
 const JOINT_CONTROLS: Array<{
   key: keyof Stage3DPoseJoints;
-  zh: string;
-  en: string;
   minDeg: number;
   maxDeg: number;
 }> = [
-  { key: 'headYaw', zh: '头部左右', en: 'Head Yaw', minDeg: -75, maxDeg: 75 },
-  { key: 'headPitch', zh: '头部俯仰', en: 'Head Pitch', minDeg: -45, maxDeg: 45 },
-  { key: 'torsoLean', zh: '躯干前倾', en: 'Torso Lean', minDeg: -35, maxDeg: 65 },
-  { key: 'leftArmRaise', zh: '左臂抬起', en: 'Left Arm', minDeg: -60, maxDeg: 155 },
-  { key: 'rightArmRaise', zh: '右臂抬起', en: 'Right Arm', minDeg: -60, maxDeg: 155 },
-  { key: 'leftElbow', zh: '左肘弯曲', en: 'Left Elbow', minDeg: 0, maxDeg: 135 },
-  { key: 'rightElbow', zh: '右肘弯曲', en: 'Right Elbow', minDeg: 0, maxDeg: 135 },
-  { key: 'leftLegSwing', zh: '左腿摆动', en: 'Left Leg', minDeg: -70, maxDeg: 95 },
-  { key: 'rightLegSwing', zh: '右腿摆动', en: 'Right Leg', minDeg: -70, maxDeg: 95 },
+  { key: 'headYaw', minDeg: -75, maxDeg: 75 },
+  { key: 'headPitch', minDeg: -45, maxDeg: 45 },
+  { key: 'torsoLean', minDeg: -35, maxDeg: 65 },
+  { key: 'leftArmRaise', minDeg: -60, maxDeg: 155 },
+  { key: 'rightArmRaise', minDeg: -60, maxDeg: 155 },
+  { key: 'leftElbow', minDeg: 0, maxDeg: 135 },
+  { key: 'rightElbow', minDeg: 0, maxDeg: 135 },
+  { key: 'leftLegSwing', minDeg: -70, maxDeg: 95 },
+  { key: 'rightLegSwing', minDeg: -70, maxDeg: 95 },
 ];
 
 function radToDeg(rad: number): number {
@@ -155,11 +146,11 @@ function toAssetRef(item: AssetItem): AssetRef {
   };
 }
 
-function makeDefaultCameras(isZh: boolean): Stage3DCameraPin[] {
+function makeDefaultCameras(desk: Director3DLabels): Stage3DCameraPin[] {
   return [
     {
       id: 'cam-1',
-      label: isZh ? 'Cam 1 全景' : 'Cam 1 Wide',
+      label: desk.camWide,
       position: [3.8, 2.4, 4.2],
       target: [0, 1.0, 0],
       fov: 45,
@@ -169,7 +160,7 @@ function makeDefaultCameras(isZh: boolean): Stage3DCameraPin[] {
     },
     {
       id: 'cam-2',
-      label: isZh ? 'Cam 2 过肩' : 'Cam 2 OTS',
+      label: desk.camShoulder,
       position: [-1.8, 1.65, 2.2],
       target: [0.6, 1.25, -0.3],
       fov: 40,
@@ -179,7 +170,7 @@ function makeDefaultCameras(isZh: boolean): Stage3DCameraPin[] {
     },
     {
       id: 'cam-3',
-      label: isZh ? 'Cam 3 低仰拍' : 'Cam 3 Low',
+      label: desk.camLow,
       position: [1.6, 0.55, 2.6],
       target: [0, 1.55, 0],
       fov: 42,
@@ -189,7 +180,7 @@ function makeDefaultCameras(isZh: boolean): Stage3DCameraPin[] {
     },
     {
       id: 'cam-4',
-      label: isZh ? 'Cam 4 俯拍' : 'Cam 4 Top',
+      label: desk.camTop,
       position: [0.2, 5.2, 1.8],
       target: [0, 0.5, 0],
       fov: 48,
@@ -200,9 +191,9 @@ function makeDefaultCameras(isZh: boolean): Stage3DCameraPin[] {
   ];
 }
 
-function resolveStageState(raw: Stage3DState | undefined, isZh: boolean, actorLabel: string): Stage3DState {
+function resolveStageState(raw: Stage3DState | undefined, desk: Director3DLabels, actorLabel: string): Stage3DState {
   const cameras =
-    raw?.cameras && raw.cameras.length > 0 ? raw.cameras : makeDefaultCameras(isZh);
+    raw?.cameras && raw.cameras.length > 0 ? raw.cameras : makeDefaultCameras(desk);
   const actors = resolveStageActors(raw?.actors, actorLabel);
   const activeCameraId =
     raw?.activeCameraId && cameras.some((c) => c.id === raw.activeCameraId)
@@ -243,7 +234,6 @@ function nextAnimationFrame(): Promise<void> {
 }
 
 export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId }) => {
-  const locale = useAppStore((s) => s.locale);
   const project = useAppStore((s) => s.getActiveProject());
   const activeCanvasId = useAppStore((s) => s.activeCanvasId);
   const projectAssets = useAppStore((s) => s.projectAssets);
@@ -255,8 +245,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
   const closeModal = useAppStore((s) => s.closeModal);
   const pushToast = useAppStore((s) => s.pushToast);
 
-  const copy = useI18n().stageActors;
-  const isZh = locale === 'zh-CN';
+  const { stageActors: copy, director3d: desk, fileSeparator } = useI18n();
   const windowInsets = useWindowInsets();
   const headerInsetStyle: React.CSSProperties | undefined = windowInsets
     ? {
@@ -277,8 +266,8 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
 
   const effectiveNodeId = stageNode?.id ?? nodeId;
   const stage = useMemo(
-    () => resolveStageState(stageNode?.data.stage3d, isZh, copy.actor),
-    [stageNode?.data.stage3d, isZh, copy.actor],
+    () => resolveStageState(stageNode?.data.stage3d, desk, copy.actor),
+    [stageNode?.data.stage3d, desk, copy.actor],
   );
 
   // Local UI state
@@ -580,7 +569,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
     const count = (stage.props ?? []).length;
     const newProp: Stage3DProp = {
       id: `prop-${Date.now().toString(36)}`,
-      label: isZh ? `${spec.labelZh} ${count + 1}` : `${spec.labelEn} ${count + 1}`,
+      label: desk.propLabel(desk.props[spec.kind], count + 1),
       kind: spec.kind,
       position: [((count % 3) - 1) * 1.4, 0, -1.2 + Math.floor(count / 3) * 1.1],
       rotation: [0, 0, 0],
@@ -620,7 +609,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
 
   const handleBuildScultaPreset = async (preset: ScultaPreset) => {
     if (!project) {
-      pushToast(isZh ? '请先打开一个项目' : 'Open a project first', 'warning');
+      pushToast(desk.openProject, 'warning');
       return;
     }
     setBuildingPresetId(preset.id);
@@ -639,9 +628,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
       });
       await refreshProjectAssets(project.id);
       pushToast(
-        isZh
-          ? `已加载场景白模：${preset.name}`
-          : `Loaded 3D set: ${preset.nameEn}`,
+        desk.setLoaded(desk.presetName(preset)),
         'success',
       );
     } catch (err) {
@@ -677,7 +664,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
       patchStage({ props: [...(latestStage.props ?? []), newProp] });
       setSelectedEntity({ kind: 'prop', id: newProp.id });
       pushToast(
-        isZh ? `已导入 3D 模型：${file.name}` : `Imported 3D model: ${file.name}`,
+        desk.modelImported(file.name),
         'success',
       );
     } catch (err) {
@@ -700,7 +687,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
       await refreshProjectAssets(project.id);
       patchStage({ backdropImagePath: uploaded.relativePath });
       pushToast(
-        isZh ? '已加载 360° 全景环境图' : 'Loaded 360° backdrop image',
+        desk.backdropReady,
         'success',
       );
     } catch (err) {
@@ -718,7 +705,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
     const focalMm = fovToFocalLength(pose.fov);
     const newPin: Stage3DCameraPin = {
       id: `cam-${Date.now().toString(36)}`,
-      label: isZh ? `Cam ${idx} 机位` : `Cam ${idx}`,
+      label: desk.camNumber(idx),
       position: pose.position,
       target: pose.target,
       fov: pose.fov,
@@ -731,7 +718,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
     });
     setSelectedEntity({ kind: 'camera', id: newPin.id });
     pushToast(
-      isZh ? `已保存机位：${newPin.label}` : `Saved camera pin: ${newPin.label}`,
+      desk.cameraSaved(newPin.label),
       'success',
     );
   };
@@ -753,7 +740,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
       focalLengthMm: fovToFocalLength(pose.fov),
     });
     pushToast(
-      isZh ? '已用当前视口位置更新机位' : 'Updated camera pin from current viewport',
+      desk.cameraUpdated,
       'info',
     );
   };
@@ -781,7 +768,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
   const handleBuildScenePrompt = () => {
     const trimmed = scenePromptText.trim();
     if (!trimmed) return;
-    const built = buildSceneFromPrompt(trimmed, isZh);
+    const built = buildSceneFromPrompt(trimmed, desk);
     patchStage({
       scenePrompt: trimmed,
       props: built.props,
@@ -797,9 +784,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
       built.actors[0] ? { kind: 'actor', id: built.actors[0].id } : null,
     );
     pushToast(
-      isZh
-        ? `已根据描述搭建 3D 片场（${built.actors.length} 角色 · ${built.props.length} 道具 · ${built.cameras.length} 机位）`
-        : `Built 3D scene (${built.actors.length} actors, ${built.props.length} props, ${built.cameras.length} cameras)`,
+      desk.sceneBuilt(built.actors.length, built.props.length, built.cameras.length),
       'success',
     );
   };
@@ -813,7 +798,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
 
   const handleCaptureCurrentViewToCanvas = async () => {
     if (!project) {
-      pushToast(isZh ? '请先打开一个项目' : 'Open a project first', 'warning');
+      pushToast(desk.openProject, 'warning');
       return;
     }
     if (!viewportRef.current || capturing) return;
@@ -829,9 +814,9 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
         aspectRatio: targetAspect,
         hideHelpers: true,
       });
-      if (!blob) throw new Error(isZh ? '无法截取 3D 画面' : 'Failed to capture 3D view');
+      if (!blob) throw new Error(desk.captureFailed);
 
-      const camLabel = viewMode === 'camera' ? (activeCamera?.label ?? 'Cam') : (isZh ? '导演视角' : 'Director');
+      const camLabel = viewMode === 'camera' ? (activeCamera?.label ?? 'Cam') : (desk.director);
       const file = new File([blob], `stage3d-snap-${Date.now()}.png`, { type: 'image/png' });
       const uploaded = await api.uploadAsset(project.id, file, {
         category: 'scene',
@@ -843,7 +828,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
       const actorNames = stage.actors
         .filter((a) => a.visible !== false)
         .map((a) => a.label)
-        .join('、');
+        .join(fileSeparator);
 
       addNode('image', {
         connectFromId: effectiveNodeId,
@@ -855,9 +840,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
           aspectRatio: targetAspect === '2.39:1' ? '16:9' : targetAspect,
           inputAssets: [assetRef],
           outputAssets: [assetRef],
-          prompt: isZh
-            ? `严格保持 3D 导演台「${camLabel}」构图、透视与角色站位${actorNames ? `（${actorNames}）` : ''}，精绘为电影级质感分镜画面`
-            : `Preserve exact 3D Director framing "${camLabel}" and actor blocking${actorNames ? ` (${actorNames})` : ''}, render as cinematic film keyframe`,
+          prompt: desk.directorPrompt(camLabel, actorNames),
         },
       });
 
@@ -874,7 +857,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
       );
       await refreshProjectAssets(project.id);
       pushToast(
-        isZh ? `已截取「${camLabel}」并发送到画布` : `Captured "${camLabel}" to canvas`,
+        desk.captured(camLabel),
         'success',
       );
     } catch (err) {
@@ -886,7 +869,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
 
   const handleSyncAllCameras = async () => {
     if (!project) {
-      pushToast(isZh ? '请先打开一个项目' : 'Open a project first', 'warning');
+      pushToast(desk.openProject, 'warning');
       return;
     }
     if (!viewportRef.current || syncingAll) return;
@@ -905,7 +888,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
       const actorSummary = stage.actors
         .filter((a) => a.visible !== false)
         .map((a) => a.label)
-        .join('、');
+        .join(fileSeparator);
 
       for (let i = 0; i < stage.cameras.length; i += 1) {
         const pin = stage.cameras[i];
@@ -929,9 +912,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
           role: 'reference',
         });
         const assetRef = toAssetRef(uploaded);
-        const promptText = isZh
-          ? `严格保持 3D 片场「${pin.label}」机位构图、空间透视与人物站位${actorSummary ? `（${actorSummary}）` : ''}，精绘为电影级质感分镜画面`
-          : `Preserve exact 3D stage "${pin.label}" camera framing, spatial geometry and actor blocking${actorSummary ? ` (${actorSummary})` : ''}, render as cinematic film keyframe`;
+        const promptText = desk.pinPrompt(pin.label, actorSummary);
 
         const latestCanvas = useAppStore.getState().getActiveCanvas();
         const existingLinked =
@@ -1021,9 +1002,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
       );
       await refreshProjectAssets(project.id);
       pushToast(
-        isZh
-          ? `已批量同步 ${updatedCameras.length} 个机位（新建 ${createdCount} / 刷新 ${updatedCount}）`
-          : `Synced ${updatedCameras.length} cameras (${createdCount} new, ${updatedCount} updated)`,
+        desk.allSynced(updatedCameras.length, createdCount, updatedCount),
         'success',
       );
     } catch (err) {
@@ -1062,7 +1041,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
 
   const handleRecordABMove = async () => {
     if (!project) {
-      pushToast(isZh ? '请先打开一个项目' : 'Open a project first', 'warning');
+      pushToast(desk.openProject, 'warning');
       return;
     }
     if (!viewportRef.current || !startCamera || !endCamera || recordingMove) return;
@@ -1087,7 +1066,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
       );
       if (!recorded) {
         pushToast(
-          isZh ? '当前浏览器不支持 Canvas 录制' : 'Canvas video recording unavailable',
+          desk.recordingUnavailable,
           'error',
         );
         return;
@@ -1121,41 +1100,31 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
         connectFromId: effectiveNodeId,
         position: { x: originPos.x + 480, y: originPos.y + 40 },
         data: {
-          label: isZh
-            ? `3D 运镜白模 · ${startCamera.label} → ${endCamera.label}`
-            : `3D Blocking Move · ${startCamera.label} → ${endCamera.label}`,
+          label: desk.moveLabel(startCamera.label, endCamera.label),
           status: 'completed',
           aspectRatio,
           durationSec: 3,
           outputAssets: [videoRef],
-          prompt: isZh
-            ? `3D 白模运镜参考：${startCamera.label} → ${endCamera.label}`
-            : `3D blocking camera move reference: ${startCamera.label} -> ${endCamera.label}`,
+          prompt: desk.movePrompt(startCamera.label, endCamera.label),
         },
       });
       addNode('video', {
         connectFromId: blockingNode?.id ?? effectiveNodeId,
         position: { x: originPos.x + 900, y: originPos.y + 40 },
         data: {
-          label: isZh
-            ? `AI 白模视频重绘 · ${startCamera.label} → ${endCamera.label}`
-            : `AI V2V Restyle · ${startCamera.label} → ${endCamera.label}`,
+          label: desk.restyleLabel(startCamera.label, endCamera.label),
           model: 'opendesign:happywan',
           mode: 'video-to-video',
           aspectRatio,
           resolution: '720p',
           durationSec: 5,
-          prompt: isZh
-            ? '严格跟随上游 3D 白模参考视频的镜头推轨与空间构图，重绘为电影级写实质感画面，保留建筑结构与人物相对站位'
-            : 'Follow the exact camera trajectory and spatial framing of the upstream 3D whitebox video, restyle into photorealistic cinema lighting',
+          prompt: desk.restylePrompt,
         },
       });
 
       await refreshProjectAssets(project.id);
       pushToast(
-        isZh
-          ? '已录制 3D 运镜白模并自动连线 AI 重绘视频节点'
-          : 'Recorded 3D camera move and wired AI V2V Restyle VideoNode',
+        desk.recorded,
         'success',
       );
     } catch (err) {
@@ -1179,38 +1148,28 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
 
   const railItems: Array<{
     id: LeftRailTab;
-    zh: string;
-    en: string;
     icon: React.ReactNode;
     count?: number;
   }> = [
-    { id: 'scene', zh: '场景', en: 'Scene', icon: <RiStackLine size={16} aria-hidden="true" /> },
+    { id: 'scene', icon: <RiStackLine size={16} aria-hidden="true" /> },
     {
       id: 'actors',
-      zh: '角色',
-      en: 'Actors',
       icon: <RiGroupLine size={16} aria-hidden="true" />,
       count: stage.actors.length,
     },
     {
       id: 'cameras',
-      zh: '机位',
-      en: 'Cams',
       icon: <RiCameraLine size={16} aria-hidden="true" />,
       count: stage.cameras.length,
     },
     {
       id: 'props',
-      zh: '白模',
-      en: 'Props',
       icon: <RiBox3Line size={16} aria-hidden="true" />,
       count: (stage.props ?? []).length,
     },
-    { id: 'lighting', zh: '灯光', en: 'Light', icon: <RiSunLine size={16} aria-hidden="true" /> },
+    { id: 'lighting', icon: <RiSunLine size={16} aria-hidden="true" /> },
     {
       id: 'snapshots',
-      zh: '画廊',
-      en: 'Snaps',
       icon: <RiImageLine size={16} aria-hidden="true" />,
       count: (stage.snapshots ?? []).length,
     },
@@ -1233,8 +1192,8 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
             variant="ghost"
             size="sm"
             onClick={closeModal}
-            aria-label={isZh ? '关闭 3D 导演台' : 'Close 3D Director'}
-            title={isZh ? '关闭 (Esc)' : 'Close (Esc)'}
+            aria-label={desk.closeDesk}
+            title={desk.close}
             icon={<RiCloseLine size={16} aria-hidden="true" />}
           />
           <div className="otv-d3d-title-wrap">
@@ -1242,7 +1201,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
               <DirectorChairIcon size={14} />
             </span>
             <span className="otv-d3d-title">
-              {isZh ? '3D 导演台' : '3D Director Desk'}
+              {desk.deskTitle}
             </span>
             {stageNode?.data.label && (
               <Badge variant="neutral" size="sm">
@@ -1258,8 +1217,8 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
             aria-expanded={leftOpen}
             size="sm"
             onClick={() => setLeftOpen((v) => !v)}
-            aria-label={isZh ? '切换左侧资源栏' : 'Toggle left panel'}
-            title={isZh ? '展开/收起左侧资源栏' : 'Toggle left panel'}
+            aria-label={desk.panel}
+            title={desk.panelHint}
             icon={<RiLayoutLeftLine size={15} aria-hidden="true" />}
           />
           <IconButton
@@ -1268,8 +1227,8 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
             size="sm"
             disabled={undoStack.length === 0}
             onClick={handleUndo}
-            aria-label={isZh ? '撤销' : 'Undo'}
-            title={isZh ? '撤销 (Ctrl/Cmd+Z)' : 'Undo (Ctrl/Cmd+Z)'}
+            aria-label={desk.undo}
+            title={desk.undoKey}
             icon={<RiArrowGoBackLine size={15} aria-hidden="true" />}
           />
           <IconButton
@@ -1278,15 +1237,15 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
             size="sm"
             disabled={redoStack.length === 0}
             onClick={handleRedo}
-            aria-label={isZh ? '重做' : 'Redo'}
-            title={isZh ? '重做 (Ctrl/Cmd+Shift+Z)' : 'Redo'}
+            aria-label={desk.redo}
+            title={desk.redoKey}
             icon={<RiArrowGoForwardLine size={15} aria-hidden="true" />}
           />
         </div>
 
         {/* Center View Mode Switcher */}
         <div className="otv-d3d-header-center">
-          <div className="otv-d3d-segmented" role="tablist" aria-label={isZh ? '视口模式' : 'View mode'}>
+          <div className="otv-d3d-segmented" role="tablist" aria-label={desk.view}>
             <Button
               type="button"
               variant="plain"
@@ -1296,7 +1255,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
               data-testid="d3d-mode-director"
             >
               <RiFocusMode size={12} aria-hidden="true" />
-              <span>{isZh ? '导演视角' : 'Director View'}</span>
+              <span>{desk.directorView}</span>
             </Button>
             <Button
               type="button"
@@ -1307,7 +1266,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
               data-testid="d3d-mode-camera"
             >
               <RiCameraLensLine size={12} aria-hidden="true" />
-              <span>{isZh ? '机位视角' : 'Camera View'}</span>
+              <span>{desk.cameraView}</span>
             </Button>
           </div>
           {viewMode === 'camera' && (
@@ -1316,7 +1275,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
               className="otv-editor-toggle"
               size="xs"
               value={activeCamera?.id ?? ''}
-              ariaLabel={isZh ? '切换当前机位' : 'Active camera'}
+              ariaLabel={desk.activeCamera}
               onValueChange={(val) => {
                 patchStage({ activeCameraId: val }, { recordUndo: false });
                 setSelectedEntity({ kind: 'camera', id: val });
@@ -1342,7 +1301,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
               )
             }
           >
-            <span>{isZh ? '批量同步全部机位' : 'Sync All Cams'}</span>
+            <span>{desk.syncAll}</span>
           </Button>
           <Button
             type="button"
@@ -1358,7 +1317,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
               )
             }
           >
-            <span>{recordingMove ? (isZh ? '录制中...' : 'Recording...') : isZh ? '录制 A→B 运镜' : 'Record A→B'}</span>
+            <span>{recordingMove ? (desk.recording) : desk.record}</span>
           </Button>
           <Button
             type="button"
@@ -1375,7 +1334,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
               )
             }
           >
-            <span>{isZh ? '截取当前视角 → 画布' : 'Capture → Canvas'}</span>
+            <span>{desk.capture}</span>
           </Button>
         </div>
       </header>
@@ -1383,7 +1342,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
       {/* Main 3-Column Body */}
       <div className="otv-d3d-body">
         {/* Far-Left Vertical Icon Rail */}
-        <nav className="otv-d3d-rail" aria-label={isZh ? '导演台工具栏' : 'Director tools'}>
+        <nav className="otv-d3d-rail" aria-label={desk.tools}>
           {railItems.map((item) => {
             const active = leftOpen && leftTab === item.id;
             return (
@@ -1400,10 +1359,10 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
                     setLeftOpen(true);
                   }
                 }}
-                title={isZh ? item.zh : item.en}
+                title={desk.rail[item.id]}
               >
                 <span className="otv-d3d-rail-icon">{item.icon}</span>
-                <span className="otv-d3d-rail-label">{isZh ? item.zh : item.en}</span>
+                <span className="otv-d3d-rail-label">{desk.rail[item.id]}</span>
               </Button>
             );
           })}
@@ -1416,7 +1375,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
             {leftTab === 'scene' && (
               <div className="otv-d3d-panel-scroll">
                 <div className="otv-d3d-panel-header">
-                  <span>{isZh ? '场景层级树' : 'Scene Hierarchy'}</span>
+                  <span>{desk.hierarchy}</span>
                   <Badge variant="neutral" size="sm">
                     {stage.actors.length + (stage.props ?? []).length + stage.cameras.length}
                   </Badge>
@@ -1429,20 +1388,20 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
                     className="otv-d3d-input-bare"
                     value={hierarchySearch}
                     onChange={(e) => setHierarchySearch(e.target.value)}
-                    placeholder={isZh ? '搜索角色、道具或机位…' : 'Search actors, props, cameras…'}
+                    placeholder={desk.search}
                   />
                 </div>
 
                 {/* Actors Group */}
                 <div className="otv-d3d-tree-group">
                   <div className="otv-d3d-tree-group-title">
-                    <span>{isZh ? '角色' : 'Actors'} ({filteredActors.length})</span>
+                    <span>{desk.actors} ({filteredActors.length})</span>
                     <IconButton
                       type="button"
                       variant="ghost"
                       size="xs"
                       onClick={handleAddActor}
-                      aria-label={isZh ? '新增角色' : 'Add actor'}
+                      aria-label={desk.addActor}
                       icon={<RiAddLine size={12} aria-hidden="true" />}
                     />
                   </div>
@@ -1477,7 +1436,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
                               visible: actor.visible === false,
                             })
                           }
-                          aria-label={isZh ? '显示/隐藏' : 'Toggle visibility'}
+                          aria-label={desk.visibility}
                           icon={
                             actor.visible === false ? (
                               <RiEyeOffLine size={12} aria-hidden="true" />
@@ -1492,7 +1451,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
                             variant="ghost"
                             size="xs"
                             onClick={() => handleDeleteActor(actor.id)}
-                            aria-label={isZh ? '删除' : 'Delete'}
+                            aria-label={desk.remove}
                             icon={<RiDeleteBinLine size={12} aria-hidden="true" />}
                           />
                         )}
@@ -1504,19 +1463,19 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
                 {/* Props Group */}
                 <div className="otv-d3d-tree-group">
                   <div className="otv-d3d-tree-group-title">
-                    <span>{isZh ? '道具与白模' : 'Props & Sets'} ({filteredProps.length})</span>
+                    <span>{desk.sets} ({filteredProps.length})</span>
                     <IconButton
                       type="button"
                       variant="ghost"
                       size="xs"
                       onClick={() => setLeftTab('props')}
-                      aria-label={isZh ? '添加道具' : 'Add prop'}
+                      aria-label={desk.addProp}
                       icon={<RiAddLine size={12} aria-hidden="true" />}
                     />
                   </div>
                   {filteredProps.length === 0 ? (
                     <div className="otv-d3d-muted-note">
-                      {isZh ? '暂无自建白模道具，可在「白模」页添加' : 'No props yet — add in Props tab'}
+                      {desk.noProps}
                     </div>
                   ) : (
                     filteredProps.map((prop) => {
@@ -1548,7 +1507,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
                                 visible: prop.visible === false,
                               })
                             }
-                            aria-label={isZh ? '显示/隐藏' : 'Toggle visibility'}
+                            aria-label={desk.visibility}
                             icon={
                               prop.visible === false ? (
                                 <RiEyeOffLine size={12} aria-hidden="true" />
@@ -1562,7 +1521,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
                             variant="ghost"
                             size="xs"
                             onClick={() => handleDuplicateProp(prop)}
-                            aria-label={isZh ? '复制' : 'Duplicate'}
+                            aria-label={desk.duplicate}
                             icon={<DuplicateIcon size={12} aria-hidden="true" />}
                           />
                           <IconButton
@@ -1570,7 +1529,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
                             variant="ghost"
                             size="xs"
                             onClick={() => handleDeleteProp(prop.id)}
-                            aria-label={isZh ? '删除' : 'Delete'}
+                            aria-label={desk.remove}
                             icon={<RiDeleteBinLine size={12} aria-hidden="true" />}
                           />
                         </div>
@@ -1582,13 +1541,13 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
                 {/* Cameras Group */}
                 <div className="otv-d3d-tree-group">
                   <div className="otv-d3d-tree-group-title">
-                    <span>{isZh ? '机位' : 'Cameras'} ({filteredCameras.length})</span>
+                    <span>{desk.cameras} ({filteredCameras.length})</span>
                     <IconButton
                       type="button"
                       variant="ghost"
                       size="xs"
                       onClick={handleAddCameraFromView}
-                      aria-label={isZh ? '存当前视角为机位' : 'Pin current view'}
+                      aria-label={desk.pin}
                       icon={<RiAddLine size={12} aria-hidden="true" />}
                     />
                   </div>
@@ -1614,7 +1573,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
                           <span className="otv-d3d-tree-label">{cam.label}</span>
                           {isAct && (
                             <Badge variant="info" size="sm">
-                              {isZh ? '当前' : 'Act'}
+                              {desk.active}
                             </Badge>
                           )}
                         </Button>
@@ -1624,7 +1583,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
                             variant="ghost"
                             size="xs"
                             onClick={() => handleDeleteCamera(cam.id)}
-                            aria-label={isZh ? '删除机位' : 'Delete camera'}
+                            aria-label={desk.removeCam}
                             icon={<RiDeleteBinLine size={12} aria-hidden="true" />}
                           />
                         )}
@@ -1639,7 +1598,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
             {leftTab === 'actors' && (
               <div className="otv-d3d-panel-scroll">
                 <div className="otv-d3d-panel-header">
-                  <span>{isZh ? '角色与站位队形' : 'Actors & Formations'}</span>
+                  <span>{desk.formations}</span>
                   <Button
                     type="button"
                     variant="primary"
@@ -1647,12 +1606,12 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
                     icon={<RiUserAddLine size={12} aria-hidden="true" />}
                     onClick={handleAddActor}
                   >
-                    {isZh ? '添加角色' : 'Add'}
+                    {desk.add}
                   </Button>
                 </div>
 
                 <div className="otv-d3d-section-label">
-                  {isZh ? '一键戏剧站位' : 'Dramatic Formations'}
+                  {desk.blocking}
                 </div>
                 <div className="otv-d3d-grid-2">
                   <Button
@@ -1661,7 +1620,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
                     size="xs"
                     onClick={() => handleApplyFormation('dialogue')}
                   >
-                    {isZh ? '正反打对话' : 'OTS Dialogue'}
+                    {desk.dialogue}
                   </Button>
                   <Button
                     type="button"
@@ -1669,7 +1628,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
                     size="xs"
                     onClick={() => handleApplyFormation('chase')}
                   >
-                    {isZh ? '前后追逐' : 'Chase'}
+                    {desk.chase}
                   </Button>
                   <Button
                     type="button"
@@ -1677,7 +1636,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
                     size="xs"
                     onClick={() => handleApplyFormation('standoff')}
                   >
-                    {isZh ? '双人对峙' : 'Standoff'}
+                    {desk.standoff}
                   </Button>
                   <Button
                     type="button"
@@ -1685,12 +1644,12 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
                     size="xs"
                     onClick={() => handleApplyFormation('trio')}
                   >
-                    {isZh ? '三人围合' : 'Trio Circle'}
+                    {desk.circle}
                   </Button>
                 </div>
 
                 <div className="otv-d3d-section-label">
-                  {isZh ? '场上角色列表' : 'Stage Actors'}
+                  {desk.cast}
                 </div>
                 <div className="otv-d3d-card-list">
                   {stage.actors.map((actor) => {
@@ -1714,7 +1673,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
                         <div className="otv-d3d-item-card-meta">
                           <span className="otv-d3d-item-card-title">{actor.label}</span>
                           <span className="otv-d3d-item-card-sub">
-                            {isZh ? poseSpec.labelZh : poseSpec.labelEn} ·{' '}
+                            {desk.poses[poseSpec.id]} ·{' '}
                             {`${actor.position[0].toFixed(1)}, ${actor.position[2].toFixed(1)}`}
                           </span>
                         </div>
@@ -1729,7 +1688,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
             {leftTab === 'cameras' && (
               <div className="otv-d3d-panel-scroll">
                 <div className="otv-d3d-panel-header">
-                  <span>{isZh ? '机位与镜头组' : 'Cameras & Lenses'}</span>
+                  <span>{desk.lenses}</span>
                   <Button
                     type="button"
                     variant="primary"
@@ -1737,7 +1696,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
                     icon={<RiAddLine size={12} aria-hidden="true" />}
                     onClick={handleAddCameraFromView}
                   >
-                    {isZh ? '存当前视角' : 'Pin View'}
+                    {desk.pinView}
                   </Button>
                 </div>
 
@@ -1778,7 +1737,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
                 </div>
 
                 <div className="otv-d3d-section-label">
-                  {isZh ? '快捷焦段预设' : 'Quick Focal Presets'}
+                  {desk.focalPresets}
                 </div>
                 <div className="otv-d3d-grid-2">
                   {SHOT_PRESETS.map((preset) => (
@@ -1797,13 +1756,13 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
                         setViewMode('camera');
                       }}
                     >
-                      {isZh ? preset.labelZh : preset.labelEn}
+                      {desk.focalLengths[preset.id]}
                     </Button>
                   ))}
                 </div>
 
                 <div className="otv-d3d-section-label">
-                  {isZh ? 'A → B 运镜轨迹' : 'A → B Camera Move'}
+                  {desk.cameraMove}
                 </div>
                 <div className="otv-d3d-ab-row">
                   <SelectDropdown
@@ -1812,7 +1771,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
                     size="xs"
                     style={{ flex: 1, minWidth: 0 }}
                     value={startCamera?.id ?? ''}
-                    ariaLabel={isZh ? '运镜起点 A' : 'Start Camera A'}
+                    ariaLabel={desk.startCam}
                     onValueChange={(val) => patchStage({ startCameraId: val })}
                     options={stage.cameras.map((c) => ({ value: c.id, label: c.label }))}
                   />
@@ -1823,7 +1782,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
                     size="xs"
                     style={{ flex: 1, minWidth: 0 }}
                     value={endCamera?.id ?? ''}
-                    ariaLabel={isZh ? '运镜终点 B' : 'End Camera B'}
+                    ariaLabel={desk.endCam}
                     onValueChange={(val) => patchStage({ endCameraId: val })}
                     options={stage.cameras.map((c) => ({ value: c.id, label: c.label }))}
                   />
@@ -1837,7 +1796,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
                     onClick={() => void handlePreviewABMove()}
                     icon={<RiVidiconLine size={12} aria-hidden="true" />}
                   >
-                    {isZh ? 'A→B 预演' : 'Preview A→B'}
+                    {desk.preview}
                   </Button>
                   <Button
                     type="button"
@@ -1847,7 +1806,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
                     onClick={() => void handleRecordABMove()}
                     icon={<RiFilmLine size={12} aria-hidden="true" />}
                   >
-                    {isZh ? '录制白模视频' : 'Record MP4'}
+                    {desk.recordMp4}
                   </Button>
                 </div>
               </div>
@@ -1857,11 +1816,11 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
             {leftTab === 'props' && (
               <div className="otv-d3d-panel-scroll">
                 <div className="otv-d3d-panel-header">
-                  <span>{isZh ? '道具与白模资产' : 'Props & 3D Sets'}</span>
+                  <span>{desk.sets3d}</span>
                 </div>
 
                 <div className="otv-d3d-section-label">
-                  {isZh ? '基础建筑与道具白模' : 'Procedural Studio Props'}
+                  {desk.objects}
                 </div>
                 <div className="otv-d3d-grid-2">
                   {PROP_CATALOG.map((item) => (
@@ -1873,13 +1832,13 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
                       icon={<RiAddLine size={11} aria-hidden="true" />}
                       onClick={() => handleAddProp(item.kind)}
                     >
-                      {isZh ? item.labelZh : item.labelEn}
+                      {desk.props[item.kind]}
                     </Button>
                   ))}
                 </div>
 
                 <div className="otv-d3d-section-label">
-                  {isZh ? '导入本地 3D 模型 (.glb/.gltf/.obj)' : 'Import Local 3D (.glb/.gltf/.obj)'}
+                  {desk.importModel}
                 </div>
                 <input
                   ref={modelFileInputRef}
@@ -1903,7 +1862,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
                       )
                     }
                   >
-                    {isZh ? '上传 GLB / OBJ' : 'Upload GLB/OBJ'}
+                    {desk.uploadModel}
                   </Button>
                   <Button
                     type="button"
@@ -1917,12 +1876,12 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
                     }}
                     icon={<RiCodeSSlashLine size={12} aria-hidden="true" />}
                   >
-                    {isZh ? '建模代码' : 'Modeling Code'}
+                    {desk.code}
                   </Button>
                 </div>
 
                 <div className="otv-d3d-section-label">
-                  {isZh ? '3D 场景预设' : '3D Set Presets'}
+                  {desk.setPresets}
                 </div>
                 <div className="otv-d3d-card-list">
                   {presets.map((preset) => {
@@ -1944,7 +1903,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
                         )}
                         <div className="otv-d3d-item-card-meta">
                           <span className="otv-d3d-item-card-title">
-                            {isZh ? preset.name : preset.nameEn}
+                            {desk.presetName(preset)}
                           </span>
                           <span className="otv-d3d-item-card-sub">{preset.id}</span>
                         </div>
@@ -1966,29 +1925,29 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
             {leftTab === 'lighting' && (
               <div className="otv-d3d-panel-scroll">
                 <div className="otv-d3d-panel-header">
-                  <span>{isZh ? '灯光与片场环境' : 'Lighting & Environment'}</span>
+                  <span>{desk.environment}</span>
                 </div>
 
                 <div className="otv-d3d-section-label">
-                  {isZh ? '电影布光氛围' : 'Lighting Mood'}
+                  {desk.mood}
                 </div>
                 <div className="otv-d3d-card-list">
                   {LIGHTING_OPTIONS.map((opt) => (
                     <Button
-                      key={opt.id}
+                      key={opt}
                       type="button"
                       variant="plain"
                       className={cn(
                         'otv-d3d-item-card',
-                        stage.lightingPreset === opt.id && 'active',
+                        stage.lightingPreset === opt && 'active',
                       )}
-                      onClick={() => patchStage({ lightingPreset: opt.id })}
+                      onClick={() => patchStage({ lightingPreset: opt })}
                     >
                       <RiSunLine size={14} aria-hidden="true" />
                       <span className="otv-d3d-item-card-title">
-                        {isZh ? opt.zh : opt.en}
+                        {desk.lighting[opt]}
                       </span>
-                      {stage.lightingPreset === opt.id && (
+                      {stage.lightingPreset === opt && (
                         <RiCheckLine size={13} aria-hidden="true" />
                       )}
                     </Button>
@@ -1997,7 +1956,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
 
                 <div className="otv-d3d-slider-field">
                   <div className="otv-d3d-slider-head">
-                    <span>{isZh ? '主光方向角' : 'Key Light Angle'}</span>
+                    <span>{desk.keyAngle}</span>
                     <span className="otv-d3d-mono">{Math.round(stage.keyLightAngle ?? 42)}°</span>
                   </div>
                   <Slider
@@ -2013,7 +1972,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
 
                 <div className="otv-d3d-slider-field">
                   <div className="otv-d3d-slider-head">
-                    <span>{isZh ? '环境补光强度' : 'Ambient Fill'}</span>
+                    <span>{desk.ambient}</span>
                     <span className="otv-d3d-mono">{(stage.ambientIntensity ?? 1).toFixed(2)}</span>
                   </div>
                   <Slider
@@ -2038,8 +1997,8 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
                     onClick={() => patchStage({ showGrid: stage.showGrid === false })}
                   >
                     {stage.showGrid !== false
-                      ? isZh ? '隐藏地面网格' : 'Hide Grid'
-                      : isZh ? '显示地面网格' : 'Show Grid'}
+                      ? desk.hideGrid
+                      : desk.showGrid}
                   </Button>
                   <Button
                     type="button"
@@ -2050,13 +2009,13 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
                     onClick={() => setShowRuleOfThirds((v) => !v)}
                   >
                     {showRuleOfThirds
-                      ? isZh ? '隐藏九宫格' : 'Hide Thirds'
-                      : isZh ? '显示九宫格' : 'Show Thirds'}
+                      ? desk.hideThirds
+                      : desk.showThirds}
                   </Button>
                 </div>
 
                 <div className="otv-d3d-section-label">
-                  {isZh ? '360° 全景环境背景图' : '360° Equirectangular Backdrop'}
+                  {desk.backdrop}
                 </div>
                 <input
                   ref={backdropFileInputRef}
@@ -2080,7 +2039,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
                       )
                     }
                   >
-                    {isZh ? '上传全景图' : 'Upload 360°'}
+                    {desk.uploadBackdrop}
                   </Button>
                   {stage.backdropImagePath && (
                     <Button
@@ -2090,7 +2049,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
                       onClick={() => patchStage({ backdropImagePath: undefined })}
                       icon={<RiDeleteBinLine size={12} aria-hidden="true" />}
                     >
-                      {isZh ? '清除背景' : 'Clear'}
+                      {desk.clear}
                     </Button>
                   )}
                 </div>
@@ -2101,7 +2060,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
             {leftTab === 'snapshots' && (
               <div className="otv-d3d-panel-scroll">
                 <div className="otv-d3d-panel-header">
-                  <span>{isZh ? '机位截图画廊' : 'Snapshot Gallery'}</span>
+                  <span>{desk.gallery}</span>
                   <Badge variant="neutral" size="sm">
                     {(stage.snapshots ?? []).length}
                   </Badge>
@@ -2109,9 +2068,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
 
                 {(stage.snapshots ?? []).length === 0 ? (
                   <div className="otv-d3d-muted-note">
-                    {isZh
-                      ? '点击右上角「截取当前视角 → 画布」后，抓帧历史将保存在这里。'
-                      : 'Captured frames will appear here for quick reuse.'}
+                    {desk.galleryHint}
                   </div>
                 ) : (
                   <div className="otv-d3d-snap-grid">
@@ -2161,18 +2118,16 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
                                     mode: 'image-to-image',
                                     inputAssets: [ref],
                                     outputAssets: [ref],
-                                    prompt: isZh
-                                      ? `基于 3D 片场机位「${snap.label}」构图，精绘为电影级关键帧`
-                                      : `Render 3D stage "${snap.label}" framing as cinematic keyframe`,
+                                    prompt: desk.stillPrompt(snap.label),
                                   },
                                 });
                                 pushToast(
-                                  isZh ? '已发送到画布' : 'Sent snapshot to canvas',
+                                  desk.sent,
                                   'success',
                                 );
                               }}
-                              aria-label={isZh ? '发送到画布' : 'Send to canvas'}
-                              title={isZh ? '发送到画布' : 'Send to canvas'}
+                              aria-label={desk.send}
+                              title={desk.send}
                               icon={<RiSendPlane2Line size={11} aria-hidden="true" />}
                             />
                           </div>
@@ -2210,7 +2165,6 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
             onUpdatePropTransform={handleUpdatePropTransform}
             onUpdateCameraPose={handleUpdateCameraPose}
             onLoadStats={setMeshStats}
-            isZh={isZh}
           />
 
           {/* Bottom Floating Controls */}
@@ -2226,7 +2180,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
                   transformMode === 'translate' && 'active',
                 )}
                 onClick={() => setTransformMode('translate')}
-                title={isZh ? '移动 (W)' : 'Move (W)'}
+                title={desk.move}
               >
                 <RiDragMove2Line size={13} aria-hidden="true" />
                 <span>W</span>
@@ -2240,7 +2194,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
                   transformMode === 'rotate' && 'active',
                 )}
                 onClick={() => setTransformMode('rotate')}
-                title={isZh ? '旋转 (E)' : 'Rotate (E)'}
+                title={desk.rotate}
               >
                 <RiResetRightLine size={13} aria-hidden="true" />
                 <span>E</span>
@@ -2254,7 +2208,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
                   transformMode === 'scale' && 'active',
                 )}
                 onClick={() => setTransformMode('scale')}
-                title={isZh ? '缩放 (R)' : 'Scale (R)'}
+                title={desk.resize}
               >
                 <RiExpandDiagonalLine size={13} aria-hidden="true" />
                 <span>R</span>
@@ -2269,10 +2223,10 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
                   stage.showGrid !== false && 'active',
                 )}
                 onClick={() => patchStage({ showGrid: stage.showGrid === false })}
-                title={isZh ? '显示/隐藏地面网格' : 'Toggle Grid'}
+                title={desk.toggleGrid}
               >
                 <RiGridLine size={13} aria-hidden="true" />
-                <span>{isZh ? '网格' : 'Grid'}</span>
+                <span>{desk.grid}</span>
               </Button>
               <Button
                 type="button"
@@ -2280,9 +2234,9 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
                 size="xs"
                 className={cn('otv-d3d-tool-pill-btn', showRuleOfThirds && 'active')}
                 onClick={() => setShowRuleOfThirds((v) => !v)}
-                title={isZh ? '机位九宫格参考线' : 'Rule of Thirds'}
+                title={desk.ruleOfThirds}
               >
-                <span>{isZh ? '九宫格' : 'Thirds'}</span>
+                <span>{desk.thirds}</span>
               </Button>
               <div className="otv-d3d-divider-v" />
               <Button
@@ -2292,10 +2246,10 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
                 className="otv-d3d-tool-pill-btn"
                 disabled={busyAny || !project}
                 onClick={() => void handleCaptureCurrentViewToCanvas()}
-                title={isZh ? '截图到画布' : 'Capture to canvas'}
+                title={desk.captureView}
               >
                 <RiScreenshot2Line size={13} aria-hidden="true" />
-                <span>{isZh ? '截图' : 'Snap'}</span>
+                <span>{desk.snap}</span>
               </Button>
             </div>
 
@@ -2314,9 +2268,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
                 value={scenePromptText}
                 onChange={(e) => setScenePromptText(e.target.value)}
                 placeholder={
-                  isZh
-                    ? '描述想搭建的 3D 场景（如：赛博雨夜街头双人对峙低仰拍 / 古风亭台三人围合）…'
-                    : 'Describe a 3D set (e.g. cyber neon street standoff low-angle, or interior desk dialogue)…'
+                  desk.prompt
                 }
                 data-testid="d3d-scene-prompt-input"
               />
@@ -2328,7 +2280,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
                 icon={<RiAddLine size={12} aria-hidden="true" />}
                 data-testid="d3d-scene-prompt-submit"
               >
-                <span>{isZh ? '搭建' : 'Build'}</span>
+                <span>{desk.build}</span>
               </Button>
             </form>
           </div>
@@ -2341,7 +2293,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
               <div className="otv-d3d-panel-header">
                 <span>{selectedActor.label}</span>
                 <Badge variant="info" size="sm">
-                  {isZh ? '角色' : 'Actor'}
+                  {desk.actor}
                 </Badge>
               </div>
 
@@ -2352,13 +2304,13 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
                 size="small"
               >
                 <TabsList className="otv-d3d-inspector-tabs">
-                  <TabsTrigger value="props">{isZh ? '属性' : 'Transform'}</TabsTrigger>
-                  <TabsTrigger value="pose">{isZh ? '姿势' : 'Pose'}</TabsTrigger>
+                  <TabsTrigger value="props">{desk.transform}</TabsTrigger>
+                  <TabsTrigger value="pose">{desk.pose}</TabsTrigger>
                 </TabsList>
 
                 <TabsPanel value="props" className="otv-d3d-tab-panel">
                   <div className="otv-d3d-field">
-                    <label className="otv-d3d-label">{isZh ? '名称' : 'Name'}</label>
+                    <label className="otv-d3d-label">{desk.name}</label>
                     <input
                       type="text"
                       className="otv-d3d-input"
@@ -2371,7 +2323,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
 
                   {/* Position XYZ */}
                   <div className="otv-d3d-field">
-                    <span className="otv-d3d-label">{isZh ? '位置 Position (m)' : 'Position (m)'}</span>
+                    <span className="otv-d3d-label">{desk.position}</span>
                     <div className="otv-d3d-xyz-grid">
                       {(['X', 'Y', 'Z'] as const).map((axis, idx) => (
                         <div key={axis} className="otv-d3d-xyz-cell">
@@ -2397,7 +2349,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
                   {/* Rotation Y Slider */}
                   <div className="otv-d3d-slider-field">
                     <div className="otv-d3d-slider-head">
-                      <span>{isZh ? '朝向旋转 Yaw' : 'Facing Yaw'}</span>
+                      <span>{desk.yaw}</span>
                       <span className="otv-d3d-mono">
                         {radToDeg(selectedActor.rotation?.[1] ?? selectedActor.rotationY ?? 0)}°
                       </span>
@@ -2430,7 +2382,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
                   {/* Uniform Scale Slider */}
                   <div className="otv-d3d-slider-field">
                     <div className="otv-d3d-slider-head">
-                      <span>{isZh ? '等比缩放 Scale' : 'Uniform Scale'}</span>
+                      <span>{desk.uniform}</span>
                       <span className="otv-d3d-mono">
                         {(selectedActor.uniformScale ?? 1).toFixed(2)}x
                       </span>
@@ -2452,7 +2404,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
 
                   {/* Color Swatch Picker */}
                   <div className="otv-d3d-field">
-                    <span className="otv-d3d-label">{isZh ? '标识颜色' : 'Marker Color'}</span>
+                    <span className="otv-d3d-label">{desk.marker}</span>
                     <div className="otv-d3d-swatches">
                       {ACTOR_SWATCH_COLORS.map((hex) => (
                         <Button
@@ -2495,8 +2447,8 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
                       }
                     >
                       {selectedActor.visible === false
-                        ? isZh ? '显示角色' : 'Show'
-                        : isZh ? '隐藏角色' : 'Hide'}
+                        ? desk.show
+                        : desk.hide}
                     </Button>
                     {stage.actors.length > 1 && (
                       <Button
@@ -2506,7 +2458,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
                         onClick={() => handleDeleteActor(selectedActor.id)}
                         icon={<RiDeleteBinLine size={12} aria-hidden="true" />}
                       >
-                        {isZh ? '删除角色' : 'Delete'}
+                        {desk.removeActor}
                       </Button>
                     )}
                   </div>
@@ -2514,7 +2466,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
 
                 <TabsPanel value="pose" className="otv-d3d-tab-panel">
                   <div className="otv-d3d-section-label">
-                    {isZh ? '8 种表演姿势预设' : 'Pose Presets'}
+                    {desk.posePresets}
                   </div>
                   <div className="otv-d3d-grid-2">
                     {POSE_ORDER.map((poseKey) => {
@@ -2535,14 +2487,14 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
                             })
                           }
                         >
-                          {isZh ? spec.labelZh : spec.labelEn}
+                          {desk.poses[spec.id]}
                         </Button>
                       );
                     })}
                   </div>
 
                   <div className="otv-d3d-section-label">
-                    <span>{isZh ? '骨骼关节微调' : 'Joint Fine-Tuning'}</span>
+                    <span>{desk.joints}</span>
                     <Button
                       type="button"
                       variant="ghost"
@@ -2552,7 +2504,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
                         handleUpdateActor(selectedActor.id, { poseJoints: undefined })
                       }
                     >
-                      {isZh ? '重置' : 'Reset'}
+                      {desk.reset}
                     </Button>
                   </div>
 
@@ -2565,11 +2517,11 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
                     return (
                       <div key={jc.key} className="otv-d3d-slider-field">
                         <div className="otv-d3d-slider-head">
-                          <span>{isZh ? jc.zh : jc.en}</span>
+                          <span>{desk.jointNames[jc.key]}</span>
                           <span className="otv-d3d-mono">{deg}°</span>
                         </div>
                         <Slider
-                          label={jc.en}
+                          label={desk.jointNames[jc.key]}
                           min={jc.minDeg}
                           max={jc.maxDeg}
                           step={2}
@@ -2604,12 +2556,12 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
               <div className="otv-d3d-panel-header">
                 <span>{selectedCamera.label}</span>
                 <Badge variant="info" size="sm">
-                  {isZh ? '机位' : 'Camera'}
+                  {desk.camera}
                 </Badge>
               </div>
 
               <div className="otv-d3d-field">
-                <label className="otv-d3d-label">{isZh ? '机位名称' : 'Camera Label'}</label>
+                <label className="otv-d3d-label">{desk.camName}</label>
                 <input
                   type="text"
                   className="otv-d3d-input"
@@ -2621,7 +2573,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
               </div>
 
               <div className="otv-d3d-field">
-                <span className="otv-d3d-label">{isZh ? '画幅遮罩比例' : 'Aspect Ratio'}</span>
+                <span className="otv-d3d-label">{desk.aspect}</span>
                 <div className="otv-d3d-grid-2">
                   {ASPECT_RATIO_OPTIONS.map((opt) => (
                     <Button
@@ -2645,7 +2597,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
 
               <div className="otv-d3d-slider-field">
                 <div className="otv-d3d-slider-head">
-                  <span>{isZh ? '等效焦距 (mm)' : 'Focal Length (mm)'}</span>
+                  <span>{desk.focal}</span>
                   <span className="otv-d3d-mono">
                     {selectedCamera.focalLengthMm ?? fovToFocalLength(selectedCamera.fov ?? 45)}mm
                   </span>
@@ -2674,7 +2626,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
               </div>
 
               <div className="otv-d3d-field">
-                <span className="otv-d3d-label">{isZh ? '相机位置 XYZ' : 'Camera Position'}</span>
+                <span className="otv-d3d-label">{desk.camPosition}</span>
                 <div className="otv-d3d-xyz-grid">
                   {(['X', 'Y', 'Z'] as const).map((axis, idx) => (
                     <div key={axis} className="otv-d3d-xyz-cell">
@@ -2698,7 +2650,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
               </div>
 
               <div className="otv-d3d-field">
-                <span className="otv-d3d-label">{isZh ? '焦点目标 Target' : 'Look Target'}</span>
+                <span className="otv-d3d-label">{desk.target}</span>
                 <div className="otv-d3d-xyz-grid">
                   {(['X', 'Y', 'Z'] as const).map((axis, idx) => (
                     <div key={axis} className="otv-d3d-xyz-cell">
@@ -2732,7 +2684,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
                     setViewMode('camera');
                   }}
                 >
-                  {isZh ? '进入机位视角' : 'Enter Cam View'}
+                  {desk.enterCamera}
                 </Button>
                 <Button
                   type="button"
@@ -2741,7 +2693,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
                   icon={<RiSave3Line size={13} aria-hidden="true" />}
                   onClick={() => handleOverwriteCameraWithCurrentView(selectedCamera.id)}
                 >
-                  {isZh ? '覆盖当前视角' : 'Update Pose'}
+                  {desk.updatePose}
                 </Button>
                 <Button
                   type="button"
@@ -2751,7 +2703,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
                   size="xs"
                   onClick={() => patchStage({ startCameraId: selectedCamera.id })}
                 >
-                  {isZh ? '设为起点 A' : 'Set Start A'}
+                  {desk.start}
                 </Button>
                 <Button
                   type="button"
@@ -2761,7 +2713,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
                   size="xs"
                   onClick={() => patchStage({ endCameraId: selectedCamera.id })}
                 >
-                  {isZh ? '设为终点 B' : 'Set End B'}
+                  {desk.end}
                 </Button>
               </div>
 
@@ -2773,7 +2725,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
                   icon={<RiDeleteBinLine size={12} aria-hidden="true" />}
                   onClick={() => handleDeleteCamera(selectedCamera.id)}
                 >
-                  {isZh ? '删除此机位' : 'Delete Camera'}
+                  {desk.removeCamera}
                 </Button>
               )}
             </div>
@@ -2789,7 +2741,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
               </div>
 
               <div className="otv-d3d-field">
-                <label className="otv-d3d-label">{isZh ? '道具名称' : 'Prop Name'}</label>
+                <label className="otv-d3d-label">{desk.propName}</label>
                 <input
                   type="text"
                   className="otv-d3d-input"
@@ -2801,7 +2753,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
               </div>
 
               <div className="otv-d3d-field">
-                <span className="otv-d3d-label">{isZh ? '位置 Position (m)' : 'Position (m)'}</span>
+                <span className="otv-d3d-label">{desk.position}</span>
                 <div className="otv-d3d-xyz-grid">
                   {(['X', 'Y', 'Z'] as const).map((axis, idx) => (
                     <div key={axis} className="otv-d3d-xyz-cell">
@@ -2825,7 +2777,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
               </div>
 
               <div className="otv-d3d-field">
-                <span className="otv-d3d-label">{isZh ? '旋转 Rotation (°)' : 'Rotation (°)'}</span>
+                <span className="otv-d3d-label">{desk.rotation}</span>
                 <div className="otv-d3d-xyz-grid">
                   {(['X', 'Y', 'Z'] as const).map((axis, idx) => (
                     <div key={axis} className="otv-d3d-xyz-cell">
@@ -2849,7 +2801,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
               </div>
 
               <div className="otv-d3d-field">
-                <span className="otv-d3d-label">{isZh ? '缩放 Scale' : 'Scale'}</span>
+                <span className="otv-d3d-label">{desk.scale}</span>
                 <div className="otv-d3d-xyz-grid">
                   {(['X', 'Y', 'Z'] as const).map((axis, idx) => (
                     <div key={axis} className="otv-d3d-xyz-cell">
@@ -2875,7 +2827,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
 
               {selectedProp.kind !== 'glb' && (
                 <div className="otv-d3d-field">
-                  <span className="otv-d3d-label">{isZh ? '白模材质色' : 'Material Tint'}</span>
+                  <span className="otv-d3d-label">{desk.tint}</span>
                   <div className="otv-d3d-swatches">
                     {PROP_SWATCH_COLORS.map((hex) => (
                       <Button
@@ -2906,7 +2858,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
                   icon={<DuplicateIcon size={12} aria-hidden="true" />}
                   onClick={() => handleDuplicateProp(selectedProp)}
                 >
-                  {isZh ? '复制道具' : 'Duplicate'}
+                  {desk.copyProp}
                 </Button>
                 <Button
                   type="button"
@@ -2915,7 +2867,7 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
                   icon={<RiDeleteBinLine size={12} aria-hidden="true" />}
                   onClick={() => handleDeleteProp(selectedProp.id)}
                 >
-                  {isZh ? '删除道具' : 'Delete'}
+                  {desk.removeProp}
                 </Button>
               </div>
             </div>
@@ -2924,17 +2876,15 @@ export const Director3DWorkbench: React.FC<Director3DWorkbenchProps> = ({ nodeId
           {!selectedActor && !selectedCamera && !selectedProp && (
             <div className="otv-d3d-panel-scroll">
               <div className="otv-d3d-panel-header">
-                <span>{isZh ? '属性检查器' : 'Inspector'}</span>
+                <span>{desk.inspector}</span>
               </div>
               <div className="otv-d3d-empty-inspector">
                 <RiBox3Line size={22} aria-hidden="true" />
                 <div className="otv-d3d-empty-title">
-                  {isZh ? '在 3D 视口中点击任意物体' : 'Click any object in the 3D scene'}
+                  {desk.pick}
                 </div>
                 <div className="otv-d3d-muted-note">
-                  {isZh
-                    ? '支持选中角色调整站位与 8 种姿势骨骼、调整机位焦段与遮罩画幅，或拖拽 3D 白模道具。'
-                    : 'Select actors to edit blocking & poses, cameras for lens/framing, or props to transform.'}
+                  {desk.inspectHint}
                 </div>
               </div>
             </div>

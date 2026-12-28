@@ -1,3 +1,4 @@
+import type { Locale } from '@/i18n/locale';
 import { getInteractiveShareCopy } from '@/i18n/interactive-share';
 import { getInteractiveStudioCopy } from '@/i18n/interactive-studio';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
@@ -46,12 +47,12 @@ const grid: CSSProperties = { display: 'grid', gap: 'var(--od-space-16)', gridTe
 const panel: CSSProperties = { display: 'grid', gap: 'var(--od-space-12)', alignContent: 'start', padding: 'var(--od-space-20)',
   background: 'var(--otv-surface-1)', border: '1px solid var(--otv-border-subtle)', borderRadius: 'var(--otv-radius-lg)' };
 
-export function ScriptImport({ zh, busy, onImport }: {
-  zh: boolean;
+export function ScriptImport({ locale, busy, onImport }: {
+  locale: Locale;
   busy: boolean;
   onImport: (scriptText: string, title?: string) => void;
 }) {
-  const { hub } = getInteractiveStudioCopy(zh);
+  const { hub } = getInteractiveStudioCopy(locale);
   const fileInput = useRef<HTMLInputElement>(null);
   const [text, setText] = useState('');
   const [title, setTitle] = useState('');
@@ -92,8 +93,8 @@ export function ScriptImport({ zh, busy, onImport }: {
   );
 }
 
-function TemplateLibrary({ zh, busy, creatingTemplateId, templates: catalog, refreshing, onRefresh, onCreate }: {
-  zh: boolean;
+function TemplateLibrary({ locale, busy, creatingTemplateId, templates: catalog, refreshing, onRefresh, onCreate }: {
+  locale: Locale;
   busy: boolean;
   creatingTemplateId: string | null;
   templates: InteractiveTemplateMeta[];
@@ -101,7 +102,7 @@ function TemplateLibrary({ zh, busy, creatingTemplateId, templates: catalog, ref
   onRefresh: () => void;
   onCreate: (id: string) => void;
 }) {
-  const { hub } = getInteractiveStudioCopy(zh);
+  const { hub } = getInteractiveStudioCopy(locale);
   const [kind, setKind] = useState('');
   const [category, setCategory] = useState('');
   const [difficulty, setDifficulty] = useState('');
@@ -131,7 +132,7 @@ function TemplateLibrary({ zh, busy, creatingTemplateId, templates: catalog, ref
       {pills(hub.type, { '': all, playable: hub.samples, skeleton: hub.skeletons }, kind, setKind)}
       <div style={row}>
         <SelectDropdown variant="outline" ariaLabel={hub.difficulty} value={difficulty} onValueChange={setDifficulty}
-          options={[{ value: '', label: hub.allLevels }, ...Object.entries(difficultyLabels(zh)).map(([value, label]) => ({ value, label }))]} />
+          options={[{ value: '', label: hub.allLevels }, ...Object.entries(difficultyLabels(locale)).map(([value, label]) => ({ value, label }))]} />
         <SelectDropdown variant="outline" ariaLabel={hub.ratio} value={ratio} onValueChange={setRatio}
           options={[{ value: '', label: hub.allRatios }, { value: '16:9', label: '16:9' }, { value: '9:16', label: '9:16' }]} />
       </div>
@@ -148,7 +149,7 @@ function TemplateLibrary({ zh, busy, creatingTemplateId, templates: catalog, ref
         const isLoadingThis = creatingTemplateId === template.id && template.hasRealVideo;
         return (
           <article key={template.id} className="otv-ig-card" style={{ ...panel, padding: 'var(--od-space-16)' }}>
-            <TemplateTopologyPreview template={template} zh={zh} />
+            <TemplateTopologyPreview template={template} locale={locale} />
             <div style={row}>
               <h3>{template.title}</h3>
               {template.category && <span className="otv-ig-chip">{template.category}</span>}
@@ -171,7 +172,7 @@ function TemplateLibrary({ zh, busy, creatingTemplateId, templates: catalog, ref
 export function InteractiveHubView() {
   const locale = useAppStore(state => state.locale);
   const standalone = useAppStore(state => state.standalone);
-  const { hub, isZh: zh } = getInteractiveStudioCopy(locale);
+  const { hub } = getInteractiveStudioCopy(locale);
   const shareCopy = getInteractiveShareCopy(locale);
   const projects = useAppStore(state => state.projects);
   const activeProjectId = useAppStore(state => state.activeProjectId);
@@ -406,7 +407,7 @@ export function InteractiveHubView() {
             {hub.tryFeatured(featured.title)}
           </Button>
           <Button variant="secondary" icon={<RiAddLine />} data-testid="interactive-create-blank"
-            disabled={busy} onClick={() => create({ mode: 'blank' })}>{hub.newBlank}</Button>
+            disabled={busy} onClick={() => create({ mode: 'blank', title: hub.untitled })}>{hub.newBlank}</Button>
           <Button variant="secondary" onClick={() => scriptPanel.current?.querySelector('textarea')?.focus()}>
             {hub.importScript}
           </Button>
@@ -417,7 +418,7 @@ export function InteractiveHubView() {
       </header>
       <div className="otv-ig-hub-body">
         {myStoriesSection}
-        <TemplateLibrary zh={zh} busy={busy} creatingTemplateId={creatingTemplateId} templates={templates}
+        <TemplateLibrary locale={locale} busy={busy} creatingTemplateId={creatingTemplateId} templates={templates}
           refreshing={refreshingTemplates} onRefresh={refreshTemplates}
           onCreate={templateId => create({ mode: 'template', templateId })} />
         <Divider />
@@ -455,7 +456,7 @@ export function InteractiveHubView() {
             })}>{hub.importCreate}</Button>
           </section>
           <section ref={scriptPanel} className="otv-ig-card" style={panel}>
-            <ScriptImport zh={zh} busy={busy} onImport={(scriptText, title) => create({ mode: 'script', scriptText, title })} />
+            <ScriptImport locale={locale} busy={busy} onImport={(scriptText, title) => create({ mode: 'script', scriptText, title })} />
           </section>
         </div>
       </div>

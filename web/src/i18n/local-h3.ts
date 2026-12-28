@@ -1,3 +1,4 @@
+import { esSystemRequirements, esEngineMode, esExternalServer } from './local-h3.es.ts';
 import { BRAND } from '../../../shared/brand.ts';
 import type {
   LocalH3DoctorReport,
@@ -242,6 +243,7 @@ const LOCAL_H3_SYSTEM_REQUIREMENTS: Record<Locale, LocalH3SystemRequirementsCopy
     cloudNote:
       '4 GB RAM + 6 GB VRAM 이상 Vulkan GPU(NVIDIA/AMD/Intel)는 h3-ncnn-vulkan으로 비양자화 BF16 MiniMax H3를 로컬 실행할 수 있으며, 미지원 환경에서는 클라우드 minimax/h3-developer(약 $0.015/초)를 사용할 수 있습니다.',
   },
+  'es-ES': esSystemRequirements,
 };
 
 export function getLocalH3SystemRequirementsCopy(locale?: string): LocalH3SystemRequirementsCopy {
@@ -592,6 +594,7 @@ const LOCAL_H3_ENGINE_MODE_COPY: Record<Locale, LocalH3EngineModeCopy> = {
     lowVramReadyBadge: '저사양 Vulkan · 원클릭 다운로드',
     oneClickDownloadCta: '다운로드 및 활성화',
   },
+  'es-ES': esEngineMode,
 };
 
 export function getLocalH3EngineModeCopy(locale?: string): LocalH3EngineModeCopy {
@@ -717,6 +720,7 @@ const LOCAL_H3_EXTERNAL_SERVER_COPY: Record<Locale, LocalH3ExternalServerCopy> =
     presetSglang: 'SGLang :30000',
     presetComfy: 'ComfyUI :8188',
   },
+  'es-ES': esExternalServer,
 };
 
 export function getLocalH3ExternalServerCopy(locale?: string): LocalH3ExternalServerCopy {

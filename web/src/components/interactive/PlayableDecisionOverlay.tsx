@@ -1,3 +1,4 @@
+import type { Locale } from '@/i18n/locale';
 import { useEffect, useEffectEvent, useRef, useState, type PointerEvent } from 'react';
 import { Button } from 'open-design-ui/button';
 import RiArrowDownLine from 'open-design-ui/icons/arrow-down-line';
@@ -23,7 +24,7 @@ interface Props {
   choices: Array<{ choice: StoryChoice; enabled: boolean; lockedHint?: string }>;
   active: boolean;
   onChoose: (index: number) => void;
-  locale: 'zh-CN' | 'en-US';
+  locale: Locale;
 }
 
 type Point = { xPct: number; yPct: number };

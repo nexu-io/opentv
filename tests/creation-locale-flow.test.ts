@@ -9,6 +9,7 @@ import { callOpenTvMcpTool } from '../server/mcp/tools.ts';
 import { loadUi, sessionFixture } from './helpers/agent-context-fixture.ts';
 
 const languages = [
+  ['es-ES', 'Nueva sesión', 'Plano', 'Vistas del personaje', 'Recurso de texto', 'Montaje final'],
   ['en-US', 'New Session', 'Shot', 'Character Views', 'Text Asset', 'Final Edit'],
   ['zh-CN', '新导演对话', '镜头', '角色三视图', '文本素材', '成片剪辑合成'],
   ['ja-JP', '新しいセッション', 'カット', 'キャラクター三面図', 'テキスト素材', '最終編集'],

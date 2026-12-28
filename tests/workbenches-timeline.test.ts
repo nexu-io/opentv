@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { enDirector3D, esDirector3D, zhDirector3D } from '../web/src/i18n/director3d.ts';
 import {
   buildSrtFromCues,
   buildSrtFromShots,
@@ -577,7 +578,7 @@ describe('Workbenches, Timeline & 3D Scene Builder Tests', () => {
     assert.equal(focalLengthToFov(1), focalLengthToFov(10));
     assert.equal(fovToFocalLength(500), fovToFocalLength(115));
 
-    const cyberScene = buildSceneFromPrompt('赛博霓虹雨夜追逐三人俯拍镜头', true);
+    const cyberScene = buildSceneFromPrompt('赛博霓虹雨夜追逐三人俯拍镜头', zhDirector3D);
     assert.equal(cyberScene.lightingPreset, 'cyber');
     assert.equal(cyberScene.suggestedScultaPresetId, 'cyber-street-lamp');
     assert.equal(cyberScene.actors.length, 3);
@@ -585,11 +586,21 @@ describe('Workbenches, Timeline & 3D Scene Builder Tests', () => {
     assert.ok(cyberScene.cameras[2].label.includes('俯拍'));
     assert.ok(cyberScene.props.some((p) => p.kind === 'pillar'));
 
-    const pavilionScene = buildSceneFromPrompt('Ancient palace sunset standoff solo', false);
+    const pavilionScene = buildSceneFromPrompt('Ancient palace sunset standoff solo', enDirector3D);
     assert.equal(pavilionScene.lightingPreset, 'golden');
     assert.equal(pavilionScene.suggestedScultaPresetId, 'tang-pavilion-base');
     assert.equal(pavilionScene.actors.length, 1);
     assert.equal(pavilionScene.actors[0].posePreset, 'action');
+
+    const night = buildSceneFromPrompt(
+      'Persecución de tres personas por una calle de neón de noche, vista cenital', esDirector3D,
+    );
+    assert.equal(night.lightingPreset, 'cyber');
+    assert.equal(night.suggestedScultaPresetId, 'cyber-street-lamp');
+    assert.deepEqual(night.actors.map(actor => actor.label), ['Personaje A', 'Personaje B', 'Personaje C']);
+    assert.equal(night.cameras[2].label, 'Cám. 3 Cenital');
+    assert.deepEqual(night.actors.map(actor => actor.posePreset), ['run', 'run', 'action']);
+    assert.ok(night.props.some(prop => prop.label === 'Columna de neón A'));
 
     const overflowFormed = applyFormationActors(
       [
