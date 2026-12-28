@@ -22,10 +22,10 @@ import { hasConnectionContent, markConnectionChanges, reconnectScriptShots } fro
 import { completeGroups, includesWholeGroup, normalizeGroups } from '@shared/canvas-groups';
 import type { GroupPlacement, Measurements } from '@shared/group-placement';
 import { canvasPersistence, matchesSavedCanvas } from './canvasPersistence';
-import { recoveryFields, type CanvasDraft, type DraftKey } from './canvasDrafts';
+import { recoveryFields, replayHistory, type CanvasDraft, type DraftKey } from './canvasDrafts';
 import { watchCanvasCache, withoutCanvases } from './canvasCache';
 import { canvasUpdate, nodeSelectionChange, rememberCanvasBase } from './canvasBase';
-import { groupHistory, remainingHistory, restoreGroupEdit } from './canvasHistory';
+import { groupHistory, remainingHistory } from './canvasHistory';
 import { canvasSaves as standaloneSaves, createCanvasSaves } from './canvasSaves';
 import {
   isSessionSnapshotStale,
@@ -192,6 +192,7 @@ export function normalizeSettingsSection(section?: string): SettingsSection {
 }
 
 export interface CanvasHistorySnapshot {
+  recoveryBase?: Pick<CanvasHistorySnapshot, 'nodes' | 'edges' | 'groups' | 'fields'> | CanvasDocument;
   groups?: CanvasDocument['groups'];
   groupEdit?: { groups: NonNullable<CanvasDocument['groups']>; moved: Pick<CanvasNode, 'id' | 'position'>[]; copy?: boolean };
   fields?: Pick<CanvasDocument, 'name' | 'viewport' | 'consistencyLock'>;
@@ -1313,11 +1314,7 @@ function createAppStore(
     const snapshot = undo ? past.at(-1) : future[0];
     if (!snapshot) return;
 
-    const target = restoreGroupEdit(current, snapshot);
-    const inverse = structuredClone(snapshot.groupEdit ? groupHistory(current, target, snapshot.groupEdit.copy) : {
-      fields: target.fields && recoveryFields(current),
-      nodes: current.nodes, edges: current.edges, groups: current.groups,
-    });
+    const { target, inverse } = replayHistory(current, snapshot);
     const nextPast = undo ? remainingHistory(current, snapshot, past.slice(0, -1)) : [...past, inverse].slice(-50);
     const nextFuture = undo ? [inverse, ...future].slice(0, 50) : remainingHistory(current, snapshot, future.slice(1));
     const { nodes, edges, groups = [], fields } = structuredClone(target);
