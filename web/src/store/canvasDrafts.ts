@@ -49,8 +49,11 @@ export function encodeDraft(canvas: CanvasDocument, past: CanvasHistorySnapshot[
   return '{"canvas":' + doc + before + ',"past":[' + undo.join(',') + '],"future":[' + redo.join(',') + ']}';
 }
 
-export function recoveryHistory(current: CanvasDocument) {
-  return [{ nodes: current.nodes, edges: current.edges, ...(current.groups && { groups: current.groups }), fields: recoveryFields(current) }];
+export function recoveryHistory(current: CanvasDocument, recoveryBase: CanvasDocument) {
+  return [{
+    recoveryBase, nodes: current.nodes, edges: current.edges,
+    ...(current.groups && { groups: current.groups }), fields: recoveryFields(current),
+  }];
 }
 
 export function recoverDraft(raw: CanvasDraft, current: CanvasDocument) {
@@ -79,10 +82,10 @@ export function recoverDraft(raw: CanvasDraft, current: CanvasDocument) {
     return draft;
   }
   // A background job may have added outputs since the crash. Avoid replaying
-  // old undo entries across revisions. One Undo returns to the disk snapshot.
+  // old undo entries across revisions. Undo only the changes made by recovery.
   const result = draft.base ? reconcileWithConflicts(draft.canvas, current, draft.base) :
     { canvas: { ...draft.canvas, revision: current.revision } };
-  return { ...result, past: recoveryHistory(current), future: [] };
+  return { ...result, past: recoveryHistory(current, result.canvas), future: [] };
 }
 
 // Only an explicit empty array means "ungroup all". Wait for the disk snapshot
