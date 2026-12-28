@@ -427,3 +427,72 @@ for (const location of ['home', 'canvas', 'contended']) {
     assert.deepEqual(await store.getCanvas(project.id, canvas.id), saved);
   });
 }
+
+for (const addition of ['Undo', 'Redo']) {
+  test('drag history preserves a second editor’s text card added before ' + addition, async t => {
+    const fixture = await fixtureForDraft(t);
+    if (!fixture) return;
+    const { open, route, endpoint, selector, store, project, canvas, node } = fixture;
+    const first = await open(route);
+    const read = () => store.getCanvas(project.id, canvas.id);
+    const saved = (page = first) => page.waitForResponse(r => r.url() === endpoint && r.request().method() === 'PUT');
+    const title = selector + ' .otv-node-eyebrow-title';
+    await first.locator(title).hover();
+    const box = await (await first.waitForSelector(title))!.boundingBox();
+    assert.ok(box);
+    const drag = saved();
+    await first.mouse.move(box.x + 10, box.y + 8);
+    await first.mouse.down();
+    await first.mouse.move(box.x + 130, box.y + 8, { steps: 10 });
+    await first.mouse.up();
+    assert.equal((await drag).status(), 200);
+    const moved = (await read()).nodes[0].position;
+    assert.notDeepEqual(moved, node.position);
+
+    // Hold each replay until we can check the optimistic canvas independently of the ACK.
+    let release = Promise.withResolvers<void>();
+    await first.setRequestInterception(true);
+    first.on('request', request => {
+      if (request.method() === 'PUT' && request.url() === endpoint) void release.promise.then(() => request.continue());
+      else void request.continue();
+    });
+    let note: string | undefined;
+    for (const action of ['Undo', 'Redo']) {
+      if (action === addition) {
+        const second = await open(route);
+        await second.locator(title).click();
+        const adding = saved(second);
+        await second.keyboard.down('Control');
+        await second.keyboard.press('d');
+        await second.keyboard.up('Control');
+        assert.equal((await adding).status(), 200);
+        note = (await read()).nodes.find(n => n.id !== node.id)!.id;
+        await first.bringToFront();
+        await first.waitForSelector('.react-flow__node[data-id="' + note + '"]', { visible: true });
+      }
+      release = Promise.withResolvers<void>();
+      const pending = first.waitForRequest(r => r.method() === 'PUT' && r.url() === endpoint);
+      const response = saved();
+      await first.keyboard.down('Control');
+      if (action === 'Redo') await first.keyboard.down('Shift');
+      await first.keyboard.press('z');
+      if (action === 'Redo') await first.keyboard.up('Shift');
+      await first.keyboard.up('Control');
+      await pending;
+      const ids = (page = first) => page.$$eval('.react-flow__node', cards => cards.map(card => card.getAttribute('data-id')));
+      const visible = await ids();
+      release.resolve();
+      assert.equal((await response).status(), 200);
+      const disk = await read();
+      assert.deepEqual(disk.nodes.find(n => n.id === node.id)?.position, action === 'Undo' ? node.position : moved);
+      const reopened = await open(route);
+      await reopened.waitForSelector(selector);
+      const expected = note ? [node.id, note] : [node.id];
+      assert.deepEqual(visible, expected, action + ' while saving');
+      assert.deepEqual(disk.nodes.map(n => n.id), expected, action + ' on disk');
+      assert.deepEqual(await ids(reopened), expected, action + ' after reopening');
+      await reopened.close();
+      await first.bringToFront();
+    }
+  });
+}

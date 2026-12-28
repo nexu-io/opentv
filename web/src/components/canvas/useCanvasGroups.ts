@@ -158,15 +158,14 @@ export function useCanvasGroups(canvas: CanvasDocument | undefined, selection: s
     const active = state.getActiveCanvas();
     if (!before || !active || before.id !== active.id || before.projectId !== active.projectId) return;
     const positions = new Map(before.nodes.map(n => [n.id, n.position]));
-    const moved = active.nodes.filter(n => {
+    const moved = active.nodes.some(n => {
       const pos = positions.get(n.id);
       return pos && (n.position.x !== pos.x || n.position.y !== pos.y);
     });
-    if (!moved.length) return;
+    if (!moved) return;
     const next = !wholeGroup && groups.length ? droppedGroups(groups, before.nodes, active.nodes, measured) : groups;
-    state.pushHistorySnapshot(wholeGroup || next !== groups || moved.some(n => memberIds.has(n.id))
-      ? groupHistory(before, { ...active, groups: next })
-      : { nodes: before.nodes, edges: before.edges, groups: before.groups });
+    // Even an ungrouped drag must replay positions against the live graph.
+    state.pushHistorySnapshot(groupHistory(before, { ...active, groups: next }));
     if (wholeGroup) void state.saveActiveCanvas();
     else if (next !== groups) edit(next, undefined, false);
   }
