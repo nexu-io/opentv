@@ -1,5 +1,5 @@
 import { normalizeGroups } from '../../../shared/canvas-groups.ts';
-import { groupOwners } from './canvasHistory';
+import { groupOwners, recoveryFields } from './canvasHistory';
 import type { canvasUpdate } from './canvasBase';
 import type { UnconfirmedWrite } from './writeCanvas';
 import type { StoreApi } from 'zustand';
@@ -127,14 +127,11 @@ export function reconcileWithConflicts(local: CanvasDocument, remote: CanvasDocu
   const ids = new Set(nodes.map(node => node.id));
   const edges = mergeItems(base.edges, local.edges, remote.edges, prior.map(doc => doc.edges), mergeFields)
     .filter(edge => ids.has(edge.source) && ids.has(edge.target));
-  function fields({ name, viewport, consistencyLock }: CanvasDocument) {
-    return { name, viewport, consistencyLock };
-  }
   const groups = (base.groups || local.groups || remote.groups) && mergeGroups(base, local, remote, prior, ids);
   const canvas = {
     ...remote, nodes, edges,
     ...(groups && { groups: normalizeGroups(groups.frames, nodes) }),
-    ...mergeFields(fields(base), fields(local), fields(remote), prior.map(fields)),
+    ...mergeFields(recoveryFields(base), recoveryFields(local), recoveryFields(remote), prior.map(recoveryFields)),
   };
   return { canvas, groupConflict: groups?.conflict };
 }
@@ -215,9 +212,12 @@ export async function rebaseConflict(
   set(state => ({
     ...context.canvasUpdate(state, key, visible),
     ...(!keepHistory && {
+      // Keep reconciliation lazy in the mounted product, but synchronous for Undo.
+      reconcileRecovery: reconcileCanvas,
       historyPast: { ...state.historyPast, [key]: [{
+        recoveryBase: merged,
         nodes: previous.nodes, edges: previous.edges, ...(previous.groups && { groups: previous.groups }),
-        fields: { name: previous.name, viewport: previous.viewport, consistencyLock: previous.consistencyLock },
+        fields: recoveryFields(previous),
       }] },
       historyFuture: { ...state.historyFuture, [key]: [] },
       ...(state.getActiveCanvas() === state.canvases[key] && { canUndo: true, canRedo: false }),

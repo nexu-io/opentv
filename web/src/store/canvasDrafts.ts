@@ -6,6 +6,7 @@ export { draftScope, draftMatches, decodeDraft, type CanvasDraft, type DraftKey 
 import { localPreferences, type Preferences } from './preferences';
 import { normalizeGroups } from '../../../shared/canvas-groups.ts';
 import { reconcileWithConflicts } from './reconcileCanvas';
+import { recoveryFields } from './canvasHistory';
 import { sameJson } from './sameJson';
 import type { CanvasDocument } from '@shared/types';
 import type { CanvasHistorySnapshot } from './useAppStore';
@@ -46,10 +47,6 @@ export function encodeDraft(canvas: CanvasDocument, past: CanvasHistorySnapshot[
   const undo = recent(past.slice(-historyDepth).reverse()).reverse();
   const redo = recent(future.slice(0, historyDepth));
   return '{"canvas":' + doc + before + ',"past":[' + undo.join(',') + '],"future":[' + redo.join(',') + ']}';
-}
-
-export function recoveryFields({ name, viewport, consistencyLock }: Pick<CanvasDocument, 'name' | 'viewport' | 'consistencyLock'>) {
-  return { name, viewport, consistencyLock };
 }
 
 export function recoveryHistory(current: CanvasDocument) {
