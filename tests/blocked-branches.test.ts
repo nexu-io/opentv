@@ -146,7 +146,10 @@ for (const [handle, batchCount, shared] of [
     assert.equal(s.images.length, 0);
     const { job, outputs } = await s.run();
     assert.equal(job.status, 'error');
-    assert.match(job.error ?? '', /saved\.png/);
+    // Continue-on-error can detect excess first frames before checking the missing last frame.
+    assert.match(job.error ?? '', handle === 'first_frame'
+      ? /HappyWan 图生视频不支持首帧或尾帧与参考图混用/
+      : /saved\.png/);
     assert.equal(s.images.length, shared || batchCount === 1 ? batchCount : 0);
     assert.equal(s.videos.size, shared ? 1 : 0);
     if (shared) await s.assertFresh(s.videos.get('wide')!, 'frames', outputs);
