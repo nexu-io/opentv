@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { exportProjectZip, importProjectZip } from '../server/projects/archive.ts';
 import { ProjectStore } from '../server/projects/store.ts';
+import { TemplateStore } from '../server/projects/templates.ts';
 import { WorkflowExecutor } from '../server/workflows/executor.ts';
 import { buildTextNodeDataFromContent } from '../shared/asset-drop.ts';
-import type { CanvasDocument, CanvasNodeData, ScriptShot } from '../shared/types.ts';
+import type { CanvasNodeData, ScriptShot } from '../shared/types.ts';
 import { upstreamTextParts } from '../shared/canvas-inputs.ts';
 import { validateCanvasNodeInputs } from '../shared/node-validation.ts';
 import { resolveNodeModeSwitchPatch } from '../web/src/components/canvas/nodeModeSelection.ts';
@@ -16,27 +17,40 @@ import { VALID_PNG_BUFFER } from './fixtures/media.ts';
 import { loadCanvasStore } from './helpers/canvas-store.ts';
 
 const original = 'A conductor in a copper coat. A red tram at dusk.';
+const revised = 'A pilot in a silver jacket. A snowy mountain airfield.';
 const frame = 'Close-up of the ticket.';
 const shots: ScriptShot[] = ['Arrival', 'Departure', 'Return'].map((title, index) => ({
   id: String(index), index: index + 1, title, durationSec: 5,
   scene: 'Platform ' + index, dialogue: 'Caption ' + index, visualPrompt: 'A distinct angle ' + index,
 }));
 
-// Without storyIdea the storyboard is like those saved before the field existed.
-async function storyboard(t: TestContext, { imagePrompt = '', generate = false, storyIdea }: { imagePrompt?: string; generate?: boolean; storyIdea?: string } = {}) {
-  const dir = await mkdtemp(join(tmpdir(), 'manual-script-image-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
-  const store = new ProjectStore(dir);
+async function manualProject(store: ProjectStore, imagePrompt: string, storyIdea?: string) {
   const { project, canvas } = await store.createProject({ name: 'Night train' });
-  let ids: [string, string] = [project.id, canvas.id];
+  const ids = [project.id, canvas.id] as const;
   const { node: script } = await store.addNode(...ids, {
     type: 'script', data: { mode: 'manual', prompt: original, scriptShots: shots, storyIdea },
   });
   const { node: image } = await store.addNode(...ids, { type: 'image', data: { prompt: imagePrompt } });
   await store.connectNodes(...ids, { source: script.id, sourceHandle: 'out_text', target: image.id, targetHandle: 'prompt' });
+  return { project, canvas: await store.getCanvas(...ids) };
+}
+
+// Without storyIdea the storyboard is like those saved before the field existed.
+async function storyboard(t: TestContext, { imagePrompt = '', generate = false, storyIdea, templateId }: {
+  imagePrompt?: string; generate?: boolean; storyIdea?: string; templateId?: string;
+} = {}) {
+  const dir = await mkdtemp(join(tmpdir(), 'manual-script-image-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  let store = new ProjectStore(dir);
+  const { project, canvas } = templateId
+    ? await new TemplateStore(join(dir, 'templates.json'), { env: 'off' }).instantiateProject(store, templateId)
+    : await manualProject(store, imagePrompt, storyIdea);
+  let ids: [string, string] = [project.id, canvas.id];
+  const script = canvas.nodes.find(n => n.type === 'script')!;
+  const image = canvas.nodes.find(n => n.type === 'image' && canvas.edges.some(e => e.source === script.id && e.target === n.id))!;
   const prompts: string[] = [];
   const unexpected = async () => assert.fail('Only the image provider should be called');
-  const executor = (projects = store) => new WorkflowExecutor(projects, {
+  const executor = () => new WorkflowExecutor(store, {
     generateText: generate ? async () => ({ model: 'text', text: JSON.stringify({ shots }) }) : unexpected,
     generateAudio: unexpected, generateVideo: unexpected,
     async generateImage(input) {
@@ -45,6 +59,7 @@ async function storyboard(t: TestContext, { imagePrompt = '', generate = false, 
     },
   });
   return {
+    script, image,
     update: (data: Partial<typeof script.data>) => store.updateNode(...ids, script.id, { data }),
     runScript: () => executor().runNode(...ids, script.id),
     async transfer() {
@@ -58,11 +73,11 @@ async function storyboard(t: TestContext, { imagePrompt = '', generate = false, 
       await store.connectNodes(...ids, { source: node.id, sourceHandle: 'out_text', target: script.id, targetHandle: 'prompt' });
     },
     async render() {
-      const reopened = new ProjectStore(dir);
-      const saved = await reopened.getCanvas(...ids);
+      store = new ProjectStore(dir);
+      const saved = await store.getCanvas(...ids);
       assert.equal(validateCanvasNodeInputs(saved, saved.nodes.find(n => n.id === image.id)!), null);
       const count = prompts.length;
-      await executor(reopened).runNode(...ids, image.id);
+      await executor().runNode(...ids, image.id);
       assert.equal(prompts.length, count + 1);
       return prompts[count];
     },
@@ -91,23 +106,27 @@ test('editing or clearing a caption keeps the visual brief of a template', async
 test('an image uses the saved visual brief after the storyboard ran', async t => {
   const { update, runScript, render } = await storyboard(t, { imagePrompt: frame });
   await runScript();
-  await update({ prompt: 'A pilot in a silver jacket.' });
-  assert.equal(await render(), frame + '\n\nA pilot in a silver jacket.');
+  assert.equal(await render(), frame + '\n\n' + original);
+  await update({ prompt: revised });
+  assert.equal(await render(), frame + '\n\n' + revised);
   await runScript();
-  assert.equal(await render(), frame + '\n\nA pilot in a silver jacket.');
+  assert.equal(await render(), frame + '\n\n' + revised);
   await update({ prompt: '' });
   assert.equal(await render(), frame + '\n\n' + manualScript(shots).outputText);
 });
 
 test('an older storyboard sends its summary until the brief is edited', async t => {
-  const { update, render } = await storyboard(t);
+  const { update, runScript, render } = await storyboard(t);
+  await runScript();
   const patch = edited(shots, { dialogue: 'Hello' });
   await update(patch);
   assert.equal(await render(), patch.outputText);
-  await update({ prompt: 'Foggy station' });
-  assert.equal(await render(), 'Foggy station');
-  await update(edited(shots, { dialogue: 'Goodbye' }));
-  assert.equal(await render(), 'Foggy station');
+  await update({ prompt: revised });
+  assert.equal(await render(), revised);
+  await update(edited(patch.scriptShots, { dialogue: 'Goodbye' }));
+  assert.equal(await render(), revised);
+  await update(edited(patch.scriptShots, { dialogue: '' }));
+  assert.equal(await render(), revised);
 });
 
 for (const mode of ['chat', 'director']) {
@@ -189,15 +208,20 @@ test('reverting a separate brief sends that brief again', async t => {
 });
 
 for (const id of ['tpl-borrowed-moon', 'tpl-page-light', 'tpl-deciding-vote-9x16']) {
-  test(`${id} keeps its brief in the image request after a caption edit`, async () => {
-    const { nodes, edges } = JSON.parse(await readFile(new URL(`../templates/workflows/${id}/template.json`, import.meta.url), 'utf8')) as CanvasDocument;
-    const source = nodes.find(n => n.type === 'script')!;
-    const images = nodes.filter(n => n.type === 'image' && edges.some(e => e.source === source.id && e.target === n.id));
-    assert.ok(images.length);
-    source.data = { ...source.data, ...edited(source.data.scriptShots!, { dialogue: 'New caption' }) };
-    for (const image of images) {
-      assert.deepEqual(upstreamTextParts([{ source }], undefined, image.type), [source.data.prompt]);
-    }
+  test(`${id} keeps its current visual brief across caption edits and reopens`, async t => {
+    const { script, image, update, runScript, render } = await storyboard(t, { templateId: id });
+    const expected = (brief: string) => image.data.prompt + '\n\n' + brief;
+    const brief = script.data.prompt!;
+    assert.ok(brief.trim());
+    assert.equal(await render(), expected(brief));
+    const captioned = edited(script.data.scriptShots!, { dialogue: 'New caption' });
+    await update(captioned);
+    assert.equal(await render(), expected(brief));
+    await runScript();
+    await update({ prompt: revised });
+    assert.equal(await render(), expected(revised));
+    await update(edited(captioned.scriptShots, { dialogue: '' }));
+    assert.equal(await render(), expected(revised));
   });
 }
 
