@@ -77,7 +77,8 @@ export function recoverDraft(raw: CanvasDraft, current: CanvasDocument) {
         if (!validGraph(recorded)) break;
         const fields = 'name' in recorded ? recorded : recorded.fields;
         if (item.fields && typeof fields?.name !== 'string') break;
-        repaired.push({ ...item, recoveryBase: repairGroups(recorded, current.groups) });
+        // Inheriting later groups here would make Undo treat them as deletions.
+        repaired.push({ ...item, recoveryBase: repairGroups(recorded) });
       } else if (legacy && !item.groupEdit) {
         if (item.fields && !previous.fields) break;
         repaired.push({ ...item, recoveryBase: historyState(previous) });
