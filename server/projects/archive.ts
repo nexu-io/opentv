@@ -1,7 +1,7 @@
 import { cloneConnections } from './clone-connections.ts';
 import { visitCanvasMedia } from './canvas-assets.ts';
 import { copyFile, link, mkdir, rm, readdir, readFile, realpath, stat, inLibrary } from './project-files.ts';
-import { type ArchiveAssetVisitor, collectSafePaths, compression, compressedStream, lightweightAssets, resolvePaddedAsset } from './archive-output.ts';
+import { collectCanvasReferencedPaths, collectSafePaths, compression, compressedStream, lightweightAssets, resolvePaddedAsset } from './archive-output.ts';
 import { isWorkflowSource } from '../../shared/media-refs.ts';
 import { BRAND } from '../../shared/brand.ts';
 import type { ZipFile } from 'yauzl';
@@ -224,29 +224,6 @@ async function listCanvasRelFiles(projectRoot: string, listedFiles: Set<string>)
     await walk(canvasesDir, 'canvases');
   }
   return [...result];
-}
-
-function collectCanvasReferencedPaths(canvas: CanvasDocument, add: ArchiveAssetVisitor): void {
-  for (const node of canvas.nodes) {
-    const data = node.data;
-    if (data.imageMask) add(data.imageMask, 'relativePath');
-    for (const ref of [...(data.inputAssets ?? []), ...(data.outputAssets ?? [])]) {
-      if (!ref.sourceProjectId) add(ref, 'relativePath');
-    }
-    if (data.stage3d) {
-      add(data.stage3d, 'glbRelativePath');
-      add(data.stage3d, 'backdropImagePath');
-      for (const prop of data.stage3d.props ?? []) add(prop, 'glbRelativePath');
-      for (const cam of data.stage3d.cameras ?? []) add(cam, 'lastCapturePath');
-      for (const snap of data.stage3d.snapshots ?? []) add(snap, 'assetPath');
-    }
-    if (data.editorTimeline) {
-      add(data.editorTimeline, 'lastRenderedAssetPath');
-      for (const clip of data.editorTimeline.clips ?? []) {
-        if (!clip.sourceProjectId) add(clip, 'assetPath');
-      }
-    }
-  }
 }
 
 // These two editable workflow records share a parent directory with legacy chats.

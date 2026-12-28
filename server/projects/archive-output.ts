@@ -2,6 +2,7 @@ import type JSZip from 'jszip';
 import path from 'node:path';
 import { readdir, stat } from 'node:fs/promises';
 import { isSafeRelativeAssetPath } from '../../shared/asset-urls.ts';
+import type { CanvasDocument } from '../../shared/types.ts';
 import { archiveFileTarget } from './archive-reader.ts';
 import type { ProjectStore } from './store.ts';
 
@@ -35,6 +36,29 @@ export function collectSafePaths(paths: Set<string>): ArchiveAssetVisitor {
     const value = record[key];
     if (typeof value === 'string' && isSafeRelativeAssetPath(value)) paths.add(value);
   };
+}
+
+export function collectCanvasReferencedPaths(canvas: CanvasDocument, add: ArchiveAssetVisitor): void {
+  for (const node of canvas.nodes) {
+    const data = node.data;
+    if (data.imageMask) add(data.imageMask, 'relativePath');
+    for (const ref of [...(data.inputAssets ?? []), ...(data.outputAssets ?? [])]) {
+      if (!ref.sourceProjectId) add(ref, 'relativePath');
+    }
+    if (data.stage3d) {
+      add(data.stage3d, 'glbRelativePath');
+      add(data.stage3d, 'backdropImagePath');
+      for (const prop of data.stage3d.props ?? []) add(prop, 'glbRelativePath');
+      for (const cam of data.stage3d.cameras ?? []) add(cam, 'lastCapturePath');
+      for (const snap of data.stage3d.snapshots ?? []) add(snap, 'assetPath');
+    }
+    if (data.editorTimeline) {
+      add(data.editorTimeline, 'lastRenderedAssetPath');
+      for (const clip of data.editorTimeline.clips ?? []) {
+        if (!clip.sourceProjectId) add(clip, 'assetPath');
+      }
+    }
+  }
 }
 
 export function lightweightAssets(store: ProjectStore, projectId: string) {
