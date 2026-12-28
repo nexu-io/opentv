@@ -1,5 +1,5 @@
 import { defaultPadding, normalizeGroups } from '../../../shared/canvas-groups.ts';
-import type { CanvasDocument, CanvasGroup, CanvasNode } from '@shared/types';
+import type { CanvasDocument, CanvasEdge, CanvasGroup, CanvasNode } from '@shared/types';
 import type { CanvasHistorySnapshot } from './useAppStore';
 
 // Group commands own membership, presentation and the positions they moved.
@@ -105,16 +105,39 @@ export function restoreGroupEdit(current: CanvasDocument, snapshot: CanvasHistor
 }
 
 /**
- * Adds one undo step for nodes that the server created. A canvas event can deliver them before the
- * response does, so edits recorded in between must not bring them back when they are undone.
+ * Records nodes that the server created as one undo step. A canvas event can deliver them before the
+ * response does, so the step goes before the edits that already saw them.
  */
-export function addedNodesHistory(canvas: CanvasDocument, past: CanvasHistorySnapshot[], added: CanvasNode[]) {
+export function recordAddedNodes(past: CanvasHistorySnapshot[], future: CanvasHistorySnapshot[], added: CanvasNode[]) {
   const ids = new Set(added.map(n => n.id));
-  const without = <T extends CanvasHistorySnapshot>(graph: T): T => graph.nodes.some(n => ids.has(n.id)) ? {
-    ...graph,
-    nodes: graph.nodes.filter(n => !ids.has(n.id)),
-    edges: graph.edges.filter(e => !ids.has(e.source) && !ids.has(e.target)),
-  } : graph;
-  const { nodes, edges, groups } = without(canvas);
-  return [...past.map(without), structuredClone({ nodes, edges, groups })].slice(-50);
+  const sawAdded = (entry: CanvasHistorySnapshot) => entry.nodes.some(n => ids.has(n.id));
+  const first = past.findIndex(sawAdded);
+  const at = first < 0 ? past.length : first;
+  const step: CanvasHistorySnapshot = { nodes: structuredClone(added), edges: [], groups: [], nodesEdit: 'remove' };
+  return {
+    past: [...past.slice(0, at), step, ...past.slice(at)].slice(-50),
+    future: first >= 0 || future.some(sawAdded) ? future : [],
+  };
+}
+
+/** Adds or removes only the nodes of the step and their edges, and keeps the rest of the live canvas. */
+export function applyNodesEdit(current: CanvasDocument, step: CanvasHistorySnapshot) {
+  const ids = new Set(step.nodes.map(n => n.id));
+  const connected = (edge: CanvasEdge) => ids.has(edge.source) || ids.has(edge.target);
+  let { nodes, edges } = current;
+  let inverse: CanvasHistorySnapshot;
+  if (step.nodesEdit === 'remove') {
+    inverse = { nodes: nodes.filter(n => ids.has(n.id)), edges: edges.filter(connected), groups: [], nodesEdit: 'add' };
+    nodes = nodes.filter(n => !ids.has(n.id));
+    edges = edges.filter(e => !connected(e));
+  } else {
+    inverse = { nodes: step.nodes, edges: [], groups: [], nodesEdit: 'remove' };
+    const liveNodes = new Set(nodes.map(n => n.id));
+    const liveEdges = new Set(edges.map(e => e.id));
+    nodes = [...nodes, ...step.nodes.filter(n => !liveNodes.has(n.id))];
+    // Another editor may have deleted the other end of an edge since.
+    const present = new Set(nodes.map(n => n.id));
+    edges = [...edges, ...step.edges.filter(e => !liveEdges.has(e.id) && present.has(e.source) && present.has(e.target))];
+  }
+  return { target: { nodes, edges, groups: normalizeGroups(current.groups, nodes) } as CanvasHistorySnapshot, inverse };
 }

@@ -215,7 +215,8 @@ export async function rebaseConflict(
   set(state => ({
     ...context.canvasUpdate(state, key, visible),
     ...(!keepHistory && {
-      historyPast: { ...state.historyPast, [key]: [{
+      // Steps that add or remove their own nodes apply to any version of the canvas.
+      historyPast: { ...state.historyPast, [key]: [...(state.historyPast[key] ?? []).filter(step => step.nodesEdit), {
         nodes: previous.nodes, edges: previous.edges, ...(previous.groups && { groups: previous.groups }),
         fields: { name: previous.name, viewport: previous.viewport, consistencyLock: previous.consistencyLock },
       }] },
