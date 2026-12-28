@@ -1,4 +1,5 @@
 import { byokBalanceMessage, imagineArtFailureMessage } from '../../../shared/imagineart-failure.ts';
+import { modelHubFailureMessage } from '../../../shared/modelhub-failure.ts';
 import imagineArtCopy from '../../../shared/imagineart-copy.json' with { type: 'json' };
 import { localVideoJobMessage } from '../i18n/local-video-job.ts';
 import { byok } from '../i18n/byok.ts';
@@ -94,6 +95,7 @@ function detectByokProvider(raw: string): string | undefined {
   if (/^OpenDesign\b/i.test(raw)) return;
   if (/atlas\s*cloud|atlascloud/i.test(raw)) return 'AtlasCloud';
   if (/wavespeed/i.test(raw)) return 'WaveSpeed';
+  if (/modelhub/i.test(raw)) return 'ModelHub';
   if (/volcengine|\bark\b/i.test(raw)) return 'Volcengine Ark';
   if (
     /\bfal\.ai\b|\bfal\s+(image|video|audio|api|http|request|submit|did\s+not|returned|generation|completed|status|result)/i.test(
@@ -232,6 +234,9 @@ export function formatUserError(
   const imagineArt = imagineArtFailureMessage(message, isZh);
   if (imagineArt) return imagineArt;
   if (message === byokBalanceMessage('ImagineArt', false)) return byokBalanceMessage('ImagineArt', isZh);
+  const modelHub = modelHubFailureMessage(message, isZh);
+  if (modelHub) return modelHub;
+  if (message === byokBalanceMessage('ModelHub', false)) return byokBalanceMessage('ModelHub', isZh);
   const raw = localizeWorkflowSummary(message, locale);
   if (Object.values(singleImage).includes(raw)) return singleImage[locale];
   if (opts?.errorCode === 'input_image_rejected' || isInputImageRejection(raw)) return inputImageNotice[locale];

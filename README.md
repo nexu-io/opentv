@@ -315,7 +315,7 @@ Read assets/scripts/, cast distinct character voices, generate panels with gpt-i
 
 </details>
 
-> OpenTV charges zero software subscription fees. Add your own keys under **Settings → Providers** (AtlasCloud, Fal, WaveSpeed, ImagineArt, OpenRouter, OpenAI-compatible) or sign in to **[OpenDesign Go](https://go.open-design.ai/?utm_source=github&utm_medium=referral&utm_campaign=opentv&utm_content=readme_en)**.
+> OpenTV charges zero software subscription fees. Add your own keys under **Settings → Providers** (AtlasCloud, Fal, WaveSpeed, ImagineArt, [ModelHub](https://modelhub.cc/en/quick-start?utm_source=opentv&utm_medium=oss_plugin), OpenRouter, OpenAI-compatible) or sign in to **[OpenDesign Go](https://go.open-design.ai/?utm_source=github&utm_medium=referral&utm_campaign=opentv&utm_content=readme_en)**.
 
 For **OpenAI-compatible video**, enter the endpoint’s API base URL (including `/v1` if required) and key, then refresh the model list. Select a model on a video node. The endpoint must declare `type: "video"` or `modality: "video"` in `GET /models`, or you can supply an explicit model override. OpenTV submits `POST /videos`, polls `GET /videos/{id}` and downloads the MP4 from `GET /videos/{id}/content`.
 

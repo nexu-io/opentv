@@ -1,5 +1,6 @@
 import { localVideoHttpFailure, localMediaMessage } from '../i18n/local-media.ts';
 import { imagineArtFailure } from '../../../shared/imagineart-failure.ts';
+import { modelHubFailure } from '../../../shared/modelhub-failure.ts';
 import type { CanvasNodeData, ProjectMetadata, ProviderConfig } from '../../../shared/types.ts';
 import {
   isOpenDesignVideoDownloadAuthExpiredMessage,
@@ -45,6 +46,7 @@ export function classifyNodeError(error: unknown): NodeMonetizationErrorCode | u
   if (typeof body?.code === 'string' && /^local_(?:image|video)_/.test(body.code)) return undefined;
   if (localMediaMessage(message, 'en-US') || localVideoHttpFailure(message)) return undefined;
   if (imagineArtFailure(message)) return undefined;
+  if (modelHubFailure(message)) return undefined;
   if (isOpenDesignVideoDownloadError(error)) {
     if (isOpenDesignVideoDownloadAuthExpiredMessage(message) || nestedStatus(error, 401) || nestedAuthExpired(error)) {
       return 'auth_expired';

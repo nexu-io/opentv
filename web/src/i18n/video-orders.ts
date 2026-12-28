@@ -231,7 +231,7 @@ export function pendingOrderNotice(copy: typeof translations['en-US'], waitTimed
 const recoveryRoutes = {
   'openai-videos': true, 'ark-video': true, 'agnes-video': true, 'sync-lipsync': true,
   'runway-video': true, 'runway-reference': true, 'openrouter-reference': true,
-  'runway-video-upscale': true, 'openrouter-video-upscale': true, 'imagineart-video': true,
+  'runway-video-upscale': true, 'openrouter-video-upscale': true, 'imagineart-video': true, 'modelhub-video': true,
 } satisfies Record<NonNullable<VideoOrder['compatible']>['protocol'], boolean>;
 
 export function replacementConfirmation(copy: typeof videoOrders['en-US'], order: VideoOrder) {

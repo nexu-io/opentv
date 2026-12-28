@@ -37,7 +37,7 @@ export const settingsNav = {
       keywords: {
         account: 'account login opendesign oauth profile 账号 登录',
         usage: 'subscription & usage billing plan credits cost 订阅与用量 订阅 用量 积分',
-        providers: 'model providers models atlascloud fal wavespeed openai byok api key 模型供应商 供应商 模型',
+        providers: 'model providers models atlascloud fal wavespeed imagineart modelhub openai byok api key 模型供应商 供应商 模型',
         'local-h3': localH3Keywords,
         openskydive: 'openskydive opendive voice vision dexter qwen vl mlx 语音 操控 看屏 本地模型 权限',
         defaults: 'default agent & models text image video audio 默认 Agent 与模型 默认 模型',
@@ -84,7 +84,7 @@ export const settingsNav = {
       keywords: {
         account: 'account login opendesign oauth profile 账号 登录',
         usage: 'subscription & usage billing plan credits cost 订阅与用量 订阅 用量 积分',
-        providers: 'model providers models atlascloud fal wavespeed openai byok api key 模型供应商 供应商 模型',
+        providers: 'model providers models atlascloud fal wavespeed imagineart modelhub openai byok api key 模型供应商 供应商 模型',
         'local-h3': localH3Keywords,
         openskydive: 'openskydive opendive voice vision dexter qwen vl mlx 语音 操控 看屏 本地模型 权限',
         defaults: 'default agent & models text image video audio 默认 Agent 与模型 默认 模型',

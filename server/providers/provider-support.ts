@@ -3,9 +3,9 @@ import { frameImageLimitError } from '../../shared/video-frames.ts';
 import type { ProviderService, ResolveModelContext, VideoGenerationRequest } from './store.ts';
 import { syncDestination } from '../../shared/sync-lipsync.ts';
 import { modelMatchesMediaMode } from '../../shared/model-capabilities.ts';
-import type { CanvasNode, CanvasNodeData, ProviderConfig, ProviderEndpointExpectation, ModelDescriptor, ModelModality } from '../../shared/types.ts';
+import type { CanvasNode, CanvasNodeData, ProviderConfig, ProviderEndpointExpectation, ProviderKind, ModelDescriptor, ModelModality } from '../../shared/types.ts';
 import { compatibleCatalog } from '../../shared/compatible-capabilities.ts';
-import { compatibleVideoProtocol } from '../../shared/compatible-provider.ts';
+import { compatibleVideoProtocol, requiresCompatibleKey } from '../../shared/compatible-provider.ts';
 import { currentGeneration } from '../generation-tracking.ts';
 import { ImageLimitError, MissingProviderCredentialsError, ModelUnavailableError } from './errors.ts';
 import { detectLocalVideoEngine } from './local-video.ts';
@@ -44,6 +44,7 @@ export function checkProviderSupport(provider: ProviderConfig, modality: ModelMo
   if (engine && !provider.enabled && modality === 'image' && !modelId) unavailableLocalImage(provider.id);
   const local = providerH3Model(provider, modelId);
   const unsupported = provider.kind === 'imagineart' ? modality === 'text' || modality === 'audio'
+    : provider.kind === 'modelhub' ? modality === 'text'
     : provider.kind === 'local-video'
     ? modality === 'audio' || modality === 'text' ||
       (modality === 'image' && (engine === 'h3c' || engine === 'h3-ncnn')) ||
@@ -179,5 +180,27 @@ export function sanitizeProviderForClient(provider: ProviderConfig): ProviderCon
     hasApiKey,
     ...(apiKeyPreview ? { apiKeyPreview } : {}),
   };
+}
+
+export function providerNeedsApiKey(provider: ProviderConfig): boolean {
+  const required = ['runway', 'atlascloud', 'fal', 'wavespeed', 'imagineart', 'modelhub'].includes(provider.kind) ||
+    (provider.kind === 'openai-compatible' && requiresCompatibleKey(provider.id, provider.baseUrl));
+  return required && !provider.apiKey?.trim();
+}
+
+export function isByokProviderReady(provider: ProviderConfig): boolean {
+  if (!provider.enabled || provider.kind === 'opendesign-account') return false;
+  if (provider.kind === 'local-video') return Boolean(provider.baseUrl?.trim());
+  if (provider.kind === 'openai-compatible') {
+    return Boolean(provider.baseUrl?.trim()) && !providerNeedsApiKey(provider);
+  }
+  return !providerNeedsApiKey(provider);
+}
+
+export function inferProviderKind(id: string): ProviderKind {
+  if (id === 'opendesign-account') return 'opendesign-account';
+  if (id === 'atlascloud' || id === 'fal' || id === 'wavespeed' || id === 'imagineart' || id === 'modelhub') return id;
+  if (id === 'local-minimax-h3' || id.startsWith('local-')) return 'local-video';
+  return 'openai-compatible';
 }
 

@@ -294,13 +294,13 @@ export function ModelProvidersSection() {
     const apiKey = fields.apiKey?.trim() || undefined;
     const baseUrl = fields.baseUrl === undefined ? undefined : cleanEndpoint(fields.baseUrl);
     const draft = Boolean(apiKey || (baseUrl !== undefined && baseUrl !== (provider.baseUrl ?? '')));
-    const media = kind === 'fal' || kind === 'wavespeed' || kind === 'imagineart';
+    const media = kind === 'fal' || kind === 'wavespeed' || kind === 'imagineart' || kind === 'modelhub';
     const preview = draft || ((media || kind === 'atlascloud') && (!provider.enabled || id !== kind));
     const current = ++requestId.current;
     setPending(action);
     setFeedback(undefined);
     try {
-      if (media && !apiKey && !provider.hasApiKey) {
+      if (media && !(kind === 'modelhub' && action === 'sync') && !apiKey && !provider.hasApiKey) {
         setFeedback({ id, ok: false, message: isZh ? `请先填写 ${name} 的 API Key。` : `Enter the API Key for ${name}.` });
         return;
       }
@@ -450,7 +450,7 @@ export function ModelProvidersSection() {
   const emptyMessage = !visibleModels.length && emptyModels();
 
   const isBuiltinProvider = ({ id, kind }: ProviderConfig) => kind === 'runway' ||
-    ['opendesign-account', 'atlascloud', 'fal', 'wavespeed', 'imagineart', 'openrouter', 'new-api', 'openai', 'gemini', 'deepseek', 'comfyui', 'local-minimax-h3'].includes(id);
+    ['opendesign-account', 'atlascloud', 'fal', 'wavespeed', 'imagineart', 'modelhub', 'openrouter', 'new-api', 'openai', 'gemini', 'deepseek', 'comfyui', 'local-minimax-h3'].includes(id);
 
   return (
     <div className="otv-sc-split otv-sc-providers" data-testid="settings-providers-panel">
@@ -586,7 +586,7 @@ export function ModelProvidersSection() {
                           ['openai-compatible', 'OpenAI-Compatible', 'openai'],
                           ['local-video', 'Local Video (MiniMax H3 / h3.c / ComfyUI)', 'minimax'],
                           ['atlascloud', 'AtlasCloud'], ['fal', 'fal.ai'],
-                          ['wavespeed', 'WaveSpeedAI'], ['imagineart', 'ImagineArt'],
+                          ['wavespeed', 'WaveSpeedAI'], ['imagineart', 'ImagineArt'], ['modelhub', 'ModelHub'],
                         ].map(([value, label, icon]) => ({ value, label, icon: <ProviderAvatar providerId={icon ?? value} size="xs" /> }))}
                       />
                     </div>

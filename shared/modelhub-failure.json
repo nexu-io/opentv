@@ -1,0 +1,10 @@
+{
+  "order": {
+    "zh": "ModelHub 可能已扣费，请先核对原任务，避免重复下单。",
+    "en": "ModelHub may already have charged you. Check the original task before placing another one."
+  },
+  "lookup": {
+    "zh": "重试此节点只会查询 ModelHub 原任务，不会重新下单。",
+    "en": "Retrying this node checks the same generation on ModelHub. It does not submit a new one."
+  }
+}

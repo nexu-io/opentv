@@ -1,0 +1,20 @@
+{
+  "getApiKey": {
+    "en-US": {
+      "label": "Get API key",
+      "url": "https://modelhub.cc/en/quick-start?utm_source=opentv&utm_medium=oss_plugin"
+    },
+    "zh-CN": {
+      "label": "获取 API Key",
+      "url": "https://modelhub.cc/quick-start?utm_source=opentv&utm_medium=oss_plugin"
+    },
+    "ja-JP": {
+      "label": "API キーを取得",
+      "url": "https://modelhub.cc/en/quick-start?utm_source=opentv&utm_medium=oss_plugin"
+    },
+    "ko-KR": {
+      "label": "API 키 발급",
+      "url": "https://modelhub.cc/en/quick-start?utm_source=opentv&utm_medium=oss_plugin"
+    }
+  }
+}

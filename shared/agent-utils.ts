@@ -1,4 +1,4 @@
-import { imagineArtFailureMessage } from './imagineart-failure.ts';
+import { byokFailureMessage } from './modelhub-failure.ts';
 import type {
   AgentApproval,
   AgentChoiceCard,
@@ -1474,8 +1474,8 @@ export function formatConsumerAgentError(
   isZh = true,
 ): { summary: string; detail?: string } {
   const trimmed = (rawError || '').trim();
-  const imagineArt = imagineArtFailureMessage(trimmed, isZh);
-  if (imagineArt) return { summary: imagineArt };
+  const byokError = byokFailureMessage(trimmed, isZh);
+  if (byokError) return { summary: byokError };
   if (/thread\s+[0-9a-f-]+\s+already has an active writer/i.test(trimmed)) {
     return {
       summary: isZh
@@ -1626,7 +1626,7 @@ export function formatAgentToolSummary(
   if (!raw) return undefined;
   if (raw === CANVAS_EDIT_DECLINED) return localizeAgentToolLabel(raw, isZh);
 
-  const friendlyError = imagineArtFailureMessage(raw, isZh) ?? humanizeRawAgentError(raw, isZh);
+  const friendlyError = byokFailureMessage(raw, isZh) ?? humanizeRawAgentError(raw, isZh);
   if (friendlyError) return friendlyError;
 
   const normTool = ev.tool ? normalizeOpenTvToolName(ev.tool) : '';

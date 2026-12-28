@@ -28,7 +28,7 @@ export function speechVoiceState(model: ModelDescriptor | undefined, data: Speec
   const compatible = model?.providerKind === 'openai-compatible';
   const acceptsVoiceId = compatible
     ? !model.capabilities?.voices?.length && (model.capabilities?.acceptsVoiceId ?? !required)
-    : model?.providerKind === 'atlascloud' && !!model.capabilities?.acceptsVoiceId;
+    : (model?.providerKind === 'atlascloud' || model?.providerKind === 'modelhub') && !!model.capabilities?.acceptsVoiceId;
   const needsConfirmation = Boolean(conflict || (!requested && hasHistory && !builtIn));
   const verified = needsConfirmation ? undefined : resolveSpeechVoice(model, requested);
   // An omitted enum (even with a default) cannot invalidate an explicit ID. Never carry

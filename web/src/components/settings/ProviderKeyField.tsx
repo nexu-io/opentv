@@ -3,6 +3,7 @@ import RiEyeLine from 'open-design-ui/icons/eye-line';
 import RiEyeOffLine from 'open-design-ui/icons/eye-off-line';
 import { IconButton } from 'open-design-ui/icon-button';
 import type { ProviderConfig } from '@shared/types';
+import modelHubCopy from '../../../../shared/modelhub-copy.json' with { type: 'json' };
 import { byok } from '../../i18n/byok';
 import { useAppStore } from '../../store/useAppStore';
 
@@ -14,7 +15,9 @@ export function ProviderKeyField({ provider, value, busy, onEdit, onBlur }: {
   onBlur: () => void;
 }) {
   const [visible, setVisible] = useState(false);
-  const copy = byok[useAppStore(state => state.locale)];
+  const locale = useAppStore(state => state.locale);
+  const copy = byok[locale];
+  const keyLink = provider.kind === 'modelhub' ? modelHubCopy.getApiKey[locale] : undefined;
   const Eye = visible ? RiEyeOffLine : RiEyeLine;
   return (
     <label className="otv-sc-field">
@@ -24,6 +27,16 @@ export function ProviderKeyField({ provider, value, busy, onEdit, onBlur }: {
           <span style={{ color: 'var(--otv-success)', marginLeft: 'var(--od-space-4)' }}>
             ({provider.apiKeyPreview})
           </span>
+        )}
+        {keyLink && (
+          <a
+            href={keyLink.url}
+            target="_blank"
+            rel="noreferrer"
+            style={{ marginLeft: 'var(--od-space-6)', fontWeight: 400 }}
+          >
+            {keyLink.label}
+          </a>
         )}
       </span>
       <div className="otv-sc-input-wrap">

@@ -283,7 +283,7 @@ function isByokProviderConfigured(provider: ProviderConfig | undefined): boolean
 interface ExplicitByokTarget {
   providerId: string;
   provider?: ProviderConfig;
-  kind: 'atlascloud' | 'fal' | 'wavespeed' | 'imagineart' | 'ark' | 'openai-compatible' | 'unknown';
+  kind: 'atlascloud' | 'fal' | 'wavespeed' | 'imagineart' | 'modelhub' | 'ark' | 'openai-compatible' | 'unknown';
   strictProvider: boolean;
 }
 
@@ -306,7 +306,7 @@ function resolveExplicitByokTarget(params: {
   if (isLocalCodingAgentModel(effectiveModel, rawProviderId)) return undefined;
   if (rawProviderId === 'opendesign-account') return undefined;
 
-  for (const kind of ['fal', 'wavespeed', 'imagineart'] as const) {
+  for (const kind of ['fal', 'wavespeed', 'imagineart', 'modelhub'] as const) {
     if (new RegExp(`^${kind}:`, 'i').test(effectiveModel)) {
       // Honor the connection the node selected before falling back to the
       // first provider of this kind, so list order cannot change readiness.
@@ -337,7 +337,7 @@ function resolveExplicitByokTarget(params: {
     if (provider?.kind === 'atlascloud' || rawProviderId === 'atlascloud') {
       return { providerId: rawProviderId, provider, kind: 'atlascloud', strictProvider: false };
     }
-    for (const kind of ['fal', 'wavespeed', 'imagineart'] as const) {
+    for (const kind of ['fal', 'wavespeed', 'imagineart', 'modelhub'] as const) {
       if (provider?.kind === kind || rawProviderId === kind) {
         return { providerId: rawProviderId, provider, kind, strictProvider: true };
       }
@@ -385,7 +385,7 @@ function formatExplicitByokReason(params: {
       : `Provider "${providerName}" specified by this node is not configured. Configure it in Settings or switch to an available model.`;
   }
 
-  const needsKey = ['atlascloud', 'fal', 'wavespeed', 'imagineart', 'ark'].includes(target.kind) ||
+  const needsKey = ['atlascloud', 'fal', 'wavespeed', 'imagineart', 'modelhub', 'ark'].includes(target.kind) ||
     requiresCompatibleKey(target.providerId, provider?.baseUrl ?? '');
   const hasKey = Boolean(provider && (provider.hasApiKey || provider.apiKey?.trim()));
   const isDisabledWithKey = Boolean(provider && !provider.enabled && (!needsKey || hasKey));
@@ -482,7 +482,7 @@ export function resolveMappedOpenDesignModel(params: {
   if (
     isLocalVideoModelId(modelId) ||
     isLocalCodingAgentModel(modelId, node.data.providerId) ||
-    /^(?:fal:|wavespeed:|imagineart:)/i.test(modelId) ||
+    /^(?:fal:|wavespeed:|imagineart:|modelhub:)/i.test(modelId) ||
     (node.data.providerId && !['atlascloud', 'opendesign-account'].includes(node.data.providerId)) ||
     (node.data.providerId === 'atlascloud' &&
       !modelId.startsWith('opendesign:') &&
@@ -811,7 +811,7 @@ export function evaluateNodeModelAvailability(
     currentModel &&
       currentModel.providerKind !== 'opendesign-account' &&
       currentModel.providerKind !== 'local-video' &&
-      (['atlascloud', 'fal', 'wavespeed', 'imagineart'].includes(currentModel.providerKind) ||
+      (['atlascloud', 'fal', 'wavespeed', 'imagineart', 'modelhub'].includes(currentModel.providerKind) ||
         (currentModel.providerKind === 'openai-compatible' &&
           (!currentModelDisabledReason || /API key/i.test(currentModelDisabledReason)) &&
           (!isByokProviderConfigured(currentModelProvider) ||

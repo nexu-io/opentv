@@ -108,7 +108,7 @@ function providerCoversNodeType(
   // Media-only providers (fal / wavespeed) do not support text/script/director LLM runs.
   if (
     (nodeType === 'text' || nodeType === 'script' || nodeType === 'director') &&
-    (provider.kind === 'fal' || provider.kind === 'wavespeed' || provider.kind === 'imagineart')
+    (provider.kind === 'fal' || provider.kind === 'wavespeed' || provider.kind === 'imagineart' || provider.kind === 'modelhub')
   ) {
     return false;
   }
@@ -134,6 +134,7 @@ export function setupProvider(node: CanvasNode | undefined, providers: readonly 
   if (model.startsWith('fal:')) return 'fal.ai';
   if (model.startsWith('wavespeed:')) return 'WaveSpeed';
   if (model.startsWith('imagineart:')) return 'ImagineArt';
+  if (model.startsWith('modelhub:')) return 'ModelHub';
   if (node.type === 'video' && /^minimax\/h3/.test(model) && (!providerId || providerId === 'atlascloud')) return 'AtlasCloud';
 }
 
