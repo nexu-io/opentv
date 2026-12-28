@@ -131,10 +131,11 @@ function applyNodesEdit(current: CanvasDocument, step: CanvasHistorySnapshot) {
     nodes = nodes.filter(n => !ids.has(n.id));
     edges = edges.filter(e => !connected(e));
   } else {
-    inverse = { nodes: step.nodes, edges: [], groups: [], nodesEdit: 'remove' };
     const liveNodes = new Set(nodes.map(n => n.id));
+    // A node that another editor restored is not part of this step any more.
+    inverse = { nodes: step.nodes.filter(n => !liveNodes.has(n.id)), edges: [], groups: [], nodesEdit: 'remove' };
     const liveEdges = new Set(edges.map(e => e.id));
-    nodes = [...nodes, ...step.nodes.filter(n => !liveNodes.has(n.id))];
+    nodes = [...nodes, ...inverse.nodes];
     // Another editor may have deleted the other end of an edge since.
     const present = new Set(nodes.map(n => n.id));
     edges = [...edges, ...step.edges.filter(e => !liveEdges.has(e.id) && present.has(e.source) && present.has(e.target))];

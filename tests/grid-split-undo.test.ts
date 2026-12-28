@@ -244,6 +244,20 @@ test('a split stays its own step when a move made meanwhile conflicts on save', 
   assert.deepEqual(canvas.saved(), { image: 10, other: 0 });
 });
 
+test('undo after a redo leaves a tile that another editor restored', async t => {
+  const canvas = await setup(t);
+  canvas.api.splitNodeGrid = async () => canvas.addTiles();
+  await canvas.split();
+  canvas.state().undo();
+  await canvas.flush();
+  canvas.remote(disk => ({ ...disk, nodes: [...disk.nodes, node('tile-1', 77)] }));
+  canvas.state().redo();
+  assert.deepEqual(canvas.positions(), { image: 10, other: 0, 'tile-1': 77, 'tile-2': 900 });
+  canvas.state().undo();
+  assert.deepEqual(canvas.positions(), { image: 10, other: 0, 'tile-1': 77 });
+  await canvas.flush();
+});
+
 test('a failed grid split leaves the history alone', async t => {
   const canvas = await setup(t);
   canvas.move('image', 100);
