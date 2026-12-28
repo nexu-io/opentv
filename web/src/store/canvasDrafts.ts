@@ -6,7 +6,7 @@ export { draftScope, draftMatches, decodeDraft, type CanvasDraft, type DraftKey 
 import { localPreferences, type Preferences } from './preferences';
 import { normalizeGroups } from '../../../shared/canvas-groups.ts';
 import { reconcileCanvas, reconcileWithConflicts } from './reconcileCanvas';
-import { groupHistory, restoreGroupEdit } from './canvasHistory';
+import { historyEdit, recoveryFields } from './canvasHistory';
 import { sameJson } from './sameJson';
 import type { CanvasDocument } from '@shared/types';
 import type { CanvasHistorySnapshot } from './useAppStore';
@@ -49,39 +49,26 @@ export function encodeDraft(canvas: CanvasDocument, past: CanvasHistorySnapshot[
   return '{"canvas":' + doc + before + ',"past":[' + undo.join(',') + '],"future":[' + redo.join(',') + ']}';
 }
 
-export function recoveryFields({ name, viewport, consistencyLock }: Pick<CanvasDocument, 'name' | 'viewport' | 'consistencyLock'>) {
-  return { name, viewport, consistencyLock };
-}
-
-export function recoveryHistory(current: CanvasDocument) {
-  return [{ nodes: current.nodes, edges: current.edges, ...(current.groups && { groups: current.groups }), fields: recoveryFields(current) }];
+export function recoveryHistory(current: CanvasDocument, recoveryBase: CanvasDocument) {
+  return [{
+    recoveryBase, nodes: current.nodes, edges: current.edges,
+    ...(current.groups && { groups: current.groups }), fields: recoveryFields(current),
+  }];
 }
 
 function historyState({ nodes, edges, groups, fields }: CanvasHistorySnapshot) {
   return { nodes, edges, groups, fields };
 }
 
-function historyDocument(current: CanvasDocument, state: CanvasHistorySnapshot | CanvasDocument) {
-  const { nodes, edges, groups } = state;
-  const fields = 'name' in state ? state : state.fields;
-  return { ...current, nodes, edges, groups, ...recoveryFields(fields ?? current) };
-}
-
-export function replayHistory(current: CanvasDocument, snapshot: CanvasHistorySnapshot) {
-  const base = snapshot.recoveryBase;
-  let target: CanvasHistorySnapshot;
-  if (base) {
-    const before = historyDocument(current, base);
-    const desired = historyDocument(current, snapshot);
-    // Apply changes made since this step on top of its target, so live edits win.
-    const restored = sameJson(historyDocument(current, current), before) ? desired : reconcileCanvas(current, desired, before);
-    target = { ...historyState(restored), fields: snapshot.fields && recoveryFields(restored) };
-  } else target = restoreGroupEdit(current, snapshot);
-  const inverse = structuredClone(snapshot.groupEdit ? groupHistory(current, target, snapshot.groupEdit.copy) : {
-    nodes: current.nodes, edges: current.edges, groups: current.groups,
-    fields: target.fields && recoveryFields(current),
-    ...(base && { recoveryBase: historyState(target) }),
-  });
+// Legacy comparisons contain only the graph and optional canvas fields.
+// Replay later live changes over the target and keep the inverse in the same format.
+export function replayHistory(current: CanvasDocument, snapshot: CanvasHistorySnapshot & { recoveryBase: CanvasHistorySnapshot }) {
+  const { edit, inverse } = historyEdit(current, snapshot);
+  const { nodes, edges, groups, fields } = snapshot.recoveryBase;
+  const live = { ...current, groups: current.groups, ...recoveryFields(current) };
+  const before = { ...live, nodes, edges, groups, ...(fields && recoveryFields(fields)) };
+  const target = sameJson(live, before) ? edit : reconcileCanvas(current, edit, before);
+  inverse.recoveryBase = { ...historyState(target), fields: snapshot.fields && recoveryFields(target) };
   return { target, inverse };
 }
 
@@ -132,10 +119,10 @@ export function recoverDraft(raw: CanvasDraft, current: CanvasDocument) {
     return draft;
   }
   // A background job may have added outputs since the crash. Avoid replaying
-  // old undo entries across revisions. One Undo returns to the disk snapshot.
+  // old undo entries across revisions. Undo only the changes made by recovery.
   const result = draft.base ? reconcileWithConflicts(draft.canvas, current, draft.base) :
     { canvas: { ...draft.canvas, revision: current.revision } };
-  return { ...result, past: recoveryHistory(current), future: [] };
+  return { ...result, past: recoveryHistory(current, result.canvas), future: [] };
 }
 
 // Only an explicit empty array means "ungroup all". Wait for the disk snapshot

@@ -2,6 +2,21 @@ import { defaultPadding, normalizeGroups } from '../../../shared/canvas-groups.t
 import type { CanvasDocument, CanvasGroup } from '@shared/types';
 import type { CanvasHistorySnapshot } from './useAppStore';
 
+export function recoveryFields({ name, viewport, consistencyLock }: Pick<CanvasDocument, 'name' | 'viewport' | 'consistencyLock'>) {
+  return { name, viewport, consistencyLock };
+}
+
+export function historyEdit(current: CanvasDocument, snapshot: CanvasHistorySnapshot) {
+  const target = restoreGroupEdit(current, snapshot);
+  const inverse: CanvasHistorySnapshot = structuredClone(snapshot.groupEdit ? groupHistory(current, target, snapshot.groupEdit.copy) : {
+    fields: target.fields && recoveryFields(current),
+    nodes: current.nodes, edges: current.edges, groups: current.groups,
+  });
+  const { nodes, edges, groups = [], fields } = target;
+  const edit = { ...current, ...structuredClone({ ...(fields && recoveryFields(fields)), nodes, edges, groups }) };
+  return { edit, inverse };
+}
+
 // Group commands own membership, presentation and the positions they moved.
 // Keep the live graph when undoing them, even after another editor has saved.
 export function groupHistory(before: CanvasDocument, after: CanvasHistorySnapshot, copy?: boolean): CanvasHistorySnapshot {
