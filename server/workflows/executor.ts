@@ -56,7 +56,6 @@ import {
   resolveCanvasVideoMode,
   resolveFirstLastFrameEntries,
   upstreamTextParts,
-  validateCanvasNodeInputs,
   validateResolvedNodeInputs,
 } from '../../shared/node-validation.ts';
 import type {
@@ -3790,12 +3789,7 @@ export class WorkflowExecutor {
                 await validateBindings(this.providers, [node], options.signal,
                   new Map([[node.id, { ...context, requireProvider: !!requiredProviderId, syncBinding }]]), undefined, true);
               } catch (error) {
-                // A missing file hides its frame slot from resolved inputs. Check the saved wiring
-                // and planned batch for a permanent conflict, but report the original file error.
-                if (isImageLimit(error) || (error instanceof NodeValidationError && error.code === 'media_input_missing' &&
-                  validateCanvasNodeInputs(initialCanvas, node, { plannedUpstreamNodeIds: planned })?.code === 'video_frame_reference_conflict')) {
-                  blocked.set(node.id, error);
-                }
+                if (isImageLimit(error, initialCanvas, node, planned)) blocked.set(node.id, error);
               }
               options.signal?.throwIfAborted();
               continue;
