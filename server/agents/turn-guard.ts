@@ -355,7 +355,14 @@ export class TurnGuard {
       this.assertActive();
       const result = await run();
       if (name === 'get_canvas' && needsCanvasRead && partialSaveCount === this.partialSaveCount) {
-        const canvas = (result as { canvas?: CanvasDocument })?.canvas;
+        const read = result as { canvas?: CanvasDocument; id?: string; revision?: string };
+        let canvas = read?.canvas;
+        // Native get_canvas summarizes nodes, so check its revision against the stored document.
+        if (!canvas && read?.id === b.canvasId && read.revision) {
+          canvas = await store.getCanvas(b.projectId, b.canvasId);
+          this.assertActive();
+          if (partialSaveCount !== this.partialSaveCount || canvas.revision !== read.revision) return result;
+        }
         if (canvas?.projectId === b.projectId && canvas.id === b.canvasId && canvas.revision &&
             (canvas.revision === b.revision || computeStructuralCanvasRevision(canvas) === this.structuralRevision)) {
           this.needsCanvasRead = false;
