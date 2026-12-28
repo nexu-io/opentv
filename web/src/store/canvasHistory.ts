@@ -121,7 +121,7 @@ export function recordAddedNodes(past: CanvasHistorySnapshot[], future: CanvasHi
 }
 
 /** Adds or removes only the nodes of the step and their edges, and keeps the rest of the live canvas. */
-export function applyNodesEdit(current: CanvasDocument, step: CanvasHistorySnapshot) {
+function applyNodesEdit(current: CanvasDocument, step: CanvasHistorySnapshot) {
   const ids = new Set(step.nodes.map(n => n.id));
   const connected = (edge: CanvasEdge) => ids.has(edge.source) || ids.has(edge.target);
   let { nodes, edges } = current;
@@ -140,4 +140,19 @@ export function applyNodesEdit(current: CanvasDocument, step: CanvasHistorySnaps
     edges = [...edges, ...step.edges.filter(e => !liveEdges.has(e.id) && present.has(e.source) && present.has(e.target))];
   }
   return { target: { nodes, edges, groups: normalizeGroups(current.groups, nodes) } as CanvasHistorySnapshot, inverse };
+}
+
+/** Returns the canvas after an undo or redo, and the entry that reverses it, if there is anything to reverse. */
+export function historyStep(current: CanvasDocument, snapshot: CanvasHistorySnapshot) {
+  if (snapshot.nodesEdit) {
+    const { target, inverse } = applyNodesEdit(current, snapshot);
+    // Another editor may have deleted all the nodes already.
+    return { target, inverse: inverse.nodes.length ? [structuredClone(inverse)] : [] };
+  }
+  const target = restoreGroupEdit(current, snapshot);
+  const { name, viewport, consistencyLock, nodes, edges, groups } = current;
+  const inverse: CanvasHistorySnapshot = snapshot.groupEdit ? groupHistory(current, target, snapshot.groupEdit.copy) : {
+    fields: target.fields && { name, viewport, consistencyLock }, nodes, edges, groups,
+  };
+  return { target, inverse: [structuredClone(inverse)] };
 }

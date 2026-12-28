@@ -157,6 +157,16 @@ test('undo of a grid split does not restore a node that another editor deleted',
   assert.deepEqual(canvas.saved(), { image: 10, ...added });
 });
 
+test('undo of a grid split leaves nothing to redo when another editor deleted the tiles', async t => {
+  const canvas = await setup(t);
+  canvas.api.splitNodeGrid = async () => canvas.addTiles();
+  await canvas.split();
+  canvas.remote(disk => ({ ...disk, nodes: disk.nodes.filter(n => !(n.id in added)) }));
+  canvas.state().undo();
+  assert.deepEqual(canvas.positions(), { image: 10, other: 0 });
+  assert.equal(canvas.state().canRedo, false);
+});
+
 /** Runs an edit after the tiles arrive and before the split response does. */
 async function editBeforeResponse(canvas: Awaited<ReturnType<typeof setup>>, edit: () => void) {
   canvas.api.splitNodeGrid = async () => {
