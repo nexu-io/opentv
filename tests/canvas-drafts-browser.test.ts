@@ -496,3 +496,64 @@ for (const addition of ['Undo', 'Redo']) {
     }
   });
 }
+
+for (const change of ['move', 'deletion']) {
+  test('drag history preserves a remote ' + change + ' received before pointer release', async t => {
+    const fixture = await fixtureForDraft(t);
+    if (!fixture) return;
+    const { open, route, endpoint, selector, store, project, canvas, node } = fixture;
+    const { node: other } = await store.addNode(project.id, canvas.id, {
+      type: 'text', position: { x: 650, y: 150 }, data: { label: 'Second scene' },
+    });
+    const page = await open(route);
+    const read = () => store.getCanvas(project.id, canvas.id);
+    const saved = () => page.waitForResponse(r => r.url() === endpoint && r.request().method() === 'PUT');
+    const positions = (editor = page) => editor.$$eval('.react-flow__node', cards => cards.map(card => {
+      const { m41: x, m42: y } = new DOMMatrix(getComputedStyle(card).transform);
+      return { id: card.getAttribute('data-id'), position: { x, y } };
+    }));
+    const title = selector + ' .otv-node-eyebrow-title';
+    await page.locator(title).hover();
+    const box = await (await page.waitForSelector(title))!.boundingBox();
+    assert.ok(box);
+    const second = '.react-flow__node[data-id="' + other.id + '"]';
+    await page.waitForSelector(second, { visible: true });
+    assert.deepEqual((await positions())[1].position, other.position);
+    await page.mouse.move(box.x + 10, box.y + 8);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 130, box.y + 8, { steps: 10 });
+    const moved = (await positions())[0].position;
+    assert.notDeepEqual(moved, node.position);
+
+    const remote = change === 'move' ? [{ ...other, position: { x: 820, y: 150 } }] : [];
+    const base = await read();
+    const response = await fetch(endpoint, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ nodes: [node, ...remote], expectedRevision: base.revision }),
+    });
+    assert.equal(response.status, 200);
+    await page.waitForFunction((selector, deleted) => {
+      const card = document.querySelector(selector);
+      return deleted ? !card : card && new DOMMatrix(getComputedStyle(card).transform).m41 === 820;
+    }, {}, second, change === 'deletion');
+
+    for (const action of ['drag', 'undo', 'redo']) {
+      const save = saved();
+      if (action === 'drag') await page.mouse.up();
+      else await page.locator('[data-testid="' + action + '-btn"]').click();
+      assert.equal((await save).status(), 200);
+      const expected = [
+        { id: node.id, position: action === 'undo' ? node.position : moved },
+        ...remote.map(({ id, position }) => ({ id, position })),
+      ];
+      const disk = await read();
+      assert.deepEqual(disk.nodes.map(({ id, position }) => ({ id, position })), expected, action + ' on disk');
+      assert.deepEqual(await positions(), expected, action + ' in editor');
+      const reopened = await open(route);
+      await reopened.waitForSelector(selector, { visible: true });
+      assert.deepEqual(await positions(reopened), expected, action + ' after reopening');
+      await reopened.close();
+      await page.bringToFront();
+    }
+  });
+}

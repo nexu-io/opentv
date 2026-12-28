@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useReactFlow, type NodeChange } from '@xyflow/react';
+import { useReactFlow, type NodeChange, type OnNodeDrag } from '@xyflow/react';
 import { createGroupId, defaultGroupColor, normalizeGroups, wrapSelection } from '@shared/canvas-groups';
 import { groupFocusViewport } from './groupFocusViewport';
 import { arrangeGroup, type GroupLayout, droppedGroups, groupFrames, selectionBounds, type Measurements } from '@shared/group-layout';
@@ -29,7 +29,7 @@ export function useCanvasGroups(canvas: CanvasDocument | undefined, selection: s
     useAppStore.setState({ canvasMeasurements: measured });
     return () => useAppStore.setState({ canvasMeasurements: undefined });
   }, [measured]);
-  const origin = useRef<CanvasDocument | undefined>(undefined);
+  const origin = useRef<{ canvas: CanvasDocument; moving: Set<string> } | undefined>(undefined);
   const [pinned, setPinned] = useState<ReturnType<typeof groupFrames>>([]);
   const nodes = canvas?.nodes;
   const groups = useMemo(() => normalizeGroups(canvas?.groups, nodes ?? []), [canvas?.groups, nodes]);
@@ -142,30 +142,34 @@ export function useCanvasGroups(canvas: CanvasDocument | undefined, selection: s
       state.setSelectedNodeIds(state.selectedNodeIds, 'group');
     }
   }
-  function start() {
-    origin.current = useAppStore.getState().getActiveCanvas();
+  function start(moving: Set<string>) {
+    const canvas = useAppStore.getState().getActiveCanvas();
+    origin.current = canvas && { canvas, moving };
   }
-  function startMembers() {
-    start();
-    const moving = new Set(useAppStore.getState().selectedNodeIds);
+  const startMembers: OnNodeDrag = (_event, _node, dragged) => {
+    const moving = new Set(dragged.map(n => n.id));
+    start(moving);
     setPinned(frames.filter(f => f.group.padding && !f.group.nodeIds.every(id => moving.has(id))));
-  }
+  };
   function stop(wholeGroup = false) {
     if (!wholeGroup) setPinned([]);
-    const before = origin.current;
+    const drag = origin.current;
     origin.current = undefined;
     const state = useAppStore.getState();
     const active = state.getActiveCanvas();
-    if (!before || !active || before.id !== active.id || before.projectId !== active.projectId) return;
-    const positions = new Map(before.nodes.map(n => [n.id, n.position]));
-    const moved = active.nodes.some(n => {
-      const pos = positions.get(n.id);
-      return pos && (n.position.x !== pos.x || n.position.y !== pos.y);
+    if (!drag || !active || drag.canvas.id !== active.id || drag.canvas.projectId !== active.projectId) return;
+    // Keep remote edits on both sides of the drag, including additions and deletions.
+    const positions = new Map(drag.canvas.nodes.filter(n => drag.moving.has(n.id)).map(n => [n.id, n.position]));
+    let moved = false;
+    const before = active.nodes.map(n => {
+      const position = positions.get(n.id);
+      if (!position || (n.position.x === position.x && n.position.y === position.y)) return n;
+      moved = true;
+      return { ...n, position };
     });
     if (!moved) return;
-    const next = !wholeGroup && groups.length ? droppedGroups(groups, before.nodes, active.nodes, measured) : groups;
-    // Even an ungrouped drag must replay positions against the live graph.
-    state.pushHistorySnapshot(groupHistory(before, { ...active, groups: next }));
+    const next = !wholeGroup && groups.length ? droppedGroups(groups, before, active.nodes, measured) : groups;
+    state.pushHistorySnapshot(groupHistory({ ...active, nodes: before }, { ...active, groups: next }));
     if (wholeGroup) void state.saveActiveCanvas();
     else if (next !== groups) edit(next, undefined, false);
   }

@@ -42,7 +42,7 @@ export function CanvasGroups({ groups, disabled, onMenu }: Props) {
       }
       state.setSelectedEdgeIds([]);
       state.setSelectedNodeIds([...ids], 'group');
-      groups.start();
+      groups.start(ids);
       drag.current = {
         ...at, kind: 'move', clickGroup: alreadySelected && !extend && groups.multiBounds ? group : undefined,
         positions: new Map(canvas.nodes.filter(n => ids.has(n.id)).map(n => [n.id, n.position])),
