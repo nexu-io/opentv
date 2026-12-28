@@ -1,5 +1,5 @@
 import { defaultPadding, normalizeGroups } from '../../../shared/canvas-groups.ts';
-import type { CanvasDocument, CanvasGroup } from '@shared/types';
+import type { CanvasDocument, CanvasGroup, CanvasNode } from '@shared/types';
 import type { CanvasHistorySnapshot } from './useAppStore';
 
 // Group commands own membership, presentation and the positions they moved.
@@ -102,4 +102,19 @@ export function restoreGroupEdit(current: CanvasDocument, snapshot: CanvasHistor
   });
   for (const g of live.values()) restored.push({ ...g, nodeIds: g.nodeIds.filter(reassigned) });
   return { nodes, edges, groups: normalizeGroups(restored, nodes) };
+}
+
+/**
+ * Adds one undo step for nodes that the server created. A canvas event can deliver them before the
+ * response does, so edits recorded in between must not bring them back when they are undone.
+ */
+export function addedNodesHistory(canvas: CanvasDocument, past: CanvasHistorySnapshot[], added: CanvasNode[]) {
+  const ids = new Set(added.map(n => n.id));
+  const without = <T extends CanvasHistorySnapshot>(graph: T): T => graph.nodes.some(n => ids.has(n.id)) ? {
+    ...graph,
+    nodes: graph.nodes.filter(n => !ids.has(n.id)),
+    edges: graph.edges.filter(e => !ids.has(e.source) && !ids.has(e.target)),
+  } : graph;
+  const { nodes, edges, groups } = without(canvas);
+  return [...past.map(without), structuredClone({ nodes, edges, groups })].slice(-50);
 }

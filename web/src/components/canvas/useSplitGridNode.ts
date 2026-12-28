@@ -4,7 +4,8 @@ import { isLocalRelativeMediaPath, isTemplateMedia } from '@shared/media-refs';
 import type { AssetRef, CanvasNode } from '@shared/types';
 import { ApiError, api } from '@/api/client';
 import { getTranslations } from '@/i18n';
-import { currentWorkflowContext } from '@/store/useAppStore';
+import { addedNodesHistory } from '@/store/canvasHistory';
+import { canvasKey, currentWorkflowContext } from '@/store/useAppStore';
 
 function isSplittableImageRef(ref: AssetRef | undefined): boolean {
   if (!ref || ref.kind !== 'image' || isTemplateMedia(ref)) return false;
@@ -70,6 +71,20 @@ export function useSplitGridNode() {
       if (workflowCtx.signal.aborted) return;
 
       workflowCtx.applyRemoteCanvas(activeProjectId, activeCanvasId, result.canvas);
+      const key = canvasKey(activeProjectId, activeCanvasId);
+      workflowCtx.store.setState((state) => {
+        const canvas = state.canvases[key];
+        if (!canvas || !result.createdNodes.length) return state;
+        const active = state.activeProjectId === activeProjectId && state.activeCanvasId === activeCanvasId;
+        return {
+          historyPast: {
+            ...state.historyPast,
+            [key]: addedNodesHistory(canvas, state.historyPast[key] ?? [], result.createdNodes),
+          },
+          historyFuture: { ...state.historyFuture, [key]: [] },
+          ...(active && { canUndo: true, canRedo: false }),
+        };
+      });
       const current = workflowCtx.store.getState();
       void current.refreshProjectAssets(activeProjectId);
       if (current.activeProjectId === activeProjectId && current.activeCanvasId === activeCanvasId) {
