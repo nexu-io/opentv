@@ -1094,7 +1094,7 @@ export const OPENTV_MCP_TOOLS: McpToolDefinition[] = [
         if (p.kind === 'local-video') return Boolean(p.baseUrl?.trim());
         if (
           p.kind === 'openai-compatible' &&
-          !['openrouter', 'openai', 'gemini', 'deepseek', 'new-api'].includes(p.id)
+          !['openrouter', 'openai', 'gemini', 'deepseek', 'greenpt', 'new-api'].includes(p.id)
         ) {
           return Boolean(p.baseUrl?.trim());
         }

@@ -166,7 +166,7 @@ export function ModelProvidersSection() {
 
   const draft = activeProvider && getDraft(activeProvider);
   const endpoint = draft?.baseUrl ?? activeProvider?.baseUrl ?? '';
-  const recommendation = activeProvider && ['openai', 'gemini', 'deepseek', 'openrouter'].includes(activeProvider.id)
+  const recommendation = activeProvider && ['openai', 'gemini', 'deepseek', 'greenpt', 'openrouter'].includes(activeProvider.id)
     ? suggestedModel(activeProvider.kind, endpoint) : undefined;
   const hint = activeProvider && activeProvider.kind !== 'opendesign-account' ? endpointHint(activeProvider.kind, endpoint, locale) : undefined;
   const createHint = endpointHint(newKind, newBaseUrl, locale);
@@ -450,7 +450,7 @@ export function ModelProvidersSection() {
   const emptyMessage = !visibleModels.length && emptyModels();
 
   const isBuiltinProvider = ({ id, kind }: ProviderConfig) => kind === 'runway' ||
-    ['opendesign-account', 'atlascloud', 'fal', 'wavespeed', 'imagineart', 'openrouter', 'new-api', 'openai', 'gemini', 'deepseek', 'comfyui', 'local-minimax-h3'].includes(id);
+    ['opendesign-account', 'atlascloud', 'fal', 'wavespeed', 'imagineart', 'openrouter', 'new-api', 'openai', 'gemini', 'deepseek', 'greenpt', 'comfyui', 'local-minimax-h3'].includes(id);
 
   return (
     <div className="otv-sc-split otv-sc-providers" data-testid="settings-providers-panel">

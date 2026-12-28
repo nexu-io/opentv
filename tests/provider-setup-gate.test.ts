@@ -165,7 +165,7 @@ test('enabled compatible endpoints can run keyless except for built-in cloud pre
   }
   assertGate(node, [{ ...endpoint, enabled: false }], true);
   assertGate(node, [{ ...endpoint, baseUrl: '  ' }], true);
-  for (const id of ['openrouter', 'openai', 'gemini', 'deepseek', 'new-api']) {
+  for (const id of ['openrouter', 'openai', 'gemini', 'deepseek', 'greenpt', 'new-api']) {
     assertGate(node, [{ ...endpoint, id }], true);
     assertGate(node, [{ ...endpoint, id, hasApiKey: true }], false);
   }

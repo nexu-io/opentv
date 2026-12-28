@@ -5,7 +5,7 @@ import { syncDestination } from '../../shared/sync-lipsync.ts';
 import { modelMatchesMediaMode } from '../../shared/model-capabilities.ts';
 import type { CanvasNode, CanvasNodeData, ProviderConfig, ProviderEndpointExpectation, ModelDescriptor, ModelModality } from '../../shared/types.ts';
 import { compatibleCatalog } from '../../shared/compatible-capabilities.ts';
-import { compatibleVideoProtocol } from '../../shared/compatible-provider.ts';
+import { compatibleVideoProtocol, requiresCompatibleKey } from '../../shared/compatible-provider.ts';
 import { currentGeneration } from '../generation-tracking.ts';
 import { ImageLimitError, MissingProviderCredentialsError, ModelUnavailableError } from './errors.ts';
 import { detectLocalVideoEngine } from './local-video.ts';
@@ -146,6 +146,21 @@ export function localFallback(provider: ProviderConfig, id: string, modality: Mo
     providerId: provider.id, providerKind: 'local-video', modality,
     categories: ['local', 'free'], costTier: 'budget-10x', priceUsd: 0, priceLabel: 'Local · Free',
   };
+}
+
+export function providerNeedsApiKey(provider: ProviderConfig): boolean {
+  const required = ['runway', 'atlascloud', 'fal', 'wavespeed', 'imagineart'].includes(provider.kind) ||
+    (provider.kind === 'openai-compatible' && requiresCompatibleKey(provider.id, provider.baseUrl));
+  return required && !provider.apiKey?.trim();
+}
+
+export function isByokProviderReady(provider: ProviderConfig): boolean {
+  if (!provider.enabled || provider.kind === 'opendesign-account') return false;
+  if (provider.kind === 'local-video') return Boolean(provider.baseUrl?.trim());
+  if (provider.kind === 'openai-compatible') {
+    return Boolean(provider.baseUrl?.trim()) && !providerNeedsApiKey(provider);
+  }
+  return !providerNeedsApiKey(provider);
 }
 
 export function isConfigured(value: unknown): boolean {

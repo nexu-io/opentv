@@ -3,7 +3,7 @@ import { isSyncHost, syncEndpoint } from './sync-lipsync.ts';
 import { agnesApiBase, compatibleApiBase, referenceBase, referenceProtocol } from './video-references.ts';
 import type { CompatibleProtocol, ModelDescriptor, ModelModality, ProviderConfig } from './types.ts';
 
-export const KEY_REQUIRED_PRESETS = new Set(['openrouter', 'openai', 'gemini', 'deepseek', 'new-api', 'volcengine-ark']);
+export const KEY_REQUIRED_PRESETS = new Set(['openrouter', 'openai', 'gemini', 'deepseek', 'greenpt', 'new-api', 'volcengine-ark']);
 
 // Older hand-written entries predate compatible metadata. All other stored
 // descriptors are snapshots unless the user explicitly declared them.

@@ -11,6 +11,7 @@ test('suggestions follow the actual official endpoint and leave custom gateways 
   for (const [endpoint, id] of [
     ['https://api.openai.com/v1', 'gpt-4.1-mini'],
     ['https://api.deepseek.com/v1', 'deepseek-flash'],
+    ['https://api.greenpt.ai/v1', 'deepseek-v4.1-flash-1214'],
     ['https://generativelanguage.googleapis.com/v1beta/openai', 'gemini-3.8-flash'],
     ['https://openrouter.ai/api/v1', 'openai/gpt-4.1-mini'],
     ['https://openrouter.ai', 'openai/gpt-4.1-mini'],
@@ -96,6 +97,7 @@ for (const locale of locales) {
       ['api.openai.com', '/v1'],
       ['openrouter.ai', '/api/v1'],
       ['api.deepseek.com', '/v1'],
+      ['api.greenpt.ai', '/v1'],
     ]) {
       const base = 'https://' + host + path;
       const message = hint('https://' + host.toUpperCase() + '///');

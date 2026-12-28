@@ -10,6 +10,7 @@ const models = new Map([
   ['https://openrouter.ai/api/v1', 'openai/gpt-4.1-mini'],
   [geminiEndpoint, 'gemini-3.8-flash'],
   ['https://api.deepseek.com/v1', 'deepseek-flash'],
+  ['https://api.greenpt.ai/v1', 'deepseek-v4.1-flash-1214'],
   ['https://api.deepseek.com', 'deepseek-flash'],
 ]);
 

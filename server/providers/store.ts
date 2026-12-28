@@ -24,7 +24,7 @@ import {
 import { graphVideoDefault } from './graph-video-policy.ts';
 import { videoChoices } from '../../shared/run-review.ts';
 import { hasReferenceMedia, referenceProtocol } from '../../shared/video-references.ts';
-import { compatibleMediaFallback, isArkMediaModel, isArkProvider, missingArkKey, requiresCompatibleKey, sameCompatibleGateway } from '../../shared/compatible-provider.ts';
+import { compatibleMediaFallback, isArkMediaModel, isArkProvider, missingArkKey, sameCompatibleGateway } from '../../shared/compatible-provider.ts';
 import { isMusicTrack, supportsCompatibleMusic } from './compatible-music.ts';
 import { compatibleSfxDefault } from './compatible-sfx.ts';
 import { accountModality, missingAccountModelMessage, requiresSpecializedModel } from '../../shared/account-models.ts';
@@ -118,7 +118,8 @@ import { implicitVideoModel, matchMedia, mediaRequest, missingMediaModel, reques
 import { DEFAULT_FAL_QUEUE_URL, falCatalogUrl, generateFalMedia, listFalModels } from './fal.ts';
 import { LOCAL_CODING_AGENT_PROVIDER_ID, parseLocalCodingAgentId } from '../../shared/local-agent-models.ts';
 import type { VideoOrderUpdate } from './media-recovery.ts';
-import { preflightSyncVideo, confirmedSyncRequest, assertFrameInputs, assertLipsyncAudioSupport, canResolveCompatibleVideo, checkCompatibleLimits, checkProviderSupport, endpointChanged, isConfigured, localFallback, pinnedCompatibleVideo, sanitizeProviderForClient, withDefaultKey } from './provider-support.ts';
+export { isByokProviderReady, providerNeedsApiKey } from './provider-support.ts';
+import { isByokProviderReady, providerNeedsApiKey, preflightSyncVideo, confirmedSyncRequest, assertFrameInputs, assertLipsyncAudioSupport, canResolveCompatibleVideo, checkCompatibleLimits, checkProviderSupport, endpointChanged, isConfigured, localFallback, pinnedCompatibleVideo, sanitizeProviderForClient, withDefaultKey } from './provider-support.ts';
 import { localH3Model, routedH3Model } from './local-video-models.ts';
 import { saveLocalMedia } from './local-media-save.ts';
 import { unavailableLocalImage } from './local-image.ts';
@@ -276,21 +277,6 @@ const MODALITY_ZH: Record<ModelModality, string> = {
   video: '视频',
   audio: '音频',
 };
-
-export function providerNeedsApiKey(provider: ProviderConfig): boolean {
-  const required = ['runway', 'atlascloud', 'fal', 'wavespeed', 'imagineart'].includes(provider.kind) ||
-    (provider.kind === 'openai-compatible' && requiresCompatibleKey(provider.id, provider.baseUrl));
-  return required && !provider.apiKey?.trim();
-}
-
-export function isByokProviderReady(provider: ProviderConfig): boolean {
-  if (!provider.enabled || provider.kind === 'opendesign-account') return false;
-  if (provider.kind === 'local-video') return Boolean(provider.baseUrl?.trim());
-  if (provider.kind === 'openai-compatible') {
-    return Boolean(provider.baseUrl?.trim()) && !providerNeedsApiKey(provider);
-  }
-  return !providerNeedsApiKey(provider);
-}
 
 function getProviderMissingCredentialReason(provider: ProviderConfig): string | undefined {
   if (!providerNeedsApiKey(provider)) return undefined;
@@ -618,6 +604,15 @@ function buildDefaultProviders(): ProviderConfig[] {
       baseUrl: 'https://api.deepseek.com/v1',
       ...(deepSeekKey ? { apiKey: deepSeekKey } : {}),
       notes: 'DeepSeek Chat & Reasoner for low-cost scriptwriting and storyboarding.',
+      updatedAt: now,
+    },
+    {
+      id: 'greenpt',
+      kind: 'openai-compatible',
+      name: 'GreenPT',
+      enabled: false,
+      baseUrl: 'https://api.greenpt.ai/v1',
+      notes: 'EU · DeepSeek V4.1 Flash 1214 · GLM-5.4',
       updatedAt: now,
     },
     {
