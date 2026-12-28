@@ -2,6 +2,7 @@ import type JSZip from 'jszip';
 import path from 'node:path';
 import { readdir, stat } from 'node:fs/promises';
 import { isSafeRelativeAssetPath } from '../../shared/asset-urls.ts';
+import { archiveFileTarget } from './archive-reader.ts';
 import type { ProjectStore } from './store.ts';
 
 function safeAssetPath(value: string) {
@@ -19,6 +20,12 @@ async function hasLiteralFile(store: ProjectStore, projectId: string, value: str
     if (code === 'ENOENT' || code === 'ENAMETOOLONG' || code === 'ENOTDIR') return false;
     throw error;
   }
+}
+
+export async function resolvePaddedAsset(store: ProjectStore, projectId: string, value: string) {
+  if (safeAssetPath(value) && await hasLiteralFile(store, projectId, value)) return value;
+  const trimmed = value.trim();
+  if (safeAssetPath(trimmed) && archiveFileTarget(trimmed)) return trimmed;
 }
 
 export type ArchiveAssetVisitor = <K extends string>(record: Partial<Record<K, unknown>>, key: K) => void;
@@ -46,16 +53,14 @@ export function lightweightAssets(store: ProjectStore, projectId: string) {
   };
 
   // Resolve each spelling once and keep the exported documents in sync with the index.
-  async function resolve() {
+  async function resolve(inlined: Iterable<{ targetRelPath: string }>) {
+    // Shared destinations are written directly to the ZIP, never to the local project.
+    for (const { targetRelPath } of inlined) padded.delete(targetRelPath);
     for (const [value, fields] of padded) {
-      if (safeAssetPath(value) && await hasLiteralFile(store, projectId, value)) {
-        paths.add(value);
-        continue;
-      }
-      const trimmed = value.trim();
-      if (!safeAssetPath(trimmed)) continue;
-      paths.add(trimmed);
-      for (const update of fields) update(trimmed);
+      const resolved = await resolvePaddedAsset(store, projectId, value);
+      if (!resolved) continue;
+      paths.add(resolved);
+      if (resolved !== value) for (const update of fields) update(resolved);
     }
     return paths;
   }

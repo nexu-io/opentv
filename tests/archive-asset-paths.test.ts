@@ -96,6 +96,103 @@ test('a successful trailing-space lookup still requires the literal directory en
   assert.equal(await zip.file(/\/cover\.png$/)[0].async('string'), 'cover');
 });
 
+for (const suffix of ['\u3000', ' ']) {
+  test('lightweight shared media preserves ' + (suffix === ' ' ? 'a padded source' : 'a literal ideographic space'), async t => {
+    const { store, project, canvas } = await fixture(t);
+    const { project: source } = await store.createProject({ name: 'Source' });
+    const base = 'assets/hero.png';
+    const relativePath = base + suffix;
+    const expected = suffix === ' ' ? base : relativePath;
+    const png = makeValidPng(255, 0, 0);
+    if (expected !== base) await writeFile(path.join(source.rootDir, base), makeValidPng(0, 0, 255));
+    await writeFile(path.join(source.rootDir, expected), png);
+    const ref = {
+      id: 'hero', name: 'Hero', kind: 'image' as const, createdAt: source.createdAt,
+      relativePath, sourceProjectId: source.id,
+    };
+    await store.updateCanvas(project.id, canvas.id, { nodes: [{
+      id: 'edit', type: 'editor', position: { x: 0, y: 0 },
+      data: {
+        label: 'Edit', nodeType: 'editor', status: 'completed', outputAssets: [ref],
+        inputAssets: [{ ...ref, relativePath: suffix === ' ' ? ' ' + relativePath : relativePath }],
+        editorTimeline: {
+          aspectRatio: '16:9', fps: 24, resolution: '720p', subtitles: [],
+          clips: [{
+            id: 'shot', label: 'Shot', track: 'video', kind: 'image', assetPath: relativePath,
+            sourceProjectId: source.id, startSec: 0, durationSec: 2,
+          }],
+        },
+      },
+    }] });
+
+    const { buffer } = await exportProjectZip(store, project.id, { mode: 'lightweight' });
+    await rm(source.rootDir, { recursive: true });
+    const zip = await JSZip.loadAsync(buffer);
+    const files = zip.file(/\/assets\/shared\//);
+    assert.equal(files.length, 1);
+    const rel = files[0].name.slice(files[0].name.indexOf('assets/shared/'));
+    assert.equal(path.basename(rel), path.basename(expected));
+    assert.deepEqual(await files[0].async('nodebuffer'), png);
+    const index = JSON.parse(await zip.file(/assets-index\.json$/)[0].async('string'));
+    assert.deepEqual(Object.keys(index).filter(key => key.startsWith('assets/')), [rel]);
+    assert.equal(index[rel].relativePath, rel);
+    const imported = await importProjectZip(store, buffer);
+    const data = imported.canvas.nodes[0].data;
+    for (const asset of [data.inputAssets![0], data.outputAssets![0], data.editorTimeline!.clips[0]]) {
+      assert.equal(asset.sourceProjectId, undefined);
+      assert.equal('assetPath' in asset ? asset.assetPath : asset.relativePath, rel);
+    }
+    assert.deepEqual(await readFile(await store.resolveAssetAbsolutePath(imported.project.id, rel)), png);
+  });
+}
+
+for (const filename of ['12:34.png', 'old..', 'legacy.']) {
+  test('lightweight fallback follows archive filename rules for ' + filename, { skip: process.platform === 'win32' }, async t => {
+    const { store, project, canvas } = await fixture(t);
+    const relativePath = 'assets/' + filename;
+    const padded = ' ' + relativePath + ' ';
+    const valid = 'assets/ok.png';
+    const png = makeValidPng(0, 255, 0);
+    const { project: source } = await store.createProject({ name: 'Source' });
+    await writeFile(path.join(source.rootDir, relativePath), png);
+    await writeFile(path.join(project.rootDir, valid), png);
+    await writeFile(path.join(project.rootDir, relativePath), png);
+    const item = {
+      id: 'image', name: filename, kind: 'image' as const, relativePath, createdAt: project.createdAt,
+      projectId: project.id, source: 'local' as const,
+    };
+    await store.updateAssetIndex(project, index => { index[relativePath] = item; });
+    await store.updateProject(project.id, { coverAssetPath: padded, entities: [entity(padded)] });
+    await store.updateCanvas(project.id, canvas.id, { nodes: [{
+      id: 'image', type: 'image', position: { x: 0, y: 0 },
+      data: { label: 'Image', nodeType: 'image', status: 'completed',
+        inputAssets: [{ ...item, relativePath: padded }],
+        outputAssets: [{ ...item, relativePath: valid }, { ...item, relativePath: padded, sourceProjectId: source.id }] },
+    }] });
+    await mkdir(path.join(project.rootDir, 'interactive'), { recursive: true });
+    await writeFile(path.join(project.rootDir, 'interactive/story.json'), JSON.stringify({
+      startNodeId: 'start', nodes: [{ id: 'start', media: { previousMedia: { posterPath: padded } } }],
+    }));
+    const { buffer } = await exportProjectZip(store, project.id, { mode: 'lightweight' });
+    await rm(source.rootDir, { recursive: true });
+    const imported = await importProjectZip(store, buffer);
+    assert.deepEqual(await readFile(path.join(imported.project.rootDir, valid)), png);
+    const zip = await JSZip.loadAsync(buffer);
+    const index = JSON.parse(await zip.file(/assets-index\.json$/)[0].async('string'));
+    const supported = filename === 'legacy.';
+    assert.equal(zip.file(/\/assets\/shared\//).length, supported ? 1 : 0);
+    assert.equal(zip.file(/\/assets\//).some(file => file.name.endsWith('/' + relativePath)), supported);
+    assert.equal(relativePath in index, supported);
+    if (supported) {
+      assert.equal(imported.project.coverAssetPath, relativePath);
+      assert.deepEqual(await readFile(path.join(imported.project.rootDir, relativePath)), png);
+      const shared = imported.canvas.nodes[0].data.outputAssets![1].relativePath;
+      assert.equal(index[shared].relativePath, shared);
+      assert.deepEqual(await readFile(path.join(imported.project.rootDir, shared)), png);
+    }
+  });
+}
+
 test('padding cannot bring unsafe paths into the lightweight index', async t => {
   const { store, project } = await fixture(t);
   const unsafe = ['assets/../project.json', 'assets/./file.png', '/assets/file.png', 'assets/dir\\file.png'];

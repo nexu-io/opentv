@@ -1,7 +1,7 @@
 import { cloneConnections } from './clone-connections.ts';
 import { visitCanvasMedia } from './canvas-assets.ts';
 import { copyFile, link, mkdir, rm, readdir, readFile, realpath, stat, inLibrary } from './project-files.ts';
-import { type ArchiveAssetVisitor, collectSafePaths, compression, compressedStream, lightweightAssets } from './archive-output.ts';
+import { type ArchiveAssetVisitor, collectSafePaths, compression, compressedStream, lightweightAssets, resolvePaddedAsset } from './archive-output.ts';
 import { isWorkflowSource } from '../../shared/media-refs.ts';
 import { BRAND } from '../../shared/brand.ts';
 import type { ZipFile } from 'yauzl';
@@ -340,16 +340,23 @@ async function projectArchive(
     if (!isCanonicalProjectId(ref.sourceProjectId) || (canAccessProject && !canAccessProject(ref.sourceProjectId))) {
       throw new MissingArchiveAssetsError([{ ...location, relativePath: ref.relativePath }]);
     }
-    const sourceAbs = await store.resolveAssetAbsolutePath(ref.sourceProjectId, ref.relativePath).catch(() => null);
+    const sourcePath = mode === 'lightweight' && ref.relativePath !== ref.relativePath.trim()
+      ? await resolvePaddedAsset(store, ref.sourceProjectId, ref.relativePath).catch(() => {
+          // fail-open: keep inaccessible shared references unresolved, as for an unpadded source.
+          return null;
+        })
+      : ref.relativePath;
+    if (!sourcePath) return ref;
+    const sourceAbs = await store.resolveAssetAbsolutePath(ref.sourceProjectId, sourcePath).catch(() => null);
     if (!sourceAbs) return ref;
     const info = await stat(sourceAbs).catch(() => null);
     if (!info?.isFile()) return ref;
 
-    const stripped = ref.relativePath.replace(/^assets\//, '');
+    const stripped = sourcePath.replace(/^assets\//, '');
     const targetRelPath = `assets/shared/${ref.sourceProjectId}/${snapshotId}/${stripped}`;
     if (!isSafeArchiveRelativePath(targetRelPath)) return ref;
 
-    const key = `${ref.sourceProjectId}:${ref.relativePath}`;
+    const key = `${ref.sourceProjectId}:${sourcePath}`;
     const copy: AssetRef = { ...ref, relativePath: targetRelPath };
     delete copy.sourceProjectId;
     if (!isExternalAssetUrl(copy.url)) delete copy.url;
@@ -421,7 +428,7 @@ async function projectArchive(
     processedCanvasFiles.add(rel);
   }
   const interactiveRecords = await collectInteractiveArchiveRecords(project.rootDir, mode === 'lightweight' ? assets.add : undefined, signal);
-  const referencedPaths = await assets.resolve();
+  const referencedPaths = await assets.resolve(inlinedAssets.values());
   rootFolder.file('project.json', serialize(project));
 
   const assetsIndexPath = path.join(project.rootDir, 'assets-index.json');
