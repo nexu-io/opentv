@@ -1054,12 +1054,13 @@ export class WorkflowExecutor {
     let missingRef = false;
     const seenPaths = new Set<string>();
 
-    const pushAssetPath = async (relativePath?: string, label?: string, owner = project.id) => {
+    const pushAssetPath = async (relativePath?: string, label?: string, owner = project.id, locked = false): Promise<void> => {
       if (!relativePath) return;
       const displayLabel = label?.trim() || path.basename(relativePath);
       try {
         const abs = await resolveInputAsset(this.store, owner, relativePath, canAccessProject);
         if (!existsSync(abs)) {
+          if (locked && relativePath !== relativePath.trimEnd()) return pushAssetPath(relativePath.trimEnd(), label, owner);
           missingRef = true;
           missingMediaItems.push({
             absPath: abs,
@@ -1101,20 +1102,20 @@ export class WorkflowExecutor {
       promptSnippets.push(materialById.get(lock.paletteId)!.promptSnippet);
     }
 
-    const entitiesById = new Map(
-      (project.entities ?? []).map((e) => [e.id, e]),
-    );
+    const entitiesById = new Map((project.entities ?? []).map(e => [e.id, e]));
     const canvasNodesById = new Map(canvas.nodes.map((n) => [n.id, n]));
 
     const framesOnly = node.type === 'video' && resolveCanvasVideoMode(canvas, node, true) === 'first-last-frame';
     for (const charId of lock.characterIds ?? []) {
       const entity = entitiesById.get(charId);
       if (entity) {
-        if (entity.visualPrompt?.trim()) {
-          promptSnippets.push(`${entity.name}: ${entity.visualPrompt.trim()}`);
-        }
+        if (entity.visualPrompt?.trim()) promptSnippets.push(`${entity.name}: ${entity.visualPrompt.trim()}`);
         if (framesOnly) continue;
-        await pushAssetPath(entity.refAssetPath, entity.name);
+        const ref = entity.refAssetPath;
+        if (ref != null && typeof ref !== 'string') {
+          missingRef = true;
+          missingMediaItems.push({ kind: 'image', label: entity.name, absPath: '', relativePath: '', forcedReason: 'unreadable' });
+        } else await pushAssetPath(ref?.startsWith('assets/') ? ref : ref?.trim(), entity.name, project.id, true);
         if (entity.refNodeId) {
           const refNode = canvasNodesById.get(entity.refNodeId);
           if (refNode?.type === 'image' && plannedUpstreamNodeIds?.has(refNode.id)) {
@@ -1122,9 +1123,7 @@ export class WorkflowExecutor {
             continue;
           }
           for (const out of refNode?.data.outputAssets ?? []) {
-            if (out.kind === 'image') {
-              await pushAssetPath(out.relativePath, out.name, out.sourceProjectId);
-            }
+            if (out.kind === 'image') await pushAssetPath(out.relativePath, out.name, out.sourceProjectId);
           }
         }
         continue;
@@ -1706,7 +1705,8 @@ export class WorkflowExecutor {
     plannedUpstreamNodeIds?: ReadonlySet<string>,
     signal?: AbortSignal,
     canAccessProject?: ProjectAccess,
-    referenceReview?: ReferenceReview, trace?: GenerationTrace,
+    referenceReview?: ReferenceReview,
+    { trace, checkingLimits }: { trace?: GenerationTrace; checkingLimits?: boolean } = {},
   ) {
     const conflict = lipsyncInputConflict(canvas, effectiveNode, 'zh-CN', plannedUpstreamNodeIds);
     if (conflict) throw new NodeValidationError(conflict.message, conflict.code);
@@ -1740,17 +1740,16 @@ export class WorkflowExecutor {
         'editor_missing_media',
       );
     }
-    const mediaItems = consumedMediaItems(
-      effectiveNode,
-      upstream,
-      videoMode,
-      firstFramePath,
-      lastFramePath,
-    );
     const context = this.buildModelValidationContext(effectiveNode, upstream, project, videoMode, firstFramePath, lastFramePath);
     context.referenceReview = referenceReview;
     if (context.videoInputs) trace?.frames(!!firstFramePath, !!lastFramePath);
-    await generationStep('read', () => validateInputMedia(this.providers, effectiveNode, context, upstream, mediaItems, videoMode, !!implicit, signal));
+    const hasExtraReference = upstream.referenceImagePaths.some(ref => ref !== firstFramePath && ref !== lastFramePath);
+    // A missing file can mask a permanent image limit. Fail-fast and dispatch still read the inputs.
+    const checkImageLimit = checkingLimits && (videoMode === 'reference-to-video' || (firstFramePath && hasExtraReference));
+    if (!checkImageLimit) {
+      const mediaItems = consumedMediaItems(effectiveNode, upstream, videoMode, firstFramePath, lastFramePath);
+      await generationStep('read', () => validateInputMedia(this.providers, effectiveNode, context, upstream, mediaItems, videoMode, !!implicit, signal));
+    }
     const issue = validateResolvedNodeInputs({
       node: effectiveNode,
       deferImageModelCheck: Boolean(this.providers.validateMediaBindings),
@@ -1759,7 +1758,7 @@ export class WorkflowExecutor {
       directImageCount: videoMode === 'reference-to-video' ? upstream.referenceImagePaths.length : upstream.directImagePaths.length,
       hasDirectFirstFrame: Boolean(firstFramePath),
       hasDirectLastFrame: Boolean(lastFramePath),
-      hasExtraReference: upstream.referenceImagePaths.some((ref) => ref !== firstFramePath && ref !== lastFramePath),
+      hasExtraReference,
       directVideoCount: upstream.videoClipPaths.length,
       directAudioCount: upstream.audioTracks.length,
     });
@@ -1975,7 +1974,7 @@ export class WorkflowExecutor {
     };
     let invalidInputs: unknown;
     let inputs = accepted || pending ? undefined : await this.prepareAndValidateNodeInputs(
-      project, canvas, effectiveNode, undefined, options.signal, options.canAccessProject, options.referenceReviews?.get(nodeId), trace,
+      project, canvas, effectiveNode, undefined, options.signal, options.canAccessProject, options.referenceReviews?.get(nodeId), { trace },
     ).catch(error => { // Changed settings still check the original order. Only a new order needs valid inputs.
       if (!switched) return preflightFailure(error);
       invalidInputs = error;
@@ -2191,7 +2190,7 @@ export class WorkflowExecutor {
                 editModel, combinedPrompt, reviewInputs, imageInputs, rejectedImage } = await refreshVideoRetry(
                 this.store, this.providers, options, result.retry, order, controller.signal, state?.prompt,
                 (p, c, n) => this.prepareAndValidateNodeInputs(p, c, n, undefined, controller.signal, options.canAccessProject,
-                  options.referenceReviews?.get(nodeId), trace)));
+                  options.referenceReviews?.get(nodeId), { trace })));
             }
             if (this.store.mediaBatches) project = await this.store.getProject(project.id);
             break recheck;
@@ -3785,7 +3784,7 @@ export class WorkflowExecutor {
               if (!skipsWork) continue;
               try {
                 const { context } = await this.prepareAndValidateNodeInputs(project, initialCanvas, node, planned,
-                  options.signal, options.canAccessProject, options.referenceReviews?.get(node.id));
+                  options.signal, options.canAccessProject, options.referenceReviews?.get(node.id), { checkingLimits: true });
                 await validateBindings(this.providers, [node], options.signal,
                   new Map([[node.id, { ...context, requireProvider: !!requiredProviderId, syncBinding }]]), undefined, true);
               } catch (error) {
