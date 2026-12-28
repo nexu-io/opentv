@@ -22,11 +22,11 @@ import { hasConnectionContent, markConnectionChanges, reconnectScriptShots } fro
 import { completeGroups, includesWholeGroup, normalizeGroups } from '@shared/canvas-groups';
 import type { GroupPlacement, Measurements } from '@shared/group-placement';
 import { canvasPersistence, matchesSavedCanvas } from './canvasPersistence';
-import { replayHistory, type CanvasDraft, type DraftKey } from './canvasDrafts';
+import type { CanvasDraft, DraftKey } from './canvasDrafts';
 import { watchCanvasCache, withoutCanvases } from './canvasCache';
 import { canvasUpdate, nodeSelectionChange, rememberCanvasBase } from './canvasBase';
 import { groupHistory, historyEdit, remainingHistory } from './canvasHistory';
-import type { reconcileCanvas } from './reconcileCanvas';
+import type { replayHistory } from './reconcileCanvas';
 import { canvasSaves as standaloneSaves, createCanvasSaves } from './canvasSaves';
 import {
   isSessionSnapshotStale,
@@ -834,7 +834,7 @@ export interface AppState extends ConfirmationState {
   usageAnalytics: UsageAnalyticsSummary | null;
 
   historyPast: Record<string, CanvasHistorySnapshot[]>;
-  reconcileRecovery?: typeof reconcileCanvas;
+  reconcileRecovery?: typeof replayHistory;
   historyFuture: Record<string, CanvasHistorySnapshot[]>;
   canUndo: boolean;
   canRedo: boolean;
@@ -1315,15 +1315,10 @@ function createAppStore(
     const future = state.historyFuture[key] ?? [];
     const snapshot = undo ? past.at(-1) : future[0];
     if (!snapshot) return;
-    const base = snapshot.recoveryBase;
-    const step = !mountedBuild && base && !('name' in base)
-      ? replayHistory(current, { ...snapshot, recoveryBase: base }) : historyEdit(current, snapshot);
-    const { inverse } = step;
-    let restored = 'target' in step ? step.target : step.edit;
-    if (base && 'name' in base) {
-      restored = state.reconcileRecovery!(restored, current, base);
-      inverse.recoveryBase = restored;
-    }
+
+    const { edit: restored, inverse } = snapshot.recoveryBase
+      ? state.reconcileRecovery!(current, snapshot)
+      : historyEdit(current, snapshot);
     restored.updatedAt = new Date().toISOString();
     const nextPast = undo ? remainingHistory(current, snapshot, past.slice(0, -1)) : [...past, inverse].slice(-50);
     const nextFuture = undo ? [inverse, ...future].slice(0, 50) : remainingHistory(current, snapshot, future.slice(1));

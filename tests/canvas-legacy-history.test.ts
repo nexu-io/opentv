@@ -52,7 +52,8 @@ for (const undo of [true, false]) for (const ambiguous of [false, true]) {
 
 test('a recorded recovery base takes precedence over the draft and damaged comparisons stop replay', async t => {
   const { server } = await loadCanvasStore(t);
-  const { recoverDraft, replayHistory } = await server.ssrLoadModule('/src/store/canvasDrafts.ts');
+  const { replayHistory } = await server.ssrLoadModule('/src/store/reconcileCanvas.ts');
+  const { recoverDraft } = await server.ssrLoadModule('/src/store/canvasDrafts.ts');
   const canvas = { ...edited, nodes: [...edited.nodes, node('new')] };
   const entry = { ...snapshot(saved), recoveryBase: snapshot(edited) };
   const damaged = { ...entry, recoveryBase: { nodes: null } };
@@ -60,5 +61,5 @@ test('a recorded recovery base takes precedence over the draft and damaged compa
   assert.deepEqual(result.canvas, canvas);
   assert.deepEqual(result.past, [entry]);
   assert.deepEqual(result.future, []);
-  assert.deepEqual(replayHistory(canvas, result.past[0]).target.nodes, [...saved.nodes, node('new')]);
+  assert.deepEqual(replayHistory(canvas, result.past[0]).edit.nodes, [...saved.nodes, node('new')]);
 });

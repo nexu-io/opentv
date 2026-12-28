@@ -5,8 +5,8 @@ import {
 export { draftScope, draftMatches, decodeDraft, type CanvasDraft, type DraftKey } from '../../../shared/canvas-drafts.ts';
 import { localPreferences, type Preferences } from './preferences';
 import { normalizeGroups } from '../../../shared/canvas-groups.ts';
-import { reconcileCanvas, reconcileWithConflicts } from './reconcileCanvas';
-import { historyEdit, recoveryFields } from './canvasHistory';
+import { historyState, reconcileWithConflicts } from './reconcileCanvas';
+import { recoveryFields } from './canvasHistory';
 import { sameJson } from './sameJson';
 import type { CanvasDocument } from '@shared/types';
 import type { CanvasHistorySnapshot } from './useAppStore';
@@ -54,22 +54,6 @@ export function recoveryHistory(current: CanvasDocument, recoveryBase: CanvasDoc
     recoveryBase, nodes: current.nodes, edges: current.edges,
     ...(current.groups && { groups: current.groups }), fields: recoveryFields(current),
   }];
-}
-
-function historyState({ nodes, edges, groups, fields }: CanvasHistorySnapshot) {
-  return { nodes, edges, groups, fields };
-}
-
-// Legacy comparisons contain only the graph and optional canvas fields.
-// Replay later live changes over the target and keep the inverse in the same format.
-export function replayHistory(current: CanvasDocument, snapshot: CanvasHistorySnapshot & { recoveryBase: CanvasHistorySnapshot }) {
-  const { edit, inverse } = historyEdit(current, snapshot);
-  const { nodes, edges, groups, fields } = snapshot.recoveryBase;
-  const live = { ...current, groups: current.groups, ...recoveryFields(current) };
-  const before = { ...live, nodes, edges, groups, ...(fields && recoveryFields(fields)) };
-  const target = sameJson(live, before) ? edit : reconcileCanvas(current, edit, before);
-  inverse.recoveryBase = { ...historyState(target), fields: snapshot.fields && recoveryFields(target) };
-  return { target, inverse };
 }
 
 export function recoverDraft(raw: CanvasDraft, current: CanvasDocument) {
