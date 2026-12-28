@@ -3789,8 +3789,7 @@ export class WorkflowExecutor {
                 await validateBindings(this.providers, [node], options.signal,
                   new Map([[node.id, { ...context, requireProvider: !!requiredProviderId, syncBinding }]]), undefined, true);
               } catch (error) {
-                // Other failures may clear before the node's turn, so it still runs and reports them then.
-                if (isImageLimit(error)) blocked.set(node.id, error);
+                if (isImageLimit(error, initialCanvas, node, planned)) blocked.set(node.id, error);
               }
               options.signal?.throwIfAborted();
               continue;
