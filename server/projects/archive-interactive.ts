@@ -5,7 +5,7 @@ import { Readable } from 'node:stream';
 import type JSZip from 'jszip';
 import type { Entry, ZipFile } from 'yauzl';
 import { hostedApiPrefix, standaloneApiPrefix } from '../../shared/api-prefix.ts';
-import { isSafeRelativeAssetPath } from '../../shared/asset-urls.ts';
+import { type ArchiveAssetVisitor, collectSafePaths } from './archive-output.ts';
 import { readDocument } from './archive-reader.ts';
 import { type ProjectStore, writeJsonAtomic } from './store.ts';
 
@@ -36,23 +36,18 @@ export function parseInteractiveArchiveStory(data: Buffer | string): Record<stri
   return parsed;
 }
 
-export function collectInteractiveReferencedPaths(story: Record<string, unknown>, out: Set<string>): void {
-  const add = (value: unknown) => {
-    if (typeof value === 'string' && isSafeRelativeAssetPath(value) && value.startsWith('assets/')) {
-      out.add(value);
-    }
-  };
-  add(story.coverAssetPath);
+function visitInteractiveAssets(story: Record<string, unknown>, add: ArchiveAssetVisitor): void {
+  add(story, 'coverAssetPath');
   if (Array.isArray(story.cast)) {
     for (const member of story.cast) {
-      if (isPlainRecord(member)) add(member.referenceAssetPath);
+      if (isPlainRecord(member)) add(member, 'referenceAssetPath');
     }
   }
   const addMedia = (media: unknown) => {
     if (!isPlainRecord(media)) return;
-    add(media.assetPath);
-    add(media.posterPath);
-    add(media.audioPath);
+    add(media, 'assetPath');
+    add(media, 'posterPath');
+    add(media, 'audioPath');
   };
   if (Array.isArray(story.nodes)) {
     for (const node of story.nodes) {
@@ -93,7 +88,7 @@ export function sanitizeInteractiveArchiveStory(story: Record<string, unknown>, 
 
 export async function collectInteractiveArchiveRecords(
   projectRoot: string,
-  lightweightReferencedPaths?: Set<string>,
+  addAsset?: ArchiveAssetVisitor,
   signal?: AbortSignal,
 ): Promise<Array<{ rel: string; story: Record<string, unknown> }>> {
   const interactiveDir = path.join(projectRoot, 'interactive');
@@ -111,8 +106,8 @@ export async function collectInteractiveArchiveRecords(
     const parsed = parseInteractiveArchiveStory(await readFile(path.join(interactiveDir, entry.name), { signal }));
     if (!parsed) continue;
     const cleaned = sanitizeInteractiveArchiveStory(parsed);
-    if (lightweightReferencedPaths) {
-      collectInteractiveReferencedPaths(cleaned, lightweightReferencedPaths);
+    if (addAsset) {
+      visitInteractiveAssets(cleaned, addAsset);
     }
     records.push({ rel, story: cleaned });
   }
@@ -129,7 +124,7 @@ export async function addHiddenInteractivePosterFiles(
   if (!records.length) return;
   const referenced = new Set<string>();
   for (const record of records) {
-    collectInteractiveReferencedPaths(record.story, referenced);
+    visitInteractiveAssets(record.story, collectSafePaths(referenced));
   }
   for (const rel of referenced) {
     signal?.throwIfAborted();

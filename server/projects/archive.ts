@@ -1,7 +1,7 @@
 import { cloneConnections } from './clone-connections.ts';
 import { visitCanvasMedia } from './canvas-assets.ts';
 import { copyFile, link, mkdir, rm, readdir, readFile, realpath, stat, inLibrary } from './project-files.ts';
-import { archivedEntityPath, compression, compressedStream } from './archive-output.ts';
+import { type ArchiveAssetVisitor, collectSafePaths, compression, compressedStream, lightweightAssets } from './archive-output.ts';
 import { isWorkflowSource } from '../../shared/media-refs.ts';
 import { BRAND } from '../../shared/brand.ts';
 import type { ZipFile } from 'yauzl';
@@ -226,27 +226,24 @@ async function listCanvasRelFiles(projectRoot: string, listedFiles: Set<string>)
   return [...result];
 }
 
-function collectCanvasReferencedPaths(canvas: CanvasDocument, out: Set<string>): void {
-  const addIfSafe = (rel?: string) => {
-    if (rel && isSafeRelativeAssetPath(rel)) out.add(rel);
-  };
+function collectCanvasReferencedPaths(canvas: CanvasDocument, add: ArchiveAssetVisitor): void {
   for (const node of canvas.nodes) {
     const data = node.data;
-    addIfSafe(data.imageMask?.relativePath);
+    if (data.imageMask) add(data.imageMask, 'relativePath');
     for (const ref of [...(data.inputAssets ?? []), ...(data.outputAssets ?? [])]) {
-      if (!ref.sourceProjectId) addIfSafe(ref.relativePath);
+      if (!ref.sourceProjectId) add(ref, 'relativePath');
     }
     if (data.stage3d) {
-      addIfSafe(data.stage3d.glbRelativePath);
-      addIfSafe(data.stage3d.backdropImagePath);
-      for (const prop of data.stage3d.props ?? []) addIfSafe(prop.glbRelativePath);
-      for (const cam of data.stage3d.cameras ?? []) addIfSafe(cam.lastCapturePath);
-      for (const snap of data.stage3d.snapshots ?? []) addIfSafe(snap.assetPath);
+      add(data.stage3d, 'glbRelativePath');
+      add(data.stage3d, 'backdropImagePath');
+      for (const prop of data.stage3d.props ?? []) add(prop, 'glbRelativePath');
+      for (const cam of data.stage3d.cameras ?? []) add(cam, 'lastCapturePath');
+      for (const snap of data.stage3d.snapshots ?? []) add(snap, 'assetPath');
     }
     if (data.editorTimeline) {
-      addIfSafe(data.editorTimeline.lastRenderedAssetPath);
+      add(data.editorTimeline, 'lastRenderedAssetPath');
       for (const clip of data.editorTimeline.clips ?? []) {
-        if (!clip.sourceProjectId) addIfSafe(clip.assetPath);
+        if (!clip.sourceProjectId) add(clip, 'assetPath');
       }
     }
   }
@@ -331,7 +328,6 @@ async function projectArchive(
   const rootFolder = zip.folder(slug)!;
 
   const serialize = await archiveSerializer(project.rootDir);
-  rootFolder.file('project.json', serialize(project));
 
   const inlinedAssets = new Map<string, { absPath: string; targetRelPath: string; ref: AssetRef }>();
   // An earlier import may already own the same shared path. Give this snapshot its own namespace.
@@ -367,13 +363,10 @@ async function projectArchive(
   const canvasRelFiles = await listCanvasRelFiles(project.rootDir, listedCanvasFiles);
   const processedCanvasFiles = new Set<string>();
   const processedCanvases: Array<{ rel: string; canvas: CanvasDocument }> = [];
-  const referencedPaths = new Set<string>();
-  if (project.coverAssetPath && isSafeRelativeAssetPath(project.coverAssetPath)) {
-    referencedPaths.add(project.coverAssetPath);
-  }
-  for (const entity of mode === 'lightweight' ? project.entities ?? [] : []) {
-    const refPath = await archivedEntityPath(store, projectId, entity.refAssetPath);
-    if (refPath) referencedPaths.add(refPath);
+  const assets = lightweightAssets(store, projectId);
+  if (mode === 'lightweight') {
+    assets.add(project, 'coverAssetPath');
+    for (const entity of project.entities ?? []) assets.add(entity, 'refAssetPath');
   }
 
   for (const rel of canvasRelFiles) {
@@ -423,11 +416,13 @@ async function projectArchive(
       updatedNodes.push({ ...node, data });
     }
     const processedCanvas: CanvasDocument = { ...normalized, nodes: updatedNodes };
-    if (mode === 'lightweight') collectCanvasReferencedPaths(processedCanvas, referencedPaths);
+    if (mode === 'lightweight') collectCanvasReferencedPaths(processedCanvas, assets.add);
     processedCanvases.push({ rel, canvas: processedCanvas });
     processedCanvasFiles.add(rel);
   }
-  const interactiveRecords = await collectInteractiveArchiveRecords(project.rootDir, mode === 'lightweight' ? referencedPaths : undefined, signal);
+  const interactiveRecords = await collectInteractiveArchiveRecords(project.rootDir, mode === 'lightweight' ? assets.add : undefined, signal);
+  const referencedPaths = await assets.resolve();
+  rootFolder.file('project.json', serialize(project));
 
   const assetsIndexPath = path.join(project.rootDir, 'assets-index.json');
   let mergedIndex: Record<string, AssetItem> | undefined;
@@ -573,7 +568,7 @@ async function parseArchiveZip(zip: ZipFile) {
       metadataBytes += entry.uncompressedSize;
       if (metadataBytes > 64 * 1024 * 1024) throw new Error('Archive metadata exceeds maximum allowed size');
       const canvas = storedCanvas(parseProjectFile('canvas', (await readDocument(zip, entry)).toString('utf8')));
-      collectCanvasReferencedPaths(canvas, localPaths);
+      collectCanvasReferencedPaths(canvas, collectSafePaths(localPaths));
       canvases.set(name, canvas);
     } else if (name !== 'project.json' && name !== 'assets-index.json' && !name.startsWith('assets/') &&
         !interactiveStories.has(name) && !SESSION_DIRECTORIES.some(dir => name.startsWith(dir + '/') && name.endsWith('.json'))) {

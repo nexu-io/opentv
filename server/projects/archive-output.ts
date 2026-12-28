@@ -1,20 +1,65 @@
 import type JSZip from 'jszip';
-import { stat } from 'node:fs/promises';
+import path from 'node:path';
+import { readdir, stat } from 'node:fs/promises';
 import { isSafeRelativeAssetPath } from '../../shared/asset-urls.ts';
 import type { ProjectStore } from './store.ts';
 
-export async function archivedEntityPath(store: ProjectStore, projectId: string, value: unknown) {
-  if (typeof value !== 'string') return;
-  const trimmed = value.trim();
-  if (value !== trimmed && value.startsWith('assets/') && isSafeRelativeAssetPath(value)) {
+function safeAssetPath(value: string) {
+  return value.startsWith('assets/') && isSafeRelativeAssetPath(value);
+}
+
+async function hasLiteralFile(store: ProjectStore, projectId: string, value: string) {
+  try {
     const exact = await store.resolveAssetAbsolutePath(projectId, value);
-    try {
-      if ((await stat(exact)).isFile()) return value;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-    }
+    if (!(await stat(exact)).isFile()) return false;
+    // Windows may stat the shorter sibling even though the ZIP walk never sees this spelling.
+    return !value.endsWith(' ') || (await readdir(path.dirname(exact))).includes(path.basename(value));
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException;
+    if (code === 'ENOENT' || code === 'ENAMETOOLONG' || code === 'ENOTDIR') return false;
+    throw error;
   }
-  return isSafeRelativeAssetPath(trimmed) ? trimmed : undefined;
+}
+
+export type ArchiveAssetVisitor = <K extends string>(record: Partial<Record<K, unknown>>, key: K) => void;
+
+export function collectSafePaths(paths: Set<string>): ArchiveAssetVisitor {
+  return (record, key) => {
+    const value = record[key];
+    if (typeof value === 'string' && isSafeRelativeAssetPath(value)) paths.add(value);
+  };
+}
+
+export function lightweightAssets(store: ProjectStore, projectId: string) {
+  const paths = new Set<string>();
+  const padded = new Map<string, Array<(path: string) => void>>();
+  const add: ArchiveAssetVisitor = (record, key) => {
+    const value = record[key];
+    if (typeof value !== 'string') return;
+    if (value === value.trim()) {
+      if (safeAssetPath(value)) paths.add(value);
+      return;
+    }
+    const fields = padded.get(value) ?? [];
+    fields.push(path => { record[key] = path; });
+    padded.set(value, fields);
+  };
+
+  // Resolve each spelling once and keep the exported documents in sync with the index.
+  async function resolve() {
+    for (const [value, fields] of padded) {
+      if (safeAssetPath(value) && await hasLiteralFile(store, projectId, value)) {
+        paths.add(value);
+        continue;
+      }
+      const trimmed = value.trim();
+      if (!safeAssetPath(trimmed)) continue;
+      paths.add(trimmed);
+      for (const update of fields) update(trimmed);
+    }
+    return paths;
+  }
+  return { add, resolve };
 }
 
 export const compression = { compression: 'DEFLATE', compressionOptions: { level: 6 } } as const;
