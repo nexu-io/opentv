@@ -9,7 +9,7 @@ import { generateLocalVideo } from '../server/providers/local-video.ts';
 import { ProviderService } from '../server/providers/store.ts';
 import { VALID_MP4_BUFFER, VALID_PNG_BUFFER } from './fixtures/media.ts';
 
-type File = { filename: string; type?: string | null; format?: string; status?: number; clip?: Buffer; header?: string; complete?: boolean };
+type File = { filename: string; type?: string | null; format?: string; status?: number; clip?: Buffer; header?: string; complete?: boolean; interrupted?: boolean };
 const source = { filename: 'source.mp4', type: 'input' };
 const trim = { filename: 'trim.mp4', type: 'temp' };
 const crop = { filename: 'crop.mp4', type: 'temp' };
@@ -33,6 +33,13 @@ function history(t: TestContext, files: File[]) {
     assert.ok(file);
     downloads.push(file.filename);
     const bytes = file.clip ?? (file.filename.endsWith('.png') ? VALID_PNG_BUFFER : VALID_MP4_BUFFER);
+    if (file.status === 204 || file.status === 205) return new Response(null, { status: file.status });
+    if (file.interrupted) {
+      return new Response(new ReadableStream({
+        start(controller) { controller.enqueue(bytes.subarray(0, 32)); },
+        pull(controller) { controller.error(new Error('interrupted transfer')); },
+      }));
+    }
     if (file.status === 206 && file.complete) {
       const headers = new Headers({ 'Content-Range': 'bytes 0-' + (bytes.length - 1) + '/' + bytes.length });
       if (file.header) headers.set('Content-Type', file.header);
@@ -174,7 +181,7 @@ async function videoBatch(t: TestContext, engine: string) {
   const previous = [1, 2, 3].map(clip);
   const clips = [4, 5, 6].map(clip);
   const files: File[] = clips.map((clip, i) => ({ filename: i + '.mp4', type: 'output', clip }));
-  history(t, files);
+  const downloads = history(t, files);
   const service = new ProviderService(join(dir, 'config.json'));
   const id = 'local-minimax-h3';
   await service.upsertProvider({ id, kind: 'local-video', name: 'Test', enabled: true, baseUrl, notes: 'engine=' + engine });
@@ -183,7 +190,45 @@ async function videoBatch(t: TestContext, engine: string) {
   });
   const read = () => Promise.all(paths.map(path => readFile(path)));
   const reset = () => Promise.all(paths.map((path, i) => writeFile(path, previous[i])));
-  return { dir, files, clips, save, previous, read, reset };
+  return { dir, files, clips, save, previous, read, reset, downloads };
+}
+
+for (const engine of ['comfyui', 'freevideo']) {
+  for (const [first, second] of [
+    [undefined, 'video/mp4'], ['video/mp4', undefined],
+    [undefined, 'audio/mp4'], ['audio/mp4', undefined],
+    ['video/mp4', 'audio/mp4'], ['audio/mp4', 'video/mp4'],
+  ]) {
+    for (const slot of [0, 1]) {
+      it(`${engine} preserves duplicate render at slot ${slot} (${first} then ${second})`, async t => {
+        const { files, clips, save, previous, read, reset, downloads } = await videoBatch(t, engine);
+        const render = files[slot];
+        render.filename = 'render';
+        render.format = first;
+        const names = files.map(file => file.filename);
+        files.push({ filename: 'render', format: second });
+        for (const failure of [204, 205, 404, 500, 206, 'interrupted'] as const) {
+          await t.test(String(failure), async () => {
+            await reset();
+            downloads.length = 0;
+            render.status = failure === 'interrupted' ? 200 : failure;
+            render.interrupted = failure === 'interrupted';
+            await assert.rejects(save(), failure === 'interrupted' ? /interrupted transfer/
+              : failure >= 400 ? new RegExp('HTTP ' + failure) : { code: 'LOCAL_OUTPUT_INVALID' });
+            assert.deepEqual(await read(), previous);
+            assert.equal(downloads.filter(name => name === 'render').length, 1);
+            assert.equal(new Set(downloads).size, downloads.length);
+          });
+        }
+        render.status = 200;
+        render.interrupted = false;
+        downloads.length = 0;
+        await save();
+        assert.deepEqual(downloads, names);
+        assert.deepEqual(await read(), clips);
+      });
+    }
+  }
 }
 
 // Carry forward the localized warnings and terminal formatting cases from #1017.

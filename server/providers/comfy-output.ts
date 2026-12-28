@@ -102,26 +102,22 @@ export async function readComfyHistoryEntry(response: Response, promptId: string
   return { entry, completed: status?.completed === true || state === 'success' };
 }
 
+const conflictingSlot = Symbol('conflictingSlot');
 export interface ComfyHistoryOutputItem {
   filename: string;
   subfolder?: string;
   type?: string;
   format?: string;
+  [conflictingSlot]?: boolean;
 }
 
-export function extractComfyOutputs(
-  historyEntry: Record<string, unknown>,
-  preferImages = false,
-): ComfyHistoryOutputItem[] {
+export function extractComfyOutputs(historyEntry: Record<string, unknown>, preferImages = false): ComfyHistoryOutputItem[] {
   const outputsObj = historyEntry.outputs as Record<string, Record<string, unknown>> | undefined;
   if (!outputsObj || typeof outputsObj !== 'object') return [];
-
   const keys = preferImages
     ? ['images', 'files', 'gifs', 'videos', 'video']
     : ['videos', 'video', 'gifs', 'files', 'images'];
-
-  const found: ComfyHistoryOutputItem[] = [];
-  const seen = new Set<string>();
+  const found = new Map<string, ComfyHistoryOutputItem>();
   for (const nodeOut of Object.values(outputsObj)) {
     if (!nodeOut || typeof nodeOut !== 'object') continue;
     for (const k of keys) {
@@ -130,13 +126,17 @@ export function extractComfyOutputs(
       for (const item of list) {
         if (!item || typeof item.filename !== 'string') continue;
         const key = `${item.type || 'output'}\0${item.subfolder || ''}\0${item.filename}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        found.push(item);
+        const first = found.get(key);
+        // Keep the first position, but let any video declaration take precedence.
+        if (!first || (!preferImages && !declaresVideo(first) && declaresVideo(item))) {
+          found.set(key, item);
+        } else if (!preferImages && couldBeVideo(first) !== couldBeVideo(item)) {
+          found.set(key, { ...first, [conflictingSlot]: true });
+        }
       }
     }
   }
-  return found;
+  return [...found.values()];
 }
 
 function inferMimeTypeFromFilename(filename: string): string {
@@ -701,7 +701,7 @@ export async function collectComfyOutputs(
     let missingOutput: Error | undefined;
     for (const item of batch) {
       const { filename } = item;
-      let checkSlot = image ? couldBeImage(item) : couldBeVideo(item);
+      let checkSlot = image ? couldBeImage(item) : item[conflictingSlot] || couldBeVideo(item);
       let file;
       try {
         const { response, sourceUrl } = await download(item);
@@ -735,7 +735,7 @@ export async function collectComfyOutputs(
       const { buffer, header, type, sourceUrl, status } = file;
       const videoLabel = !image && (declaresVideo(item) || outputLabel(type, false));
       // An empty HTTP 200 can be a placeholder. Never substitute a later clip or preview for a 204/205.
-      if (videoLabel && (status === 204 || status === 205)) {
+      if ((videoLabel || item[conflictingSlot]) && (status === 204 || status === 205)) {
         throw Object.assign(new Error('Local generation completed without usable video output'), { code: 'LOCAL_OUTPUT_INVALID' });
       }
       const failedClip = videoLabel && isText(buffer, header);
