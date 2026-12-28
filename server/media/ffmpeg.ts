@@ -1,10 +1,11 @@
-import { copyFile, mkdir, mkdtemp, rename, rm, writeFile } from '../projects/project-files.ts';
+import { mkdir, mkdtemp, rm, writeFile } from '../projects/project-files.ts';
+import { publishStitch, sidecarMetadata, SubtitleRestoreError } from './stitch-output.ts';
 import { renderCaptions } from './appkit-captions.ts';
 import { incomingTransition, transitionDurationSec } from '../../shared/editor-transition.ts';
 import type { ShotCaption, SubtitleStyleKind } from '../../shared/editor-subtitle.ts';
 import { editorAss } from './editor-captions.ts';
 import { probeEncoder, videoEncoderArgs } from './h264-encoder.ts';
-import { hasCompleteStillImage, type StillImageDemuxer } from './image-integrity.ts';
+import { hasCompleteStillImage, writePortrait, type StillImageDemuxer } from './image-integrity.ts';
 import { runCommand as execFileAsync } from '../child-processes.ts';
 import { existsSync } from 'node:fs';
 import { open, readFile, stat } from 'node:fs/promises';
@@ -522,7 +523,7 @@ export async function stitchClips(options: StitchOptions): Promise<StitchResult>
     throw new Error('stitchClips requires at least one input clip');
   }
 
-  const { ffmpeg } = await resolveMediaBinaries();
+  const { ffmpeg, ffprobe } = await resolveMediaBinaries();
   if (!ffmpeg) {
     throw new Error('ffmpeg binary not found; set FFMPEG_PATH or install ffmpeg');
   }
@@ -547,6 +548,7 @@ export async function stitchClips(options: StitchOptions): Promise<StitchResult>
   const tempDir = await mkdtemp(path.join(path.dirname(options.outputPath), '.opentv-stitch-'));
   const stagedMovie = path.join(tempDir, 'final.mp4');
   const srtPath = path.join(tempDir, 'subtitles.srt');
+  let keepBackup = false;
 
   try {
     const normalizedPaths: string[] = [];
@@ -941,34 +943,13 @@ export async function stitchClips(options: StitchOptions): Promise<StitchResult>
       '0',
       '-c',
       'copy',
-      '-movflags',
-      '+faststart',
+      ...await sidecarMetadata(savedSrtPath ? srtPath : undefined),
       stagedMovie,
     ]);
 
     const finalProbe = await probeMedia(stagedMovie, options.signal);
-    const backup = path.join(tempDir, 'previous.srt');
-    let hadSidecar = false;
-    if (savedSrtPath) {
-      try {
-        await copyFile(savedSrtPath, backup);
-        hadSidecar = true;
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-      }
-    }
-    options.signal?.throwIfAborted();
-    if (savedSrtPath) await rename(srtPath, savedSrtPath);
-    try {
-      options.signal?.throwIfAborted();
-      await rename(stagedMovie, options.outputPath);
-    } catch (error) {
-      if (savedSrtPath) {
-        if (hadSidecar) await rename(backup, savedSrtPath);
-        else await rm(savedSrtPath, { force: true });
-      }
-      throw error;
-    }
+    const publication = await publishStitch(stagedMovie, options.outputPath, savedSrtPath ? srtPath : undefined, ffprobe, options.signal);
+    keepBackup = publication === 'keep-staging';
     return {
       outputPath: options.outputPath,
       ...(savedSrtPath ? { srtPath: savedSrtPath } : {}),
@@ -978,8 +959,11 @@ export async function stitchClips(options: StitchOptions): Promise<StitchResult>
       sizeBytes: finalProbe.sizeBytes ?? 0,
       hasAudio: finalProbe.hasAudio,
     };
+  } catch (error) {
+    keepBackup = error instanceof SubtitleRestoreError;
+    throw error;
   } finally {
-    await rm(tempDir, { recursive: true, force: true });
+    if (!keepBackup) await rm(tempDir, { recursive: true, force: true });
   }
 }
 
@@ -1125,12 +1109,12 @@ export async function convertRemakePortrait(input: string, output: string) {
   if (!ffmpeg) throw new Error('FFmpeg unavailable');
   await probeRemakeInput(input, 'image');
   const demuxer = await stillImageDemuxer(input);
-  await runFfmpeg(ffmpeg, [
-    '-y', '-xerror', '-err_detect', 'explode',
+  await writePortrait(input, output, demuxer, (file, staged) => execFileAsync(ffmpeg, [
+    '-v', 'level+error', '-xerror', '-abort_on', 'empty_output_stream', '-err_detect', 'explode',
     '-protocol_whitelist', 'file', '-format_whitelist', remakeFormats.image,
     ...(demuxer ? ['-f', demuxer] : []),
-    '-i', input, '-frames:v', '1', output,
-  ]);
+    '-i', file, '-frames:v', '1', staged,
+  ], { timeout: 300_000, maxBuffer: 16 * 1024 * 1024 }));
 }
 
 export async function trimRemakeSource(input: string, output: string, start: number, duration: number) {

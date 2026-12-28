@@ -2,6 +2,10 @@
 
 <p align="center"><strong>🎬 Higgsfield &amp; LibTV 开源替代 —— 💸 成本直降 10 倍，🚀 打造百万播放爆款与 10 万美金 AI 短剧</strong></p>
 
+> [!TIP]
+> **☁️ 不想装桌面端或折腾本地配置？直接在浏览器体验 [OpenTV 云端短剧/漫剧工作台](https://open-design.ai/studio/studios/tv?utm_source=github&utm_medium=referral&utm_campaign=repo_to_cloud&utm_content=opentv_top_zh)。**
+> 免安装、免显卡、免配 API Key，直接二创 200+ 爆款短剧与漫剧模板一键成片。**[立即在线创作 →](https://open-design.ai/studio/studios/tv?utm_source=github&utm_medium=referral&utm_campaign=repo_to_cloud&utm_content=opentv_top_zh)**
+
 <p align="center">
   <img src="docs/assets/readme/opentv-hero.zh-CN.webp" width="100%" alt="OpenTV —— Higgsfield & LibTV 开源替代。用 22 个本地 AI Agent 与 1/10 成本多模态模型，在无限画布上一站式创作 9:16 短剧、漫剧与商业大片。">
 </p>

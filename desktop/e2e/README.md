@@ -30,6 +30,12 @@ Inspect `sculta/smoke.log`, the GLB and PNG in `desktop-e2e-Windows-x64`. Match 
 
 For a non-public Windows build the first install also tests rollback before launch. The driver locks `resources/app.asar` against renames, runs one copy of the installed uninstaller with `--updated` and stops after NSIS aborts. This simulates cancelling further retries. It verifies the installation, both HKCU commands and the merged HKCR view, then the smoke test launches the restored app. To run just the rollback check on an existing disposable per-user install, use `pwsh -File desktop/e2e/windows.ps1 Rollback -Root "<install directory>" -Report "<existing report directory>"` with the app closed.
 
+For executable deletion tests, use a fresh per-user install for each case, close the app and set both Windows flags above. Run `pwsh -File desktop/e2e/windows.ps1 Uninstall -Root "<install directory>" -Report "<existing report directory>"` with one of these options.
+
+- `-ReadOnlyExecutable` sets the read-only bit and requires a clean uninstall.
+- `-ExecutableLock Transient` denies delete sharing until three seconds after the first failed delete and requires a clean uninstall.
+- `-ExecutableLock Persistent` holds the handle until exit. Expect `executable-delete-timeout`, exit 0 and only `OpenTV.exe` left in the install directory. This documents the existing limitation. Restore the disposable snapshot before the next case.
+
 For scope changes use a fresh Windows VM snapshot for **each** case. Run PowerShell 7 elevated as the same disposable user for both installs. Use the installer from the revision under test and set `$env:OPENTV_UPDATE_CHANNEL = 'test'` for a candidate. The driver leaves the machine installation in place for inspection. Restore the snapshot afterwards.
 
 ```powershell

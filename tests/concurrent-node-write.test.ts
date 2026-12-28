@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import fs, { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -8,21 +8,24 @@ import { computeStructuralCanvasRevision, TurnGuard } from '../server/agents/tur
 import { handleMcpHttp } from '../server/mcp/http.ts';
 import { callOpenTvMcpTool } from '../server/mcp/tools.ts';
 import { extractProjectEntities } from '../server/projects/entities.ts';
+import { ProviderService } from '../server/providers/store.ts';
 import { CanvasRevisionConflictError, ProjectStore } from '../server/projects/store.ts';
 import { WorkflowExecutor, type ProviderGatewayLike } from '../server/workflows/executor.ts';
 import { formatAgentToolSummary, formatConsumerAgentError } from '../shared/agent-utils.ts';
 import { sanitizeUserErrorMessage } from '../shared/media-limit.ts';
+import type { NodeStylePresets } from '../shared/node-presets.ts';
+import type { AgentCanvasReceipt } from '../shared/types.ts';
 import { VALID_PNG_BUFFER } from './fixtures/media.ts';
 import { createServer } from './fixtures/server.ts';
 
-async function setupTwoShotCanvas(t: TestContext) {
+async function setupTwoShotCanvas(t: TestContext, secondPosition?: { x: number; y: number }) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'opentv-concurrent-write-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const store = new ProjectStore(root);
   const { project, canvas } = await store.createProject({ name: 'Concurrent writes' });
   const ids = [project.id, canvas.id] as const;
   await store.addNode(...ids, { id: 'shot-1', type: 'image', data: { prompt: 'shot 1' } });
-  const { canvas: ready } = await store.addNode(...ids, { id: 'shot-2', type: 'image', data: { prompt: 'shot 2' } });
+  const { canvas: ready } = await store.addNode(...ids, { id: 'shot-2', type: 'image', position: secondPosition, data: { prompt: 'shot 2' } });
   return { ids, store, revision: ready.revision! };
 }
 
@@ -155,6 +158,127 @@ test('sanitizeUserErrorMessage replaces raw Canvas revision conflict SHA copy wi
   assert.match(lockedEn, /Send a new message/i);
   assert.doesNotMatch(lockedEn, /Updated to the latest canvas/i);
   assert.match(sanitizeUserErrorMessage(lockedRaw, false) ?? '', /Send a new message/i);
+});
+
+async function setupReceiptTurn(t: TestContext) {
+  const { ids, store, revision } = await setupTwoShotCanvas(t, { x: 0, y: 0 });
+  const receipts: AgentCanvasReceipt[] = [];
+  const turn = new TurnGuard({
+    projectId: ids[0], canvasId: ids[1], revision,
+    mode: 'auto', selectedNodeIds: [], initialNodeIds: ['shot-1', 'shot-2'], requiredProviderIds: {},
+  }, 'edit prompts', undefined, receipt => receipts.push(receipt));
+  type Edit = { prompt?: string; position?: { x: number; y: number }; presets?: NodeStylePresets };
+  const update = (nodeId: string, change: Edit) => callOpenTvMcpTool(
+    'opentv_update_node',
+    { projectId: ids[0], canvasId: ids[1], nodeId, expectedRevision: turn.binding.revision, ...change },
+    { projectStore: store, providers: { listModels: async () => [] } as never, executor: {} as never, templateStore: {} as never, turn },
+  );
+  return { ids, store, receipts, update };
+}
+
+for (const editFirst of [false, true]) {
+  test(`MCP receipts omit a cleared preset ${editFirst ? 'alongside another edit' : 'with no other edits'}`, async t => {
+    const { ids, store, receipts, update } = await setupReceiptTurn(t);
+    if (editFirst) assert.ok(!(await update('shot-1', { prompt: 'new' })).isError);
+    const before = await store.getCanvas(...ids);
+    const expected = editFirst ? ['shot-1'] : [];
+    for (const presets of [{}, { styleIds: [] }, { styleId: '  ' }]) {
+      assert.ok(!(await update('shot-2', { presets: { styleId: 'film' } })).isError);
+      assert.deepEqual(receipts.at(-1)?.changes?.updated, [...expected, 'shot-2']);
+      assert.ok(!(await update('shot-2', { presets })).isError);
+      const saved = await store.getCanvas(...ids);
+      assert.deepEqual(saved.nodes, before.nodes);
+      assert.equal(saved.revision, before.revision);
+      assert.deepEqual(receipts.at(-1)?.changes?.updated, expected);
+    }
+  });
+}
+
+test('MCP receipts treat a move back to negative zero as a full revert', async t => {
+  const { receipts, update } = await setupReceiptTurn(t);
+  assert.ok(!(await update('shot-2', { position: { x: 12, y: 0 } })).isError);
+  assert.ok(!(await update('shot-2', { position: { x: -0, y: 0 } })).isError);
+  assert.deepEqual(receipts.map(r => r.changes?.updated), [['shot-2'], []]);
+});
+
+for (const timing of ['before readback', 'between calls']) {
+  test(`MCP edit receipts exclude another node dragged ${timing}`, async t => {
+    const { ids, store, receipts, update } = await setupReceiptTurn(t);
+    const position = { x: 420, y: 260 };
+    const drag = () => store.updateNode(...ids, 'shot-2', { position });
+    if (timing === 'before readback') {
+      const mutate = store.mutateCanvas.bind(store);
+      t.mock.method(store, 'mutateCanvas', async (...args: Parameters<typeof mutate>) => {
+        const saved = await mutate(...args);
+        await drag();
+        return saved;
+      }, { times: 1 });
+    }
+
+    assert.notEqual((await update('shot-1', { prompt: 'first' })).isError, true);
+    if (timing === 'between calls') await drag();
+    assert.notEqual((await update('shot-1', { prompt: 'second' })).isError, true);
+    const saved = await store.getCanvas(...ids);
+    assert.deepEqual(saved.nodes.find(n => n.id === 'shot-2')?.position, position);
+    assert.equal(saved.nodes.find(n => n.id === 'shot-2')?.data.prompt, 'shot 2');
+    assert.equal(receipts[1].revision, saved.revision);
+    assert.deepEqual(receipts.map(r => r.changes?.updated), [['shot-1'], ['shot-1']]);
+
+    // A real edit to the dragged node counts, and reverting it leaves only the first edit.
+    assert.notEqual((await update('shot-2', { prompt: 'third' })).isError, true);
+    assert.deepEqual(receipts[2].changes?.updated, ['shot-1', 'shot-2']);
+    assert.notEqual((await update('shot-2', { prompt: 'shot 2' })).isError, true);
+    assert.deepEqual(receipts[3].changes?.updated, ['shot-1']);
+  });
+}
+
+test('a creator starting a run and dragging the shot does not add it to the agent receipt', async t => {
+  const { ids, store, receipts, update } = await setupReceiptTurn(t);
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const executor = new WorkflowExecutor(store, {
+    async generateImage() {
+      started.resolve();
+      await release.promise;
+      return { model: 'mock-image', outputs: [{ buffer: VALID_PNG_BUFFER, mimeType: 'image/png' }] };
+    },
+    async generateText() { throw new Error('unexpected text call'); },
+    async generateVideo() { throw new Error('unexpected video call'); },
+    async generateAudio() { throw new Error('unexpected audio call'); },
+  });
+  assert.ok(!(await update('shot-1', { prompt: 'first' })).isError);
+  const position = { x: 212, y: 119 };
+  const run = executor.runNode(...ids, 'shot-2');
+  try {
+    await Promise.race([started.promise, run.then(() => assert.fail('expected image generation'))]);
+    await store.updateNode(...ids, 'shot-2', { position });
+    assert.ok(!(await update('shot-1', { prompt: 'second' })).isError);
+    assert.equal((await store.getCanvas(...ids)).nodes[1].data.status, 'running');
+  } finally {
+    release.resolve();
+    await run;
+  }
+  const shot = (await store.getCanvas(...ids)).nodes[1];
+  assert.deepEqual(shot.position, position);
+  assert.equal(shot.data.outputAssets?.length, 1);
+  assert.deepEqual(receipts[1].changes?.updated, ['shot-1']);
+});
+
+test('a creator resize keeps a prior agent move in the receipt until the creator moves that node', async t => {
+  const { ids, store, receipts, update } = await setupReceiptTurn(t);
+  const position = { x: 510, y: 310 };
+  assert.notEqual((await update('shot-1', { position })).isError, true);
+  // Canvas saves can serialize the dimensions in either order.
+  const canvas = await store.getCanvas(...ids);
+  await store.updateCanvas(...ids, {
+    nodes: canvas.nodes.map(n => n.id === 'shot-1' ? { ...n, height: 360, width: 640 } : n),
+  });
+  assert.notEqual((await update('shot-2', { prompt: 'one' })).isError, true);
+  assert.deepEqual(receipts[1].changes?.updated, ['shot-1', 'shot-2']);
+
+  await store.updateNode(...ids, 'shot-1', { position: { x: 90, y: 60 } });
+  assert.notEqual((await update('shot-2', { prompt: 'two' })).isError, true);
+  assert.deepEqual(receipts[2].changes?.updated, ['shot-2']);
 });
 
 for (const restore of [true, false]) {
@@ -662,4 +786,137 @@ test('AgentRuntime.stopSession cancels queued HTTP MCP deletions behind an unfin
   const finalCanvas = await store.getCanvas(...ids);
   assert.equal(finalCanvas.nodes.length, 5);
   assert.deepEqual(finalCanvas.nodes.map((n) => n.id), ['node-1', 'node-2', 'node-3', 'node-4', 'node-5']);
+});
+
+async function partialSaveFixture(t: TestContext, persistent = false, checkLogin?: () => Promise<void>) {
+  const { ids, store } = await setupTwoShotCanvas(t);
+  for (const id of ['shot-3', 'shot-4', 'shot-5']) {
+    await store.addNode(...ids, { id, type: 'image', data: { prompt: id } });
+  }
+  const read = () => store.getCanvas(...ids);
+  const initial = await read();
+  const nodeIds = initial.nodes.map(n => n.id);
+  const target = { projectId: ids[0], canvasId: ids[1] };
+  const guard = new TurnGuard({
+    ...target, revision: initial.revision!, mode: 'auto', executionScope: 'all',
+    initialNodeIds: nodeIds, selectedNodeIds: [], requiredProviderIds: {},
+  }, 'Edit shots', checkLogin);
+  const providers = new ProviderService(path.join(store.projectsRoot, 'config.json'));
+  let request = 0;
+  async function call(name: string, args: object = {}) {
+    const res = await handleMcpHttp(new Request('http://127.0.0.1:9876/mcp?turn=partial', {
+      method: 'POST', headers: { host: '127.0.0.1:9876', 'content-type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: ++request, method: 'tools/call',
+        params: { name: 'opentv_' + name, arguments: { ...target, ...args } } }),
+    }), {
+      store, providers, executor: {} as never, agentRuntime: { getMcpTurn: () => guard },
+      peer: { remoteAddress: '127.0.0.1', localPort: 9876 },
+    });
+    return (await res.json()).result;
+  }
+
+  const project = await store.getProject(ids[0]);
+  const replaced = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const rename = fs.rename;
+  let committed = false;
+  let failed = false;
+  const mock = t.mock.method(fs, 'rename', async (from: string, to: string) => {
+    if (committed && (!failed || persistent) && to === path.join(project.rootDir, 'project.json')) {
+      replaced.resolve();
+      await release.promise;
+      failed = true;
+      throw Object.assign(new Error('metadata failed'), { code: 'ENOSPC' });
+    }
+    await rename(from, to);
+    if (to === path.join(project.rootDir, project.canvases[0]!.file)) committed = true;
+  });
+  function waitForInvocations(count: number) {
+    const ready = Promise.withResolvers<void>();
+    const invoke = guard.invoke.bind(guard);
+    t.mock.method(guard, 'invoke', (...args: Parameters<TurnGuard['invoke']>) => {
+      const result = invoke(...args);
+      if (--count === 0) ready.resolve();
+      return result;
+    });
+    return ready.promise;
+  }
+  return { call, read, store, ids, nodeIds, guard, replaced, release, waitForInvocations, restore: () => mock.mock.restore() };
+}
+
+for (const persistent of [false, true]) {
+  test('HTTP MCP rejects queued edits after ' + (persistent ? 'persistent' : 'one-off') + ' metadata failure',
+    { timeout: 15_000 }, async t => {
+      const f = await partialSaveFixture(t, persistent);
+      const update = (prompt: string) => f.call('update_node', { nodeId: 'shot-1', prompt });
+      const pending = update('committed');
+      await f.replaced.promise;
+      const waiting = f.waitForInvocations(4);
+      const queued = ['shot-2', 'shot-3', 'shot-4'].map(nodeId => f.call('delete_node', { nodeId }));
+      queued.push(update('replacement'));
+      await waiting;
+      f.release.resolve();
+      const [first, ...results] = await Promise.all([pending, ...queued]);
+      f.restore();
+      assert.equal(first.structuredContent.error, 'metadata failed');
+      const saved = await f.read();
+      assert.deepEqual(saved.nodes.map(n => n.id), f.nodeIds);
+      assert.equal(saved.nodes[0].data.prompt, 'committed');
+      assert.equal(f.guard.binding.revision, saved.revision);
+      for (const result of results) {
+        assert.equal(result.isError, true);
+        assert.equal(result.structuredContent.code, 'CANVAS_REVISION_CONFLICT');
+        assert.match(result.structuredContent.hint, /opentv_get_canvas/);
+      }
+      const position = { x: 321, y: 456 };
+      await f.store.updateNode(...f.ids, 'shot-1', { position });
+      const current = await f.call('get_canvas');
+      assert.equal(current.structuredContent.canvasRevision, (await f.read()).revision);
+      assert.ok(!(await update('recovered')).isError);
+      const node = (await f.read()).nodes[0];
+      assert.equal(node.data.prompt, 'recovered');
+      assert.deepEqual(node.position, position);
+    });
+}
+
+test('a fresh HTTP MCP read cannot authorize a replacement already queued before the failure', { timeout: 15_000 }, async t => {
+  const waiting = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  let checks = 0;
+  const f = await partialSaveFixture(t, false, async () => {
+    if (++checks === 2) {
+      waiting.resolve();
+      await resume.promise;
+    }
+  });
+  const update = (prompt: string) => f.call('update_node', { nodeId: 'shot-1', prompt });
+  const first = update('committed');
+  await f.replaced.promise;
+  const invoked = f.waitForInvocations(1);
+  const stale = update('stale');
+  await invoked;
+  f.release.resolve();
+  assert.equal((await first).isError, true);
+  await waiting.promise;
+  assert.ok(!(await f.call('get_canvas')).isError);
+  resume.resolve();
+  assert.equal((await stale).isError, true);
+  assert.equal((await f.read()).nodes[0].data.prompt, 'committed');
+  assert.ok(!(await update('new')).isError);
+});
+
+test('HTTP MCP requires a canvas read before retrying an add without an ID', async t => {
+  const f = await partialSaveFixture(t);
+  f.release.resolve();
+  const add = () => f.call('add_node', { type: 'text', prompt: 'new' });
+  assert.equal((await add()).structuredContent.error, 'metadata failed');
+  await f.call('get_node', { nodeId: 'shot-1' });
+  const retry = await add();
+  const saved = await f.read();
+  assert.equal(saved.nodes.length, 6);
+  assert.equal(retry.isError, true);
+  assert.match(retry.structuredContent.hint, /opentv_get_canvas/);
+  assert.equal((await f.call('get_canvas')).structuredContent.canvasRevision, saved.revision);
+  assert.ok(!(await f.call('update_node', { nodeId: saved.nodes[5].id, prompt: 'confirmed' })).isError);
+  assert.equal((await f.read()).nodes[5].data.prompt, 'confirmed');
 });

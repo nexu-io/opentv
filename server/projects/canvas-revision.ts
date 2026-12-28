@@ -21,10 +21,14 @@ function canonicalizeValue(value: unknown): unknown {
   return value;
 }
 
+export function canonicalCanvasJson(value: unknown): string {
+  return JSON.stringify(canonicalizeValue(value));
+}
+
 export function computeCanvasRevision(
   canvas: Pick<CanvasDocument, 'id' | 'projectId' | 'name' | 'nodes' | 'edges' | 'groups' | 'consistencyLock'>,
 ): string {
-  const payload = canonicalizeValue({
+  const payload = canonicalCanvasJson({
     id: canvas.id,
     projectId: canvas.projectId,
     name: canvas.name,
@@ -33,7 +37,7 @@ export function computeCanvasRevision(
     ...(canvas.groups?.length && { groups: canvas.groups }),
     consistencyLock: canvas.consistencyLock ?? null,
   });
-  return createHash('sha256').update(JSON.stringify(payload)).digest('hex');
+  return createHash('sha256').update(payload).digest('hex');
 }
 
 export function computeStructuralCanvasRevision(

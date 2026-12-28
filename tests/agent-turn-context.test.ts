@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { registerHooks } from 'node:module';
-import { tmpdir } from 'node:os';
+import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { eventBus } from '../server/events.ts';
@@ -19,17 +19,16 @@ function node(id: string, type: CanvasNode['type']): CanvasNode {
 }
 
 test('Studio sends the selected shot, local graph and prior user request to native and Codex', async t => {
-  const home = await mkdtemp(path.join(tmpdir(), 'opentv-turn-'));
+  const home = await mkdtemp(path.join(os.tmpdir(), 'opentv-turn-'));
+  // Replacing process.env does not redirect the project library's native home lookup.
+  t.mock.method(os, 'homedir', () => home);
   const env = process.env;
   loadLocalEnvOnce(home);
   process.env = {
     HOME: home, USERPROFILE: home, PATH: home, OPENTV_HOME: home, OPENTV_TELEMETRY: '0', OPENTV_PI_AGENT: '0',
-    SystemRoot: env.SystemRoot,
+    SystemRoot: env.SystemRoot, TEMP: home, TMP: home, TMPDIR: home,
   };
-  t.after(async () => {
-    process.env = env;
-    await rm(home, { recursive: true, force: true });
-  });
+  t.after(() => { process.env = env; });
   // The fake app-server runs in Node without probing local CLI installations.
   const hook = registerHooks({
     resolve(specifier, context, next) {
@@ -45,12 +44,15 @@ test('Studio sends the selected shot, local graph and prior user request to nati
       return { url: 'data:text/javascript,' + encodeURIComponent(stub), shortCircuit: true };
     },
   });
-  const { createServer } = await import('./fixtures/server.ts').finally(() => hook.deregister());
+  const { createServer, cleanupServerHome } = await import('./fixtures/server.ts').finally(() => hook.deregister());
+  const beforeRemove = cleanupServerHome(t, home, 5);
   const server = await createServer({
     projectsDir: path.join(home, 'projects'), configPath: path.join(home, 'config.json'),
     templatesPath: path.join(home, 'templates.json'), enableWatcher: false, writeRuntimeState: false,
+    // Startup scans for abandoned exports. A replaced process.env need not change os.tmpdir().
+    jobLimits: { tempRoot: home },
   });
-  t.after(() => server.close());
+  beforeRemove(() => server.close());
   const { store, app, providers, agentRuntime } = server;
   const { project, canvas } = await store.createProject({
     name: 'Comic', kind: 'comic-drama', aspectRatio: '16:9',

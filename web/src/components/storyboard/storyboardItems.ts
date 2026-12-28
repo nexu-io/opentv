@@ -42,10 +42,11 @@ function inferImageCategory(
   if (cat === 'scene' || role === 'scene') return 'scene';
   if (cat === 'item') return 'item';
 
+  const path = asset?.relativePath;
   const matchedEntity = entities.find(
     (e) =>
       (node && e.refNodeId === node.id) ||
-      (asset?.relativePath && e.refAssetPath === asset.relativePath),
+      (path && typeof e.refAssetPath === 'string' && (e.refAssetPath === path || e.refAssetPath.trim() === path)),
   );
   if (matchedEntity) {
     if (matchedEntity.kind === 'character') return 'character';

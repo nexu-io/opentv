@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { AssetItem, CanvasNode, StoryEntity } from '../shared/types.ts';
 import {
+  type ImageCategoryFilter,
   buildMediaBrowserItems,
   filterAndSortMediaItems,
   formatAudioClock,
@@ -154,6 +155,34 @@ describe('storyboardItems media browser helpers', () => {
     const vidNodeItem = items.find((i) => i.id === 'node:vid-1');
     assert.equal(vidNodeItem?.videoCategory, 'clip');
     assert.equal(vidNodeItem?.width, 1280);
+  });
+
+  it('matches padded entity references in image filters for both node outputs and loose assets', () => {
+    const hero = makeAsset('assets/images/rain coat.png', 'image');
+    const hall = makeAsset('assets/images/hall.png', 'image');
+    const prop = makeAsset('assets/images/clock.png', 'image');
+    const cover = makeAsset('assets/images/cover.png', 'image');
+    const entity = (kind: StoryEntity['kind'], refAssetPath: string): StoryEntity => ({
+      id: kind, kind, name: kind, description: '', visualPrompt: '', refAssetPath,
+    });
+    const entities = [
+      entity('character', '  ' + hero.relativePath + '  '),
+      entity('scene', '\t' + hall.relativePath + '\n'),
+      entity('prop', '\u3000' + prop.relativePath + '\u3000'),
+    ];
+    const items = buildMediaBrowserItems({
+      nodes: [makeNode('portrait', 'image', { outputAssets: [hero] })],
+      assets: [hero, hall, prop, cover],
+      entities,
+    });
+    const paths = (imageFilter: ImageCategoryFilter) =>
+      filterAndSortMediaItems(items, { query: '', sortBy: 'order', imageFilter, videoFilter: 'all' })
+        .images.map(item => item.asset?.relativePath);
+    assert.deepEqual(paths('character'), [hero.relativePath]);
+    assert.deepEqual(paths('scene'), [hall.relativePath]);
+    assert.deepEqual(paths('item'), [prop.relativePath]);
+    assert.deepEqual(paths('other'), [cover.relativePath]);
+    assert.equal(entities[0].refAssetPath, '  ' + hero.relativePath + '  ');
   });
 
   it('filters by category and query, and sorts by order, newest, or name', () => {

@@ -2,6 +2,10 @@
 
 <p align="center"><strong>🎬 Higgsfield &amp; LibTV 오픈소스 대안 —— 💸 AI 영상 제작 비용을 1/10로 절감, 🚀 100만 조회수 바이럴과 10만 달러급 숏드라마 제작</strong></p>
 
+> [!TIP]
+> **☁️ 설치 없이 브라우저에서 바로 숏드라마·모션 코믹 제작 — [OpenTV 클라우드](https://open-design.ai/studio/studios/tv?utm_source=github&utm_medium=referral&utm_campaign=repo_to_cloud&utm_content=opentv_top_ko) 를 사용해 보세요.**
+> 로컬 GPU나 API 키 설정 없이 200+ 인기 템플릿을 바로 리믹스할 수 있습니다. **[클라우드 스튜디오 열기 →](https://open-design.ai/studio/studios/tv?utm_source=github&utm_medium=referral&utm_campaign=repo_to_cloud&utm_content=opentv_top_ko)**
+
 <p align="center">
   <img src="docs/assets/readme/opentv-hero.ko.webp" width="100%" alt="OpenTV —— Higgsfield & LibTV 오픈소스 대안. 22개 로컬 AI 에이전트와 1/10 비용 멀티모달 모델로 9:16 숏드라마·모션 코믹·AI 영화를 제작하세요.">
 </p>

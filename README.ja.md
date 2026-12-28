@@ -2,6 +2,10 @@
 
 <p align="center"><strong>🎬 Higgsfield &amp; LibTV のオープンソース代替 —— 💸 AI 動画制作コストを 1/10 に削減、🚀 100 万再生ヒットと 10 万ドル級ショートドラマを実現</strong></p>
 
+> [!TIP]
+> **☁️ インストール不要でショートドラマ・漫画動画を制作 — [OpenTV クラウド版](https://open-design.ai/studio/studios/tv?utm_source=github&utm_medium=referral&utm_campaign=repo_to_cloud&utm_content=opentv_top_ja) をブラウザで今すぐ体験。**
+> ローカル GPU や API キー設定なしで、200 以上の人気テンプレートをすぐリミックスできます。**[クラウド版を開く →](https://open-design.ai/studio/studios/tv?utm_source=github&utm_medium=referral&utm_campaign=repo_to_cloud&utm_content=opentv_top_ja)**
+
 <p align="center">
   <img src="docs/assets/readme/opentv-hero.ja.webp" width="100%" alt="OpenTV —— Higgsfield & LibTV のオープンソース代替。22 のローカル AI Agent と 1/10 コストのマルチモーダルモデルで、9:16 ショートドラマ・モーションコミック・AI 映像を制作。">
 </p>

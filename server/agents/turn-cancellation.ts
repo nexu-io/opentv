@@ -88,6 +88,24 @@ export class PendingTurnStarts {
   private readonly waiting = new Map<string, Set<PendingStartEntry>>();
   private readonly running = new Map<string, Set<PendingStartEntry>>();
   private readonly unconditionalStops = new Map<string, number>();
+  private readonly scopedStops = new Map<string, { count: number; failed: boolean; resume: AgentSession | null }>();
+
+  // A cancelled drain belongs to the session. Wait for every overlapping stop
+  // so a failed queue edit can veto recovery even if its stop finishes last.
+  beginScopedStop(key: string) {
+    const group = this.scopedStops.get(key) ?? { count: 0, failed: false, resume: null };
+    this.scopedStops.set(key, group);
+    group.count++;
+    return {
+      fail: () => { group.failed = true; },
+      finish: (resume: AgentSession | null) => {
+        if (resume) group.resume = resume;
+        if (--group.count > 0) return null;
+        this.scopedStops.delete(key);
+        return group.failed ? null : group.resume;
+      },
+    };
+  }
 
   beginUnconditionalStop(key: string): () => void {
     this.unconditionalStops.set(key, (this.unconditionalStops.get(key) ?? 0) + 1);
@@ -476,10 +494,11 @@ export async function stopAgentSession(
   // This stop also cancels an automatic drain whose next message reuses the ID.
   // Nothing else restarts the queue then.
   let cancelledAutoDrain = false;
-  let endedSnap: AgentSession | null = null;
+  const scopedStop = normalizedRequestId ? host.waitingStarts.beginScopedStop(key) : undefined;
+  let resumeSnap: AgentSession | null = null;
   // Read before the holds are released, so a matching retry stays blocked.
   const endedDuringStop = async () => {
-    endedSnap = await host.getMutableSession(projectId, id);
+    resumeSnap = await host.getMutableSession(projectId, id);
     return null;
   };
   const resumeQueue = (snap: AgentSession | null) => {
@@ -510,7 +529,6 @@ export async function stopAgentSession(
   if (expectedRequestId !== undefined) {
     if (!normalizedRequestId) return null;
     let cancelledPending = false;
-    let resumeSnap: AgentSession | null = null;
     let conflictRetries = 0;
     const onHoldCancel = (autoDrain?: boolean) => {
       cancelledPending = true;
@@ -602,11 +620,9 @@ export async function stopAgentSession(
         if (!promoted || promoted.projectId !== projectId || promoted.requestId !== normalizedRequestId) return null;
         break;
       }
-    } finally {
-      if (cancelledAutoDrain && resumeSnap) {
-        cancelledAutoDrain = false;
-        resumeQueue(resumeSnap);
-      }
+    } catch (error) {
+      scopedStop?.fail();
+      throw error;
     }
   } else {
     releaseKey = host.waitingStarts.beginUnconditionalStop(key);
@@ -707,7 +723,7 @@ export async function stopAgentSession(
   } finally {
     releaseKey?.();
     releaseRaw?.();
-    if (cancelledAutoDrain) resumeQueue(endedSnap);
+    if (scopedStop) resumeQueue(scopedStop.finish(cancelledAutoDrain ? resumeSnap : null));
   }
 }
 

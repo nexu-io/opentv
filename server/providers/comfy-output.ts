@@ -204,7 +204,7 @@ function declaresVideo({ filename, format }: ComfyHistoryOutputItem) {
 // Preview files can expire independently. Only fall back to them if no saved result succeeded.
 export async function collectComfyOutputs(
   items: ComfyHistoryOutputItem[], image: boolean, signal: AbortSignal | undefined,
-  download: (item: ComfyHistoryOutputItem) => Promise<{ buffer: Buffer; header: string | null; sourceUrl: string }>,
+  download: (item: ComfyHistoryOutputItem) => Promise<{ buffer: Buffer; header: string | null; sourceUrl: string; status: number }>,
 ) {
   const saved = items.filter(item => item.type !== 'input' && item.type !== 'temp');
   const previews = items.filter(item => item.type === 'temp');
@@ -226,9 +226,13 @@ export async function collectComfyOutputs(
         if (checkImageSlot) missingOutput ??= error;
         continue;
       }
-      const { buffer, header, sourceUrl } = file;
-      // An empty file can come from a placeholder node, so it is not a failed clip.
-      const failedClip = !image && isText(buffer) && (declaresVideo(item) || /^video\//i.test(header?.trim() ?? ''));
+      const { buffer, header, sourceUrl, status } = file;
+      const expectedClip = !image && (declaresVideo(item) || /^video\//i.test(header?.trim() ?? ''));
+      // An empty HTTP 200 can be a placeholder. Never substitute a later clip or preview for a 204/205.
+      if (expectedClip && (status === 204 || status === 205)) {
+        throw Object.assign(new Error('Local generation completed without usable video output'), { code: 'LOCAL_OUTPUT_INVALID' });
+      }
+      const failedClip = expectedClip && isText(buffer);
       const mimeType = image ? localOutputImageMime(buffer) : matchingComfyMime(buffer, header, filename);
       if (mimeType && !failedClip) {
         outputs.push({ buffer, mimeType, sourceUrl });

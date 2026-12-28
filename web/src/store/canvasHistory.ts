@@ -1,4 +1,4 @@
-import { normalizeGroups } from '../../../shared/canvas-groups.ts';
+import { defaultPadding, normalizeGroups } from '../../../shared/canvas-groups.ts';
 import type { CanvasDocument, CanvasGroup } from '@shared/types';
 import type { CanvasHistorySnapshot } from './useAppStore';
 
@@ -19,15 +19,44 @@ export function groupOwners(groups: CanvasDocument['groups']) {
   return owners;
 }
 
+const sides = ['left', 'top', 'right', 'bottom'] as const;
+
 // A member copy fills reserved space, so it changes margins without resizing
 // the frame. Put back each margin that nobody has changed since.
 function restorePadding(before: CanvasGroup['padding'], written: CanvasGroup['padding'], live: CanvasGroup['padding']) {
   if (!before || !written || !live) return live;
   const next = { ...live };
-  for (const side of ['left', 'top', 'right', 'bottom'] as const) {
+  for (const side of sides) {
     if (live[side] === written[side]) next[side] = before[side];
   }
   return next;
+}
+
+// A remote margin can equal the value written by an earlier group edit. Once a
+// resize is visible, keep that margin through the remaining undos or redos.
+export function remainingHistory(current: CanvasDocument, snapshot: CanvasHistorySnapshot, rest: CanvasHistorySnapshot[]) {
+  if (!snapshot.groupEdit || !rest.length) return rest;
+  const live = new Map(current.groups?.map(g => [g.id, g.padding]));
+  const resized = new Map<string, Partial<NonNullable<CanvasGroup['padding']>>>();
+  for (const { id, padding } of snapshot.groupEdit.groups) {
+    const saved = live.get(id);
+    if (!saved || !padding) continue;
+    for (const side of sides) {
+      if (saved[side] !== padding[side]) resized.set(id, { ...resized.get(id), [side]: saved[side] });
+    }
+  }
+  if (!resized.size) return rest;
+
+  // Pin both ends of each edit, including the first resize from the default margins.
+  const rebase = (group: CanvasGroup) => {
+    const margins = resized.get(group.id);
+    return margins ? { ...group, padding: { ...(group.padding ?? defaultPadding), ...margins } } : group;
+  };
+  return rest.map(entry => {
+    const edit = entry.groupEdit;
+    if (!edit || !edit.groups.some(g => resized.has(g.id))) return entry;
+    return { ...entry, groups: entry.groups?.map(rebase), groupEdit: { ...edit, groups: edit.groups.map(rebase) } };
+  });
 }
 
 export function restoreGroupEdit(current: CanvasDocument, snapshot: CanvasHistorySnapshot): CanvasHistorySnapshot {

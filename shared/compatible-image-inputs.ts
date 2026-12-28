@@ -35,7 +35,11 @@ export function compatibleImageCount(
   if (lock?.locked && entities && (node.type === 'video' || (mode !== 'upscale' && (sources.size || mode === 'text-to-image')))) {
     for (const id of lock.characterIds ?? []) {
       const entity = entities.find(item => item.id === id);
-      if (entity?.refAssetPath) sources.add(JSON.stringify([undefined, entity.refAssetPath]));
+      // Metadata cannot distinguish padding from a real suffix. Dispatch checks the resolved input count.
+      const raw = entity?.refAssetPath;
+      if (typeof raw === 'string' && raw.trim() && !sources.has(JSON.stringify([undefined, raw]))) {
+        sources.add(JSON.stringify([undefined, raw.trim()]));
+      }
       if (!entity?.refNodeId) continue;
       const refNode = canvas.nodes.find(item => item.id === entity.refNodeId);
       if (refNode?.type === 'image') addSource(refNode, refNode.data.outputAssets ?? []);

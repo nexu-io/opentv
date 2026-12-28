@@ -59,9 +59,20 @@ export function referenceBase(raw: string, protocol: ReferenceProtocol) {
   return url.href;
 }
 
+export function agnesApiBase(url: URL | null) {
+  if (!url || url.username || url.password || url.search || url.hash) return;
+  if (url.origin !== 'https://api.agnes-ai.cn' && url.origin !== 'https://apihub.agnes-ai.com') return;
+  const path = url.pathname.replace(/\/+$/, '');
+  // Saved /v1 channels can include empty delimiters. Root aliases must be bare.
+  if (path === '/v1' || (!path && !/[?#]/.test(url.href))) return url.origin + '/v1';
+}
+
 // Direct services have a fixed API root. Never rewrite relay paths or saved credential bindings.
 export function compatibleApiBase(raw: string) {
-  const host = URL.parse(raw)?.hostname;
+  const url = URL.parse(raw);
+  const agnes = agnesApiBase(url);
+  if (agnes) return agnes;
+  const host = url?.hostname;
   const protocol = host === 'api.dev.runwayml.com' ? 'runway-reference'
     : host === 'openrouter.ai' ? 'openrouter-reference' : undefined;
   if (!protocol) return raw;

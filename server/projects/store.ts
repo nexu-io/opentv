@@ -1,3 +1,4 @@
+import { canvasSaves } from './canvas-saves.ts';
 import { normalizeGroups } from '../../shared/canvas-groups.ts';
 import { withFileLock } from './project-file-lock.ts';
 import { LibraryWriter } from './library-lock.ts';
@@ -393,6 +394,9 @@ export class ProjectStore {
   }
 
   private readonly files = projectFiles(() => this.library.assertCurrent());
+
+  private readonly saves = canvasSaves(this.files.writeJsonAtomic);
+  readonly withPartialCanvasSave = this.saves.withPartialCanvasSave;
 
   private async writeNewCanvas(file: string, canvas: CanvasDocument) {
     await checkNewCanvasPath(file);
@@ -1058,25 +1062,9 @@ export class ProjectStore {
     });
     if (patch.edges && !options?.preserveLipsyncConflicts) validateNewLipsyncConnections(updated, existing.edges);
 
-    const nextCanvases = project.canvases.map((item) =>
-      item.id === canvasId
-        ? {
-            ...item,
-            name: updated.name,
-            nodeCount: updated.nodes.length,
-            updatedAt: now,
-          }
-        : item,
-    );
-
     this.notifyWrite(project.id);
     if (patch.nodes) await this.archiveRemovedTakes(project, existing.nodes, updated.nodes);
-    await this.files.writeJsonAtomic(absPath, updated, () => options?.onCanvasCommit?.(updated));
-    await this.files.writeJsonAtomic(path.join(project.rootDir, 'project.json'), {
-      ...project,
-      canvases: nextCanvases,
-      updatedAt: now,
-    });
+    await this.saves.save(project, absPath, updated, () => options?.onCanvasCommit?.(updated));
 
     return updated;
   }

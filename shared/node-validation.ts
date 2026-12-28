@@ -65,7 +65,7 @@ export type NodeValidationReasonCode =
   | 'video_flf_missing_first_frame'
   | 'video_flf_missing_last_frame'
   | 'FFMPEG_UNAVAILABLE' | 'UNSAFE_URL' | 'DOWNLOAD_FAILED'
-  | 'video_ref_missing_image' | 'video_ref_single_image'
+  | 'video_ref_missing_image' | 'video_ref_single_image' | 'video_ref_slot_limit' | 'video_ref_unfilled_slots'
   | 'video_ref_unsupported' | 'video_ref_https' | 'video_ref_local' | 'video_ref_invalid' | 'video_ref_role'
   | 'video_extend_missing_video'
   | 'video_upscale_missing_video' | 'video_upscale_url' | 'video_upscale_single' | 'video_upscale_unsupported'
@@ -391,10 +391,10 @@ export function formatMediaInputDiagnostics(
   };
 }
 
+const hasReferenceCopy = (code: string): code is keyof typeof referenceLinkCopy => Object.hasOwn(referenceLinkCopy, code);
 export function validationMessage(code: NodeValidationReasonCode, locale: NodeValidationLocale): string {
   if (code === 'video_ref_single_image') return singleImage[locale];
-  if (code === 'video_ref_https' || code === 'video_ref_local' || code === 'UNSAFE_URL' ||
-      code === 'DOWNLOAD_FAILED' || code === 'FFMPEG_UNAVAILABLE') return referenceLinkCopy[code][locale];
+  if (hasReferenceCopy(code)) return referenceLinkCopy[code][locale];
   const entry = VALIDATION_MESSAGES[code];
   return entry[locale] ?? (locale !== 'zh-CN' ? entry.en : entry.zh);
 }

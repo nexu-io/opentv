@@ -4,6 +4,9 @@ export function dialogueText(lines: SceneLine[]) {
   return lines.map(l => l.speakerName + '：' + l.text).join('\n');
 }
 
+// Subtracting shifted timestamps can put an exact 350 ms line just below the minimum.
+const DURATION_TOLERANCE_SEC = 1e-12;
+
 // Validate before the draft is committed or a project/paid job is created.
 export function lineProblem(lines: SceneLine[], seconds: number): string | undefined {
   let last = 0;
@@ -12,7 +15,7 @@ export function lineProblem(lines: SceneLine[], seconds: number): string | undef
       return '第 ' + (i + 1) + ' 句缺少说话人、台词或包含换行。';
     }
     if (!Number.isFinite(line.startSec) || !Number.isFinite(line.endSec) || line.startSec < last ||
-        line.endSec > seconds || line.endSec - line.startSec < 0.35) {
+        line.endSec > seconds || line.endSec - line.startSec < 0.35 - DURATION_TOLERANCE_SEC) {
       return '第 ' + (i + 1) + ' 句时间超出拍摄范围或与前句重叠。';
     }
     last = line.endSec;

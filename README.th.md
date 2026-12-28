@@ -2,6 +2,10 @@
 
 <p align="center"><strong>🎬 ทางเลือกโอเพนซอร์สแทน Higgsfield &amp; LibTV — 💸 ลดต้นทุนวิดีโอ AI ลง 10 เท่า, 🚀 ปั้นผลงานไวรัล 1 ล้านวิว และซีรีส์สั้นมูลค่า $100K</strong></p>
 
+> [!TIP]
+> **☁️ อยากสร้างซีรีส์สั้นและมังงะเคลื่อนไหวโดยไม่ต้องติดตั้งในเครื่อง? ลองใช้ [OpenTV บน OpenDesign Cloud](https://open-design.ai/studio/studios/tv?utm_source=github&utm_medium=referral&utm_campaign=repo_to_cloud&utm_content=opentv_top_th)**
+> รีมิกซ์เทมเพลตไวรัลกว่า 200 แบบได้ทันทีบนเบราว์เซอร์ ไม่ต้องใช้ GPU หรือตั้งค่า API key **[เปิด Cloud Studio →](https://open-design.ai/studio/studios/tv?utm_source=github&utm_medium=referral&utm_campaign=repo_to_cloud&utm_content=opentv_top_th)**
+
 <p align="center">
   <img src="docs/assets/readme/opentv-hero.webp" width="100%" alt="OpenTV — Open-Source Alternative to Higgsfield & LibTV. Direct 9:16 short dramas, motion comics, and AI films on an infinite canvas with 22 local AI agents and 1/10-cost multimodal models.">
 </p>

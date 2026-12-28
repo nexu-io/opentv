@@ -1,3 +1,4 @@
+import { checkMcpSaveFailure, checkNativeRecovery } from './helpers/mcp-save-failure.ts';
 import { turnLanguage } from '../server/agents/turn-language.ts';
 import { creationCases, mockSystemLanguage } from './helpers/creation-locales.ts';
 import { answerAppConfirmation } from './helpers/app-confirmation.ts';
@@ -1075,7 +1076,23 @@ test('native carries forward only its own write revision and refuses a concurren
   assert.deepEqual((await store.getCanvas(projectId, canvasId)).nodes.map(n => n.data.prompt), ['one', 'outside']);
 });
 
+for (const scenario of ['unchanged', 'moved', 'interrupted'] as const) {
+  test(`native get_canvas recovers after metadata failure (${scenario})`, async t => {
+    const { bind, server, session, store, canvas } = await fixture(t);
+    const guard = bind('auto');
+    await checkNativeRecovery(t, scenario, store, canvas, (name, args) =>
+      server.agentRuntime.executeNativeTool(session, name, args, guard));
+  });
+}
+
 for (const failedWrite of ['canvas', 'project'] as const) {
+  test(`MCP respects the canvas replacement boundary when the ${failedWrite} write fails`, async t => {
+    const { bind, mcp, store, canvas } = await fixture(t);
+    const guard = bind('auto');
+    const update = (prompt: string) => mcp(guard, 'update_node', { nodeId: 'two', prompt });
+    await checkMcpSaveFailure(t, failedWrite, store, canvas, guard, update);
+  });
+
   test(`stage cleanup tracks only committed changes when the ${failedWrite} write fails`, async t => {
     const { bind, mcp, store, projectId, canvasId } = await fixture(t);
     const { canvas } = await store.addNode(projectId, canvasId, { id: 'stage', type: 'stage3d', data: { prompt: 'legacy' } });

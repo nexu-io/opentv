@@ -112,6 +112,41 @@ test('the Node pool starts listed long files first and never runs live cases', t
   assert.match(readFileSync(join(box.cwd, 'artifacts/node.tap'), 'utf8'), /^# fail 0$/m);
 });
 
+test('the Node pool flags a file that exits successfully without a summary', t => {
+  const box = sandbox(t);
+  box.fixture('complete', '');
+  box.fixture('incomplete', 'process.exit(0);');
+  const result = box.run();
+  assert.equal(result.status, 0);
+  assert.match(result.stderr, /::warning::Incomplete Node test report: tests\/agents\/incomplete\.test\.ts/);
+  assert.doesNotMatch(result.stderr, /\/complete\.test\.ts/);
+});
+
+test('the Node pool reports completed cases and the last failure despite an open handle', t => {
+  const box = sandbox(t);
+  Object.assign(box.env, { OPENTV_TEST_FILE_TIMEOUT_MS: '10000' });
+  writeFileSync(join(box.cwd, 'tests/agents/bulk.test.ts'), `
+    import { test } from 'node:test';
+    import { appendFileSync } from 'node:fs';
+    setInterval(() => {}, 1000);
+    for (let i = 1; i <= 4000; i++) {
+      test('case-' + i, () => {
+        appendFileSync('completed', i + '\\n');
+        if (i === 4000) throw new Error('last case failed');
+      });
+    }
+  `);
+  const result = box.run();
+  assert.equal(result.status, 1);
+  assert.doesNotMatch(result.stderr, /Incomplete Node test report/);
+  const completed = readFileSync(join(box.cwd, 'completed'), 'utf8').trim().split('\n');
+  assert.equal(completed.length, 4000);
+  const tap = readFileSync(join(box.cwd, 'artifacts/node.tap'), 'utf8');
+  assert.match(tap, /^not ok \d+ - case-4000$/m);
+  const reported = Array.from(tap.matchAll(/^(?:not )?ok \d+ - case-(\d+)$/gm), match => match[1]);
+  assert.deepEqual(reported, completed);
+});
+
 test('a hung Node file is stopped and fails the run', t => {
   const box = sandbox(t);
   Object.assign(box.env, { OPENTV_TEST_FILE_TIMEOUT_MS: '2000' });
@@ -151,6 +186,35 @@ test('isolated retries report recovered files and never re-run healthy siblings'
   assert.equal(box.attempts('crash'), 2);
   assert.equal(box.attempts('healthy'), 1);
   assert.match(readFileSync(box.summary, 'utf8'), /FLAKY tests\/agents\/crash.test.ts/);
+});
+
+test('a browser worker reports the last crash and every result on the isolated retry', t => {
+  const box = sandbox(t);
+  Object.assign(box.env, { OPENTV_TEST_FILE_TIMEOUT_MS: '10000' });
+  writeFileSync(join(box.cwd, 'tests/agents/browser-bulk.test.ts'), `
+    // launchBrowser
+    import { test } from 'node:test';
+    import { appendFileSync, existsSync } from 'node:fs';
+    const first = !existsSync('browser-bulk');
+    appendFileSync('browser-bulk', 'x');
+    setInterval(() => {}, 1000);
+    for (let i = 1; i <= 4000; i++) {
+      test('case-' + i, () => {
+        if (first && i === 4000) throw new Error('Page crashed!');
+      });
+    }
+  `);
+  const result = box.run();
+  assert.equal(box.attempts('browser-bulk'), 2, 'the last failure should trigger one retry');
+  assert.equal(result.status, 0, result.stderr);
+  const expected = Array.from({ length: 4000 }, (_, index) => String(index + 1));
+  for (const group of ['browser', 'retry-0']) {
+    const tap = readFileSync(join(box.env.OPENTV_TEST_ARTIFACTS, group + '.tap'), 'utf8');
+    const ids = Array.from(tap.matchAll(/^(?:not )?ok \d+ - case-(\d+)$/gm), match => match[1]);
+    assert.deepEqual(ids, expected, group);
+    if (group === 'browser') assert.match(tap, /^not ok \d+ - case-4000$/m);
+    else assert.match(tap, /^ok \d+ - case-4000$/m);
+  }
 });
 
 test('persistent startup failures stop after one retry, assertions and selector timeouts get none', t => {

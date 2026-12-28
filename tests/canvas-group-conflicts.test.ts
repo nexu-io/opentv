@@ -219,6 +219,94 @@ test('undo and redo of member duplication preserve a later remote resize', async
   assert.ok(await canvasSaves.flushAll());
 });
 
+test('a remote resize survives undoing a local resize between two member copies', async t => {
+  const { state, copied, resized, canvasSaves } = await duplicateInResizedGroup(t);
+  const first = copied.groups![0];
+  state.editGroups([{ ...first, padding: resized.padding }]);
+  state.duplicateNode('1');
+  assert.ok(await canvasSaves.flushAll());
+  const second: CanvasDocument = state.getActiveCanvas();
+  const owner = second.groups![0];
+  const padding = resizePadding(owner, 'se', 564, 0);
+  assert.deepEqual(padding, resized.padding);
+  const canvas = { ...second, revision: 'two', groups: [{ ...owner, padding }] };
+  state.handleAppEvent({ type: 'canvas:updated', projectId: 'p', canvasId: 'a', payload: { canvas } });
+
+  // Undo both copies and both resizes, including the first resize from implicit padding.
+  for (const count of [3, 3, 2, 2]) {
+    state.undo();
+    const [group] = state.getActiveCanvas().groups;
+    assert.equal(group.nodeIds.length, count);
+    assert.deepEqual(group.padding, padding);
+  }
+  for (let i = 0; i < 4; i++) {
+    state.redo();
+    assert.deepEqual(state.getActiveCanvas().groups[0].padding, padding);
+  }
+  assert.deepEqual(state.getActiveCanvas().groups, canvas.groups);
+  assert.ok(await canvasSaves.flushAll());
+});
+
+test('undoing a local resize keeps a remote margin equal to the preceding copy', async t => {
+  const { state, copied, canvasSaves } = await duplicateInResizedGroup(t);
+  const owner = copied.groups![0];
+  state.editGroups([{ ...owner, padding: resizePadding(owner, 'se', 200, 0) }]);
+  assert.ok(await canvasSaves.flushAll());
+  const canvas = { ...copied, updatedAt: '2099-01-01', revision: 'two' };
+  state.handleAppEvent({ type: 'canvas:updated', projectId: 'p', canvasId: 'a', payload: { canvas } });
+  state.undo();
+  state.undo();
+  const [restored] = state.getActiveCanvas().groups;
+  assert.deepEqual(restored.nodeIds, ['0', '1']);
+  assert.deepEqual(restored.padding, owner.padding);
+  assert.ok(await canvasSaves.flushAll());
+});
+
+for (const widthChange of [563, 564, 565, -564]) {
+  const redo = widthChange < 0;
+  test(`${redo ? 'redo' : 'undo'} keeps remote padding across two member copies (width change ${widthChange})`, async t => {
+    const { useAppStore, api, canvasSaves } = await loadCanvasStore(t);
+    const owner = group('A', '0');
+    let disk = scene(owner);
+    disk.nodes = disk.nodes.slice(0, 1);
+    const [initial] = groupFrames([owner], disk.nodes, {});
+    owner.padding = resizePadding(owner, 'se', 4100 - initial.width, 0);
+    api.saveCanvas = async (_: string, canvas: CanvasDocument) => (disk = structuredClone(canvas));
+    useAppStore.setState({ activeProjectId: 'p', activeCanvasId: 'a', canvases: { 'p:a': disk }, refreshCanvasMediaHealth: async () => {} });
+    const state = useAppStore.getState();
+    state.duplicateNode('0');
+    state.duplicateNode('0');
+    if (redo) {
+      state.undo();
+      state.undo();
+    }
+    assert.ok(await canvasSaves.flushAll());
+    const remote = structuredClone(disk);
+    remote.updatedAt = '2099-01-01';
+    const padding = resizePadding(remote.groups![0], 'se', widthChange, 300);
+    remote.groups![0].padding = padding;
+    state.handleAppEvent({ type: 'canvas:updated', projectId: 'p', canvasId: 'a', payload: { canvas: remote } });
+
+    for (let i = 0; i < 2; i++) {
+      if (redo) state.redo();
+      else state.undo();
+      assert.ok(await canvasSaves.flushAll());
+      assert.deepEqual(disk.groups![0].padding, padding);
+    }
+    if (!redo) {
+      const loose = { ...scene().nodes[1], position: { x: 9000, y: 0 } };
+      const dropped = { ...loose, position: { x: 3500, y: 0 } };
+      assert.deepEqual(droppedGroups(disk.groups!, [...disk.nodes, loose], [...disk.nodes, dropped], {})[0].nodeIds, ['0']);
+    }
+    for (let i = 0; i < 2; i++) {
+      if (redo) state.undo();
+      else state.redo();
+    }
+    assert.ok(await canvasSaves.flushAll());
+    assert.deepEqual(disk.groups, remote.groups);
+  });
+}
+
 test('undoing a node deletion restores its membership alongside remote additions', async t => {
   const { useAppStore, api, canvasSaves } = await loadCanvasStore(t);
   let disk = scene(group('A', '0', '1'));

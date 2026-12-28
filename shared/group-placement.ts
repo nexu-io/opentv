@@ -1,9 +1,10 @@
 import { getNodeDimensions } from './canvas-graph.ts';
+import { defaultPadding } from './canvas-groups.ts';
 import type { CanvasGroup, CanvasNode } from './types.ts';
 
 export type Measurements = Record<string, { width?: number; height?: number }>;
 
-export const defaultPadding = { top: 76, left: 72, right: 72, bottom: 48 };
+export { defaultPadding };
 
 export function clampPadding(value: number, min = 12) {
   return Math.min(100000, Math.max(min, value));

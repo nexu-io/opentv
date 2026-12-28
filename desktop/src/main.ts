@@ -25,7 +25,6 @@ import { toastRequest, updateReadiness } from './updateActivation.ts';
 import { createDesktopTracker } from './desktopTracking.ts';
 import { createSessionHealth } from './sessionHealth.ts';
 import { splashUrl, startupPaths } from './startup.ts';
-import { startMemorySampler } from './memory-sampler.ts';
 import { cacheController } from './compile-cache.ts';
 import type { createUpdateTracking } from './updateTracking.ts';
 import type { UpdateBanner } from './updateBanner.ts';
@@ -994,9 +993,10 @@ void app.whenReady().then(async () => {
   ({ menuTemplate } = await import('./menuTemplate.ts'));
   registerIpc();
   installMenu();
-  if (performanceTracker) {
+  if (performanceTracker) void import('./memory-sampler.ts').then(({ startMemorySampler }) => {
+    if (shutdown.active) return;
     app.on('will-quit', startMemorySampler(performanceTracker, () => app.getAppMetrics(), () => sidecar.readRss()));
-  }
+  }).catch(() => diagnostics.logger.log('main', 'warn', 'memory_sampler_unavailable'));
   // Only cross-version confirmations need tracking before the first check.
   const pendingUpdate = ['pending-update.json', 'pending-update-results.json'].some(file => existsSync(path.join(profile, file)));
   await Promise.all([openMainWindow(startupPreferences, true), pendingUpdate && initializeUpdates()]);

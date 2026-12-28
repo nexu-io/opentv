@@ -113,6 +113,7 @@ function run(group, batch, concurrency, classify = false) {
     JSON.stringify({ files: batch, concurrency, timeout, skip: liveCases, tapFile: dir && join(dir, group + '.tap') }),
   ] : [
     '--experimental-strip-types', '--test', '--test-force-exit',
+    '--import', new URL('./test-worker-stdio.mjs', import.meta.url).href,
     '--test-timeout=' + timeout,
     '--test-concurrency=' + concurrency,
     '--test-skip-pattern=' + liveCases.join('|'),

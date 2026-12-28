@@ -18,6 +18,7 @@ export type TemplateInput = CanvasGraph & Pick<WorkflowTemplate, 'name'> &
   Partial<Pick<WorkflowTemplate, 'id' | 'description' | 'category' | 'aspectRatio' | 'tags'>>;
 
 export const defaultGroupColor = '#3b82f6';
+export const defaultPadding = { top: 76, left: 72, right: 72, bottom: 48 };
 
 export function createGroupId() {
   const id = globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;

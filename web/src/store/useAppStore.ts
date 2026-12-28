@@ -25,7 +25,7 @@ import { canvasPersistence, matchesSavedCanvas } from './canvasPersistence';
 import { recoveryFields, type CanvasDraft, type DraftKey } from './canvasDrafts';
 import { watchCanvasCache, withoutCanvases } from './canvasCache';
 import { canvasUpdate, nodeSelectionChange, rememberCanvasBase } from './canvasBase';
-import { groupHistory, restoreGroupEdit } from './canvasHistory';
+import { groupHistory, remainingHistory, restoreGroupEdit } from './canvasHistory';
 import { canvasSaves as standaloneSaves, createCanvasSaves } from './canvasSaves';
 import {
   isSessionSnapshotStale,
@@ -1318,8 +1318,8 @@ function createAppStore(
       fields: target.fields && recoveryFields(current),
       nodes: current.nodes, edges: current.edges, groups: current.groups,
     });
-    const nextPast = undo ? past.slice(0, -1) : [...past, inverse].slice(-50);
-    const nextFuture = undo ? [inverse, ...future].slice(0, 50) : future.slice(1);
+    const nextPast = undo ? remainingHistory(current, snapshot, past.slice(0, -1)) : [...past, inverse].slice(-50);
+    const nextFuture = undo ? [inverse, ...future].slice(0, 50) : remainingHistory(current, snapshot, future.slice(1));
     const { nodes, edges, groups = [], fields } = structuredClone(target);
     const restored = {
       ...current,
