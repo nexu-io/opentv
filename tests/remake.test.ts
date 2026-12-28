@@ -10,6 +10,7 @@ import { after, before, test, type TestContext } from 'node:test';
 import { promisify } from 'node:util';
 import { Hono } from 'hono';
 import { PNG } from 'pngjs';
+import { webp } from './fixtures/local-output.ts';
 import { pngChunk } from './fixtures/media.ts';
 import { parse } from 'yaml';
 import { REPO_ROOT } from '../server/paths.ts';
@@ -211,9 +212,15 @@ for (const format of ['png', 'jpeg', 'webp']) {
   for (const code of ['EBUSY', 'EPERM']) {
     test(`cast registers and serves a ${format} portrait after Windows ${code}`, async t => {
       const f = await fixture(t);
-      const file = path.join(f.root, 'source.' + format);
-      await exec(ffmpeg, ['-i', path.join(dir, 'ref.png'), '-frames:v', '1', file]);
-      const source = await readFile(file);
+      // FFmpeg can always decode WebP, but its encoder is optional.
+      let source = webp;
+      let size = [1, 1];
+      if (format !== 'webp') {
+        const file = path.join(f.root, 'source.' + format);
+        await exec(ffmpeg, ['-i', path.join(dir, 'ref.png'), '-frames:v', '1', file]);
+        source = await readFile(file);
+        size = [128, 96];
+      }
       f.provider.generateImage = async () => media(source, 'image/' + format);
       const rename = files.rename;
       const attempts: string[] = [];
@@ -238,7 +245,7 @@ for (const format of ['png', 'jpeg', 'webp']) {
       const photo = await f.app.request(cast.item.imageUrl);
       assert.equal(photo.status, 200);
       const decoded = PNG.sync.read(Buffer.from(await photo.arrayBuffer()));
-      assert.deepEqual([decoded.width, decoded.height], [128, 96]);
+      assert.deepEqual([decoded.width, decoded.height], size);
     });
   }
 }
