@@ -7,7 +7,7 @@ import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { it, beforeEach, type TestContext } from 'node:test';
 import { isolateLocalWorkflows } from './helpers/local-workflows.ts';
-import { makeValidPng } from './fixtures/media.ts';
+import { makeValidPng, VALID_MP4_BUFFER } from './fixtures/media.ts';
 import { generateLocalImage, generateLocalVideo } from '../server/providers/local-video.ts';
 import { localDiagnostics } from '../server/providers/local-diagnostics.ts';
 import { formatUserError } from '../web/src/utils/errorDisplay.ts';
@@ -401,26 +401,32 @@ it('keeps the previous clip when a ComfyUI video download returns an error docum
   assert.deepEqual((await retry()).outputs.map(o => o.buffer), [mp4, mp4]);
 });
 
+async function savedClipBatch(t: TestContext, engine: string, status: number, type: Candidate[4]) {
+  const dir = await mkdtemp(join(tmpdir(), 'comfy-clips-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const paths = ['take.mp4', 'take-2.mp4', 'take-3.mp4'].map(name => join(dir, name));
+  // A one-byte payload in an MP4 free box distinguishes each valid take.
+  const clip = (id: number) => Buffer.concat([VALID_MP4_BUFFER, Buffer.from('0000000966726565', 'hex'), Buffer.from([id])]);
+  const previous = paths.map((_, i) => clip(i));
+  const clips = paths.map((_, i) => clip(i + 10));
+  await Promise.all(paths.map((path, i) => writeFile(path, previous[i])));
+  const files: Candidate[] = clips.map((body, i) => [i + '.mp4', body, 'video/mp4', status, type]);
+  const { baseUrl } = await workflow(t, files);
+  const service = new ProviderService(join(dir, 'config.json'));
+  const id = 'local-minimax-h3';
+  await service.upsertProvider({ id, kind: 'local-video', name: 'Test', enabled: true, baseUrl, notes: 'engine=' + engine });
+  const run = () => service.generateVideo({
+    model: 'local-h3', prompt: 'blue', providerId: id, requiredProviderId: id, saveToPath: paths[0],
+  });
+  const saved = () => Promise.all(paths.map(path => readFile(path)));
+  return { paths, previous, clips, files, run, saved };
+}
+
 for (const engine of ['comfyui', 'freevideo']) {
   for (const type of [undefined, null, 'output']) {
     for (const status of [200, 206]) {
       it(`${engine} leaves all saved clips intact when one of them is an error page (type ${type}, HTTP ${status})`, async t => {
-        const dir = await mkdtemp(join(tmpdir(), 'comfy-clips-'));
-        t.after(() => rm(dir, { recursive: true, force: true }));
-        const paths = ['take.mp4', 'take-2.mp4', 'take-3.mp4'].map(name => join(dir, name));
-        const clip = (id: number) => Buffer.concat([mp4, Buffer.from([id])]);
-        const previous = paths.map((_, i) => clip(i));
-        const clips = paths.map((_, i) => clip(i + 10));
-        await Promise.all(paths.map((path, i) => writeFile(path, previous[i])));
-        const files: Candidate[] = clips.map((body, i) => [i + '.mp4', body, 'video/mp4', status, type]);
-        const { baseUrl } = await workflow(t, files);
-        const service = new ProviderService(join(dir, 'config.json'));
-        const id = 'local-minimax-h3';
-        await service.upsertProvider({ id, kind: 'local-video', name: 'Test', enabled: true, baseUrl, notes: 'engine=' + engine });
-        const run = () => service.generateVideo({
-          model: 'local-h3', prompt: 'blue', providerId: id, requiredProviderId: id, saveToPath: paths[0],
-        });
-        const saved = () => Promise.all(paths.map(path => readFile(path)));
+        const { paths, previous, clips, files, run, saved } = await savedClipBatch(t, engine, status, type);
         for (const slot of [0, 1]) {
           for (const [body, mime] of [
             [Buffer.from('<html>private-detail</html>'), 'text/html'],
@@ -446,6 +452,30 @@ for (const engine of ['comfyui', 'freevideo']) {
     }
   }
 }
+
+for (const engine of ['comfyui', 'freevideo']) {
+  for (const status of [204, 205]) {
+    for (const slot of [0, 1]) {
+      it(`${engine} preserves all takes on HTTP ${status} at slot ${slot} and saves a complete retry`, async t => {
+        const { previous, clips, files, run, saved } = await savedClipBatch(t, engine, 200, 'output');
+        const valid = files[slot];
+        files[slot] = [valid[0], Buffer.alloc(0), undefined, status, 'output'];
+        await assert.rejects(run(), { code: 'LOCAL_OUTPUT_INVALID' });
+        assert.deepEqual(await saved(), previous);
+        files[slot] = valid;
+        await run();
+        assert.deepEqual(await saved(), clips);
+      });
+    }
+  }
+}
+
+it('does not substitute a preview when the saved clip explicitly has no content', async t => {
+  await assert.rejects(generateLocalVideo(await workflow(t, [
+    ['clip.mp4', Buffer.alloc(0), 'video/mp4', 204, 'output'],
+    ['preview.mp4', VALID_MP4_BUFFER, 'video/mp4', 200, 'temp'],
+  ])), { code: 'LOCAL_OUTPUT_INVALID' });
+});
 
 it('keeps a clip next to a container it cannot recognize', async t => {
   // mkvmerge writes short sizes, so the start of the file can have no zero byte.

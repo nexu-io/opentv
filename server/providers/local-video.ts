@@ -510,7 +510,7 @@ async function runComfyPromptAndDownload(opts: {
       throw localResponseError(viewRes.status, `Failed to download local output (HTTP ${viewRes.status})`, 'output');
     }
     const header = viewRes.headers.get('content-type');
-    return { buffer: Buffer.from(await viewRes.arrayBuffer()), header, sourceUrl };
+    return { buffer: Buffer.from(await viewRes.arrayBuffer()), header, sourceUrl, status: viewRes.status };
   });
   await opts.onProgress?.('Local generation complete');
   return { outputs, predictionId: promptId };
