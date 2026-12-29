@@ -107,6 +107,8 @@ Sudah termasuk mesin lokal bawaan, pemilih folder native, dan deteksi otomatis a
 
 [Semua versi, catatan rilis, dan unduhan cadangan](https://github.com/nexu-io/opentv/releases)
 
+Versi setelah 0.1.16 memerlukan macOS 13 (Ventura) atau yang lebih baru. Di macOS 12, gunakan 0.1.16.
+
 Untuk menjalankan dari kode sumber, instal **Node.js `>= 22.19.0`** dan **FFmpeg / FFprobe** (`brew install ffmpeg` di macOS).
 
 ```sh

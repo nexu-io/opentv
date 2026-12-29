@@ -103,6 +103,8 @@ Incluye un motor local integrado, selector nativo de carpetas y detección autom
 
 [Todas las versiones, notas de lanzamiento y descargas alternativas](https://github.com/nexu-io/opentv/releases)
 
+Las versiones posteriores a la 0.1.16 requieren macOS 13 (Ventura) o una versión más reciente. En macOS 12, usa la 0.1.16.
+
 Para ejecutar desde el código fuente, instala **Node.js `>= 22.19.0`** y **FFmpeg / FFprobe** (`brew install ffmpeg` en macOS).
 
 ```sh

@@ -107,6 +107,8 @@
 
 [모든 버전, 릴리스 노트 및 대체 다운로드](https://github.com/nexu-io/opentv/releases)
 
+0.1.16 이후 버전은 macOS 13(Ventura) 이상이 필요합니다. macOS 12에서는 0.1.16 버전을 사용하세요.
+
 소스에서 실행하려면 **Node.js `>= 22.19.0`** 및 **FFmpeg / FFprobe** (macOS: `brew install ffmpeg`)가 필요합니다.
 
 ```sh
