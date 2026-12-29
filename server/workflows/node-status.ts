@@ -26,6 +26,7 @@ export function retainOrderState(incoming: CanvasNode, previous: CanvasNodeData,
     const truncated = history && sent && history.length > sent.length &&
       sent.every((take, index) => take.id === history[index].id);
     return { ...incoming, data: { ...data, status, errorMessage, errorCode, batchWarning, videoOrderCheck,
+      ...(previous.stale && !data.stale && { stale: true, staleReason: previous.staleReason, staleSince: previous.staleSince }),
       ...(truncated && { takeHistory: history, activeTakeIndex: previous.activeTakeIndex }) } };
   }
   if (data.batchWarning === batchWarning && data.videoOrderCheck === videoOrderCheck) return incoming;
