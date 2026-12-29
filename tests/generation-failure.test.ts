@@ -246,6 +246,7 @@ test('failure_reason separates runtime failures without changing their category'
     [new OpenDesignMediaError('video', 409, '{"error":{"code":"request_state_unknown"}}'), 'order_unconfirmed'],
     [new VideoSubmissionUnknownError(), 'order_unconfirmed'],
     [new Error('ImagineArt submission outcome unknown. Check the provider before starting a new order.'), 'order_unconfirmed'],
+    [new Error('ImagineArt submission result is unknown: private'), 'order_unconfirmed'],
     [new Error('Submission unconfirmed. Check Runway before starting a new task.'), 'order_unconfirmed'],
     [new OpenDesignMediaError('video', 402, 'private'), 'upstream_rejected', 'insufficient_balance'],
     [new OpenDesignMediaError('video', 429, 'private'), 'upstream_rejected', 'rate_limit'],

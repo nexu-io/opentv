@@ -285,6 +285,10 @@ describe('formatUserError', () => {
         '生成模式或参数与当前模型不兼容，请检查所选模式、输入素材或切换模型后重试',
       );
     }
+    assert.equal(
+      formatUserError(createOpenDesignTaskFailureError('video', 'expired', 'invalid_request').message, 'zh-CN', { context: 'node' }),
+      '生成模式或参数与当前模型不兼容，请检查所选模式、输入素材或切换模型后重试',
+    );
     for (const error of [{ code: 'server_busy', message: 'invalid_request' }, { code: 'provider_error', invalid_request: false }]) {
       assert.equal(
         formatUserError(createOpenDesignTaskFailureError('video', 'failed', error).message, 'zh-CN', { context: 'node' }),
