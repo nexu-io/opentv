@@ -301,9 +301,18 @@ test('failure_site names our own code and never quotes the message or a user pat
   assert.equal(at(`    at run (${home}/plugins/private.mjs:1:1)`), undefined);
   // A message can contain text that looks like a frame.
   assert.equal(at('    at real (/app/server/index.ts:5:6)', 'x\n    at private (/a/server/private.ts:1:1)'), 'real@index.ts:5:6');
-  const rewritten = new Error('x\n    at private (/a/server/private.ts:1:1)');
-  rewritten.message = 'changed';
-  assert.deepEqual(failureSite({ outcome: 'failure', error: rewritten }), {});
+  for (const message of ['changed', 'failed', 'to', '']) {
+    const rewritten = new Error('failed to load\n    at private (/a/server/private.ts:1:1)');
+    void rewritten.stack;
+    rewritten.message = message;
+    assert.deepEqual(failureSite({ outcome: 'failure', error: rewritten }), {}, message);
+  }
+  const coded = (stack: string, message: string) => failureSite({ outcome: 'failure', error: Object.assign(new Error(message), { stack }) }).failure_site;
+  assert.equal(coded('Error\n    at read (/app/server/a.ts:3:4)', ''), 'read@a.ts:3:4');
+  assert.equal(coded('TypeError [ERR_X]: bad\n    at read (/app/server/a.ts:3:4)', 'bad'), 'read@a.ts:3:4');
+  assert.equal(coded('Error: bad\r\n    at read (/app/server/a.ts:3:4)\r\n    at caller (/app/server/b.ts:1:2)', 'bad'), 'read@a.ts:3:4');
+  const unreadable = Object.defineProperty(new Error('x'), 'stack', { get() { throw new TypeError('no stack'); } });
+  assert.deepEqual(failureSite({ outcome: 'failure', error: unreadable }), {});
 
   const { tracker, events } = recording(t);
   const error = createOpenDesignTaskFailureError('video', 'failed', { code: 'provider_error', message: 'private' });
