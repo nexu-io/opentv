@@ -244,3 +244,37 @@ test('history intent survives coalescing and a conflict retry, then stops at its
   assert.equal(state.getActiveCanvas().name, 'Remote');
   assert.partialDeepStrictEqual(state.getActiveCanvas().nodes[0].data, { prompt: 'original', label: 'after dispatch' });
 });
+
+for (const slot of [1, 4]) for (const complete of [true, false]) {
+  test('Jobs preserves an implicit ' + (complete ? 'complete' : 'partial') + ' video selection at slot ' + slot, async t => {
+    const f = await replacement(t, 'video', slot, complete);
+    const [id, cid] = f.args;
+    const { nodes } = await f.store.getCanvas(id, cid);
+    delete nodes[0].data.activeTakeIndex;
+    await f.store.updateCanvas(id, cid, { nodes });
+    const keys = f.keys();
+    const order = async () => (await f.store.getProject(id)).videoOrders!.find(item => item.id === f.orderId)!;
+    const { taskId } = await order();
+    const result = await f.app.request('/api/projects/' + id + '/video-orders/' + f.orderId + '/recover', { method: 'POST' });
+    assert.equal(result.status, 200, await result.text());
+    const latest = await f.store.getCanvas(id, cid);
+    // Undo sends the pre-recovery snapshot with the current revision.
+    const save = await f.app.request(f.url.split('/nodes/')[0], { method: 'PUT', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ expectedRevision: latest.revision, nodes }) });
+    assert.equal(save.status, 200, await save.text());
+    const saved = await f.selection();
+    assert.equal(saved.takeHistory?.at(-1)?.id, f.takeId);
+    const index = f.before.takeHistory!.length;
+    for (const data of [latest.nodes[0].data, saved]) {
+      assert.equal(data.activeTakeIndex, index - 1);
+      assert.deepEqual(data.outputAssets, f.before.outputAssets);
+      assert.equal(data.status, f.before.status);
+    }
+    const { node } = await f.reopen().selectNodeTake(...f.args, index);
+    assert.deepEqual(node.data.outputAssets, saved.takeHistory![index].outputAssets);
+    const receipt = await order();
+    assert.equal(receipt.taskId, taskId);
+    assert.equal(receipt.status, 'saved');
+    assert.deepEqual(f.keys(), keys);
+  });
+}

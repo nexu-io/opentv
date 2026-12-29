@@ -64,7 +64,9 @@ during dependency installation, with a retry on the first platform link.
 
 The local server starts with shell and fixed system proxy settings while
 Electron resolves the active API host's HTTP and HTTPS routes, including
-PAC. IPC readiness, the local UI, settings and project list do not wait.
+PAC. IPC readiness, the local UI, settings, project list, home draft and
+project creation or linking do not wait. `proxy_wait` in the startup timing log records
+how long the answer took.
 When Chromium has not answered yet, remote API work and signed configuration
 refresh wait for a routing decision. The two-second lookup deadline starts
 after Electron is ready. An incomplete first lookup retries immediately
