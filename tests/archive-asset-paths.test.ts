@@ -6,10 +6,11 @@ import { test, type TestContext } from 'node:test';
 import JSZip from 'jszip';
 import { makeValidPng } from './fixtures/media.ts';
 import { exportProjectZip, importProjectZip } from '../server/projects/archive.ts';
-import { lightweightAssets } from '../server/projects/archive-output.ts';
+import { captureFirstEditImages, lightweightAssets, rewriteCanvasEditSources } from '../server/projects/archive-output.ts';
 import { ProjectStore } from '../server/projects/store.ts';
 import { resolveEditInputs } from '../server/workflows/image-inputs.ts';
 import { NodeValidationError } from '../shared/node-validation.ts';
+import type { CanvasDocument, CanvasEdge, CanvasNode } from '../shared/types.ts';
 
 async function fixture(t: TestContext) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'archive-paths-'));
@@ -780,4 +781,42 @@ test('lightweight export keeps obsolete masks and expansions inactive when anoth
 
     current = imported.project;
   }
+});
+
+test('edit sources follow the first connected image and read each edge a fixed number of times', () => {
+  const createdAt = '2026-01-01T00:00:00.000Z';
+  const count = 200;
+  const image = (id: string, data: Partial<CanvasNode['data']>): CanvasNode => ({
+    id, type: 'image', position: { x: 0, y: 0 }, data: { label: id, nodeType: 'image', status: 'idle', ...data },
+  });
+  const picture = { x: 0, y: 0, width: 1, height: 1 };
+  const nodes: CanvasNode[] = [];
+  const edges: CanvasEdge[] = [];
+  let reads = 0;
+  const connect = (source: string, target: string) => edges.push({
+    id: `${source}-${target}`, source, get target() { reads++; return target; },
+  });
+  for (let i = 0; i < count; i++) {
+    for (const input of ['first', 'second']) {
+      const relativePath = `assets/${input}-${i}.png`;
+      nodes.push(image(`${input}-${i}`, {
+        outputAssets: [{ id: relativePath, name: relativePath, kind: 'image', relativePath, createdAt }],
+      }));
+    }
+    nodes.push(image(`edited-${i}`, { imageExpand: { source: `assets/first-${i}.png`, picture, crop: picture } }));
+    // Node order decides which input is first, not edge order.
+    connect(`second-${i}`, `edited-${i}`);
+    connect('missing', `edited-${i}`);
+    connect(`first-${i}`, `edited-${i}`);
+  }
+  const canvas: CanvasDocument = { id: 'c', projectId: 'p', name: 'Canvas', nodes, edges, createdAt, updatedAt: createdAt };
+
+  const originals = captureFirstEditImages(canvas);
+  assert.deepEqual(originals.filter(Boolean).map(ref => ref!.relativePath),
+    Array.from({ length: count }, (_, i) => `assets/first-${i}.png`));
+  for (const node of nodes) for (const ref of node.data.outputAssets ?? []) ref.relativePath = `renamed/${ref.id}`;
+  rewriteCanvasEditSources(canvas, originals);
+  assert.deepEqual(nodes.flatMap(node => node.data.imageExpand?.source ?? []),
+    Array.from({ length: count }, (_, i) => `renamed/assets/first-${i}.png`));
+  assert.ok(reads <= edges.length * 6, `${reads} reads for ${edges.length} edges`);
 });

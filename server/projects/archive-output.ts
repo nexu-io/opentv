@@ -68,26 +68,43 @@ export interface EditSourceRef {
   sourceProjectId?: string;
 }
 
-function firstImageInput(canvas: CanvasDocument, node: CanvasNode): AssetRef | undefined {
-  if (node.type !== 'image') return undefined;
+type IncomingImageEdge = { edge: CanvasEdge; entry: { node: CanvasNode; index: number } };
+
+// Incoming edges per target, in the node order of their sources.
+function incomingEdges(canvas: CanvasDocument) {
   const byId = new Map(canvas.nodes.map((item, index) => [item.id, { node: item, index }]));
-  const incoming = canvas.edges
-    .filter((edge) => edge.target === node.id)
-    .map((edge) => ({ edge, entry: byId.get(edge.source) }))
-    .filter((item): item is { edge: CanvasEdge; entry: { node: CanvasNode; index: number } } => Boolean(item.entry))
-    .sort((a, b) => a.entry.index - b.entry.index);
-  for (const { edge, entry } of incoming) {
-    const assets = connectedImageAssets(entry.node, node.type, edge.targetHandle?.trim() || undefined);
-    const first = assets?.find((ref) => ref.kind === 'image' && Boolean(ref.relativePath));
-    if (first) return first;
+  const incoming = new Map<string, IncomingImageEdge[]>();
+  for (const edge of canvas.edges) {
+    const entry = byId.get(edge.source);
+    if (!entry) continue;
+    const list = incoming.get(edge.target);
+    if (list) list.push({ edge, entry });
+    else incoming.set(edge.target, [{ edge, entry }]);
   }
-  return node.data.inputAssets?.find((ref) => ref.kind === 'image' && Boolean(ref.relativePath));
+  for (const list of incoming.values()) list.sort((a, b) => a.entry.index - b.entry.index);
+  return incoming;
+}
+
+// Create one per canvas pass. The edges are indexed on the first edited node and reused for the rest.
+function firstImageInputs(canvas: CanvasDocument) {
+  let incoming: ReturnType<typeof incomingEdges> | undefined;
+  return (node: CanvasNode): AssetRef | undefined => {
+    if (node.type !== 'image') return undefined;
+    incoming ??= incomingEdges(canvas);
+    for (const { edge, entry } of incoming.get(node.id) ?? []) {
+      const assets = connectedImageAssets(entry.node, node.type, edge.targetHandle?.trim() || undefined);
+      const first = assets?.find((ref) => ref.kind === 'image' && Boolean(ref.relativePath));
+      if (first) return first;
+    }
+    return node.data.inputAssets?.find((ref) => ref.kind === 'image' && Boolean(ref.relativePath));
+  };
 }
 
 export function captureFirstEditImages(canvas: CanvasDocument): Array<EditSourceRef | undefined> {
+  const firstImageInput = firstImageInputs(canvas);
   return canvas.nodes.map((node) => {
     if (!node.data.imageMask && !node.data.imageExpand) return undefined;
-    const first = firstImageInput(canvas, node);
+    const first = firstImageInput(node);
     return first ? { relativePath: first.relativePath, sourceProjectId: first.sourceProjectId } : undefined;
   });
 }
@@ -96,11 +113,12 @@ export function rewriteCanvasEditSources(
   canvas: CanvasDocument,
   originalFirstImages: readonly (EditSourceRef | undefined)[],
 ): void {
+  const firstImageInput = firstImageInputs(canvas);
   for (let index = 0; index < canvas.nodes.length; index++) {
     const node = canvas.nodes[index];
     const { data } = node;
     const rawFirst = originalFirstImages[index];
-    const packagedFirst = data.imageMask || data.imageExpand ? firstImageInput(canvas, node) : undefined;
+    const packagedFirst = data.imageMask || data.imageExpand ? firstImageInput(node) : undefined;
 
     const mask = data.imageMask;
     if (mask) {
