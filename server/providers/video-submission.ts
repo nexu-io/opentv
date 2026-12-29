@@ -27,10 +27,14 @@ export async function acceptedVideo(
 ) {
   const { providerId, baseUrl, apiKey, model } = opts;
   const accountHash = videoChannelHash(providerId ?? '', protocol, baseUrl, apiKey);
-  const update: VideoOrderUpdate = async (status, _cost, upscaleNeedsReview) => {
+  let actualCostUsd: number | undefined;
+  const update: VideoOrderUpdate = async (status, cost, upscaleNeedsReview) => {
     if (status === 'failed') forgetFailedVideo(tasks, accountHash, taskId);
+    if (status === 'succeeded') actualCostUsd = cost;
     if (providerId) await opts.onReceipt?.({
-      taskId, status, modelId: model, estimatedCostUsd: 0, compatible: { providerId, protocol, ...(upscaleNeedsReview && { upscaleNeedsReview }) },
+      taskId, status, modelId: model,
+      ...(actualCostUsd === undefined ? { estimatedCostUsd: 0 } : { actualCostUsd }),
+      compatible: { providerId, protocol, ...(upscaleNeedsReview && { upscaleNeedsReview }) },
       accountHash,
     });
   };
@@ -47,7 +51,7 @@ export async function acceptedVideo(
   signal.throwIfAborted();
   const buffer = await lookup({ ...opts, signal, update });
   if (!buffer) throw new Error('Missing compatible video output.');
-  return { predictionId: taskId, outputs: [{ buffer, mimeType: 'video/mp4' }] };
+  return { predictionId: taskId, actualCostUsd, outputs: [{ buffer, mimeType: 'video/mp4' }] };
 }
 
 type Submission = { fingerprint: string; channelHash?: string; id?: Promise<string> | string; rejected?: boolean };
