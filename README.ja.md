@@ -41,7 +41,7 @@
 - 🌍 **1 本作って世界中で収益化：** 🎨 制作 → 🗣️ 多言語展開 → 💰 グローバル配信。**MiniMax H3**、**HappyWan**、**MAGI-2**、**Nano Banana 3** で 1/10 コストで完成させた 1 つの絵コンテから、日・英・韓・西の多言語吹き替え＆リップシンクを一括生成し、**BUMP・Million・ReelShort・DramaBox・PineDrama・Vigloo・TikTok・Instagram Reels** へ同時配信。
 - 💻 **ローカルファースト＆並列制限なし。** 透過的なローカルフォルダ管理＋ネイティブ Electron デスクトップアプリ。**ログイン不要の 100% BYOK**（631+ モデル）に対応し、**[OpenDesign Go](https://go.open-design.ai/?utm_source=github&utm_medium=referral&utm_campaign=opentv&utm_content=readme_ja)** での一括利用も可能です。
 - 🎁 **OpenDesign の年払いプランが最大 60% オフ。Go は初月わずか 8 米ドル。**<br>
-  主要な大規模言語モデルとマルチモーダルモデルを使って、テキスト・画像・動画をひとつの場所で作成できます。 [プランを見る →](https://open-design.ai/ja/pricing/?utm_source=github&utm_medium=referral&utm_content=readme_opentv_multimodal_plans_ja)
+  主要な大規模言語モデルとマルチモーダルモデルを使って、テキスト・画像・動画をひとつの場所で作成できます。 クラウドでの画像・動画生成には Go Plus 以上のプランが必要です。 [プランを見る →](https://open-design.ai/ja/pricing/?utm_source=github&utm_medium=referral&utm_content=readme_opentv_multimodal_plans_ja)
 
 <a id="workspace"></a>
 

@@ -37,7 +37,7 @@
 - 🌍 **Tek Kısa Dizi Üretin, Tüm Dünyada Gelir Elde Edin:** 🎨 Üret → 🗣️ Yerelleştir → 💰 Dağıt. **MiniMax H3**, **HappyWan**, **MAGI-2** ve **Nano Banana 3** ile 1/10 maliyetle üretin; ardından tek bir ana storyboard’dan EN/JA/KO/ES dublaj, dudak senkronu ve SRT çıkarın. **ReelShort, DramaBox, PineDrama, BUMP, Vigloo, Hongguo, TikTok ve Instagram Reels** üzerinde aynı anda gelir elde edin.
 - 💻 **Yerel Öncelikli ve Sınırsız Eşzamanlılık.** Projeleriniz bilgisayarınızda sıradan klasörlerde durur, masaüstü uygulaması Electron ile çalışır. **BYOK (kendi anahtarınızı getirin) ile hiç oturum açmadan** çalıştırın (`631+` model) ya da öncü LLM’lere ve çok modlu modellere tek yerden erişmek için **[OpenDesign Go](https://go.open-design.ai/?utm_source=github&utm_medium=referral&utm_campaign=opentv&utm_content=readme_tr)** ile oturum açın.
 - 🎁 **OpenDesign yıllık planlarında %60’a varan indirim. Go ilk ay yalnızca 8 ABD doları.**<br>
-  Önde gelen dil modellerine ve çok modlu modellere tek yerden erişerek metin, görsel ve video oluşturun. [Planları incele →](https://open-design.ai/pricing/?utm_source=github&utm_medium=referral&utm_content=readme_opentv_multimodal_plans_tr)
+  Önde gelen dil modellerine ve çok modlu modellere tek yerden erişerek metin, görsel ve video oluşturun. Bulutta görsel ve video üretmek için Go Plus veya üzeri bir plan gerekir. [Planları incele →](https://open-design.ai/pricing/?utm_source=github&utm_medium=referral&utm_content=readme_opentv_multimodal_plans_tr)
 
 <a id="workspace"></a>
 

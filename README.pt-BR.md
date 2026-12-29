@@ -37,7 +37,7 @@
 - 🌍 **Crie uma mininovela e monetize no mundo todo.** 🎨 Crie → 🗣️ Adapte a cada idioma → 💰 Distribua. Produza por um décimo do custo com **MiniMax H3**, **HappyWan**, **MAGI-2** e **Nano Banana 3**. A partir de um único storyboard, gere versões dubladas em inglês, japonês, coreano e espanhol com sincronização labial e legendas SRT. Monetize ao mesmo tempo no **ReelShort, DramaBox, PineDrama, BUMP, Vigloo, Hongguo, TikTok e Instagram Reels**.
 - 💻 **Arquivos locais e tarefas paralelas sem limite de simultaneidade.** Trabalhe com pastas comuns no computador e com o aplicativo em Electron. **Use suas próprias chaves de API (BYOK) sem precisar fazer login** (`631+` modelos) ou entre com o **[OpenDesign Go](https://go.open-design.ai/?utm_source=github&utm_medium=referral&utm_campaign=opentv&utm_content=readme_pt_br)** para acessar modelos de linguagem de ponta e modelos multimodais em uma só conta.
 - 🎁 **Economize até 60% nos planos anuais do OpenDesign. Pague apenas US$ 8 no primeiro mês do Go.**<br>
-  Acesse os principais modelos de linguagem e modelos multimodais para criar textos, imagens e vídeos em um só lugar. [Ver planos →](https://open-design.ai/pricing/?utm_source=github&utm_medium=referral&utm_content=readme_opentv_multimodal_plans_pt_br)
+  Acesse os principais modelos de linguagem e modelos multimodais para criar textos, imagens e vídeos em um só lugar. A geração de imagens e vídeos na nuvem exige o Go Plus ou um plano superior. [Ver planos →](https://open-design.ai/pricing/?utm_source=github&utm_medium=referral&utm_content=readme_opentv_multimodal_plans_pt_br)
 
 <a id="workspace"></a>
 

@@ -41,7 +41,7 @@
 - 🌍 **Buat Satu Drama Pendek, Monetisasi Secara Global:** 🎨 Buat → 🗣️ Lokalisasi → 💰 Distribusikan. Produksi dengan biaya 1/10 menggunakan **MiniMax H3**, **HappyWan**, **MAGI-2**, dan **Nano Banana 3**, lalu ubah satu storyboard utama menjadi sulih suara EN/JA/KO/ES, lip-sync, dan SRT — monetisasi secara bersamaan di **ReelShort, DramaBox, PineDrama, BUMP, Vigloo, Hongguo, TikTok & Instagram Reels**.
 - 💻 **Local-First & Konkurensi Tanpa Batas.** Folder lokal standar + aplikasi desktop Electron native. Jalankan **100% tanpa perlu login dengan BYOK** (`631+` model), atau login dengan **[OpenDesign Go](https://go.open-design.ai/?utm_source=github&utm_medium=referral&utm_campaign=opentv&utm_content=readme_id)** untuk akses terpadu ke LLM terdepan dan model multimodal.
 - 🎁 **Hemat hingga 60% untuk paket tahunan OpenDesign. Nikmati Go hanya dengan US$8 pada bulan pertama.**<br>
-  Akses model bahasa dan model multimodal terkemuka untuk membuat teks, gambar, dan video di satu tempat. [Lihat paket →](https://open-design.ai/pricing/?utm_source=github&utm_medium=referral&utm_content=readme_opentv_multimodal_plans_id)
+  Akses model bahasa dan model multimodal terkemuka untuk membuat teks, gambar, dan video di satu tempat. Pembuatan gambar dan video di cloud memerlukan paket Go Plus atau lebih tinggi. [Lihat paket →](https://open-design.ai/pricing/?utm_source=github&utm_medium=referral&utm_content=readme_opentv_multimodal_plans_id)
 
 <a id="workspace"></a>
 

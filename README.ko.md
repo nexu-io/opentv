@@ -41,7 +41,7 @@
 - 🌍 **숏드라마 한 편으로 글로벌 수익화:** 🎨 제작 → 🗣️ 다국어 현지화 → 💰 글로벌 배포. **MiniMax H3**, **HappyWan**, **MAGI-2**, **Nano Banana 3**로 1/10 비용에 완성한 하나의 스토리보드에서 한·영·일·스페인어 더빙과 립싱크·자막을 원클릭 생성해 **Vigloo·DramaWave·ReelShort·DramaBox·PineDrama·BUMP·TikTok·Instagram Reels**에 동시 출시합니다.
 - 💻 **로컬 퍼스트 & 무제한 병렬 처리.** 투명한 로컬 폴더 저장 + 네이티브 Electron 데스크톱 앱. **로그인 없는 100% BYOK**(631+ 모델) 또는 **[OpenDesign Go](https://go.open-design.ai/?utm_source=github&utm_medium=referral&utm_campaign=opentv&utm_content=readme_ko)** 통합 구독으로 바로 시작할 수 있습니다.
 - 🎁 **OpenDesign 연간 요금제 최대 60% 할인. Go는 첫 달 단 8달러입니다.**<br>
-  주요 언어 모델과 멀티모달 모델을 한곳에서 활용해 텍스트, 이미지, 동영상을 만들어 보세요. [요금제 보기 →](https://open-design.ai/ko/pricing/?utm_source=github&utm_medium=referral&utm_content=readme_opentv_multimodal_plans_ko)
+  주요 언어 모델과 멀티모달 모델을 한곳에서 활용해 텍스트, 이미지, 동영상을 만들어 보세요. 클라우드에서 이미지와 동영상을 생성하려면 Go Plus 이상 요금제가 필요합니다. [요금제 보기 →](https://open-design.ai/ko/pricing/?utm_source=github&utm_medium=referral&utm_content=readme_opentv_multimodal_plans_ko)
 
 <a id="workspace"></a>
 

@@ -37,7 +37,7 @@
 - 🌍 **一部短劇，全球發行。** 🎨 創作 → 🗣️ 在地化 → 💰 發行獲利。搭配 **MiniMax H3**、**HappyWan**、**MAGI-2** 和 **Nano Banana 3**，把製作成本降至十分之一。用同一份分鏡製作英、日、韓、西班牙語配音，同步嘴形並匯出 SRT 字幕，就能在 **ReelShort、DramaBox、PineDrama、BUMP、Vigloo、紅果短劇、TikTok 和 Instagram Reels** 同步發行。
 - 💻 **優先在本機執行，不限制同時執行的工作數。** 用一般資料夾保存專案，搭配原生 Electron 桌面應用程式。**自備金鑰（BYOK）就能免登入**使用 `631+` 個模型，也可以登入 **[OpenDesign Go](https://go.open-design.ai/?utm_source=github&utm_medium=referral&utm_campaign=opentv&utm_content=readme_zh_tw)**，統一存取新一代大型語言模型和多模態模型。
 - 🎁 **OpenDesign 會員年繳最低 4 折，Go 首月只要 8 美元**<br>
-  一站式使用主流大型語言模型和多模態模型，創作文字、圖片和影片。[查看方案 →](https://open-design.ai/pricing/?utm_source=github&utm_medium=referral&utm_content=readme_opentv_multimodal_plans_zh_tw)
+  一站式使用主流大型語言模型和多模態模型，創作文字、圖片和影片。雲端圖片與影片生成需使用 Go Plus 或更高階方案。[查看方案 →](https://open-design.ai/pricing/?utm_source=github&utm_medium=referral&utm_content=readme_opentv_multimodal_plans_zh_tw)
 
 <a id="workspace"></a>
 

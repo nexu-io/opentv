@@ -41,7 +41,7 @@
 - 🌍 **制作一部剧，全球分发赚钱：** 🎨 制作 → 🗣️ 多语种本地化 → 💰 全球变现。自由混搭 **MiniMax H3**、**HappyWan**、**MAGI-2** 与 **Nano Banana 3** 以 1/10 成本完成成片，同一套分镜画布一键切换英/日/韩/西语配音、口型同步与字幕，同步分发到 **ReelShort、DramaBox、PineDrama、红果短剧、BUMP、Vigloo、TikTok 与 Instagram Reels**，一部剧赚遍全球高收入市场。
 - 💻 **本地优先，不限并发。** 透明本地目录 + 原生 Electron 桌面端，支持 **100% 免登录 BYOK**（631+ 模型），或一键登录 **[OpenDesign Go](https://go.open-design.ai/?utm_source=github&utm_medium=referral&utm_campaign=opentv&utm_content=readme_zh)** 统一调用前沿语言模型与多模态模型。
 - 🎁 **OpenDesign 会员年付低至 4 折，Go 首月仅 $8**<br>
-  一站式接入主流大语言模型和多模态模型，覆盖文本、图像、视频等创作场景。[查看套餐 →](https://open-design.ai/zh/pricing/?utm_source=github&utm_medium=referral&utm_content=readme_opentv_multimodal_plans_zh-cn)
+  一站式接入主流大语言模型和多模态模型，覆盖文本、图像、视频等创作场景。云端图片和视频生成需 Go Plus 或更高套餐。[查看套餐 →](https://open-design.ai/zh/pricing/?utm_source=github&utm_medium=referral&utm_content=readme_opentv_multimodal_plans_zh-cn)
 
 <a id="workspace"></a>
 

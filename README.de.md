@@ -37,7 +37,7 @@
 - 🌍 **Einmal produzieren, weltweit verdienen:** 🎨 Erstellen → 🗣️ Lokalisieren → 💰 Vertreiben. Produziere zu einem Zehntel der Kosten mit **MiniMax H3**, **HappyWan**, **MAGI-2** und **Nano Banana 3**, erzeuge dann aus einem Master-Storyboard EN/JA/KO/ES-Synchronfassungen, Lip-Sync & SRT und verdiene gleichzeitig auf **ReelShort, DramaBox, PineDrama, BUMP, Vigloo, Hongguo, TikTok & Instagram Reels**.
 - 💻 **Local-First & unbegrenzte Parallelität.** Ganz normale lokale Ordner + native Electron-Desktop-App. Arbeite **komplett ohne Anmeldung mit BYOK** (`631+` Modelle) oder melde dich bei **[OpenDesign Go](https://go.open-design.ai/?utm_source=github&utm_medium=referral&utm_campaign=opentv&utm_content=readme_de)** an, um Frontier-LLMs und multimodale Modelle über einen Zugang zu nutzen.
 - 🎁 **Spare bis zu 60 % auf OpenDesign-Jahresabos. Go kostet im ersten Monat nur 8 US-Dollar.**<br>
-  Nutze führende Sprachmodelle und multimodale Modelle für Texte, Bilder und Videos an einem Ort. [Tarife ansehen →](https://open-design.ai/pricing/?utm_source=github&utm_medium=referral&utm_content=readme_opentv_multimodal_plans_de)
+  Nutze führende Sprachmodelle und multimodale Modelle für Texte, Bilder und Videos an einem Ort. Für die Bild- und Videogenerierung in der Cloud ist mindestens Go Plus erforderlich. [Tarife ansehen →](https://open-design.ai/pricing/?utm_source=github&utm_medium=referral&utm_content=readme_opentv_multimodal_plans_de)
 
 <a id="workspace"></a>
 

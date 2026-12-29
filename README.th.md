@@ -41,7 +41,7 @@
 - 🌍 **ทำซีรีส์สั้นเรื่องเดียว สร้างรายได้ทั่วโลก:** 🎨 สร้าง → 🗣️ แปลและพากย์ → 💰 กระจายเผยแพร่ ผลิตด้วยต้นทุน 1/10 ด้วย **MiniMax H3**, **HappyWan**, **MAGI-2** และ **Nano Banana 3** แล้วต่อยอดสตอรีบอร์ดต้นฉบับเดียวเป็นเสียงพากย์ EN/JA/KO/ES, ลิปซิงก์ และ SRT — สร้างรายได้พร้อมกันบน **ReelShort, DramaBox, PineDrama, BUMP, Vigloo, Hongguo, TikTok และ Instagram Reels**
 - 💻 **Local-First และรันพร้อมกันได้ไม่จำกัด** โฟลเดอร์ในเครื่องธรรมดา + แอปเดสก์ท็อป Electron แบบเนทีฟ ใช้งานได้ **โดยไม่ต้องล็อกอิน 100% ด้วย BYOK** (โมเดล `631+` ตัว) หรือล็อกอินด้วย **[OpenDesign Go](https://go.open-design.ai/?utm_source=github&utm_medium=referral&utm_campaign=opentv&utm_content=readme_th)** เพื่อเข้าถึง LLM ระดับแนวหน้าและโมเดล multimodal แบบรวมศูนย์
 - 🎁 **ประหยัดสูงสุด 60% สำหรับแพ็กเกจรายปีของ OpenDesign ใช้ Go เดือนแรกเพียง 8 ดอลลาร์สหรัฐ**<br>
-  เข้าถึงโมเดลภาษาและโมเดลมัลติโมดัลชั้นนำเพื่อสร้างข้อความ รูปภาพ และวิดีโอได้ในที่เดียว [ดูแพ็กเกจ →](https://open-design.ai/pricing/?utm_source=github&utm_medium=referral&utm_content=readme_opentv_multimodal_plans_th)
+  เข้าถึงโมเดลภาษาและโมเดลมัลติโมดัลชั้นนำเพื่อสร้างข้อความ รูปภาพ และวิดีโอได้ในที่เดียว การสร้างภาพและวิดีโอบนคลาวด์ต้องใช้แพ็กเกจ Go Plus ขึ้นไป [ดูแพ็กเกจ →](https://open-design.ai/pricing/?utm_source=github&utm_medium=referral&utm_content=readme_opentv_multimodal_plans_th)
 
 <a id="workspace"></a>
 
