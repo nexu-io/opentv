@@ -36,7 +36,8 @@
 - 🎬 **210+ flujos de trabajo de microdramas remezclables en un clic.** Parte de más de 210 plantillas integradas de microdrama, cómic animado, anuncios con lip-sync y pruebas A/B: cambia reparto, estilo artístico, voces e idiomas en minutos.
 - 🌍 **Crea un microdrama, monetiza globalmente:** 🎨 Crea → 🗣️ Localiza → 💰 Distribuye. Produce a 1/10 de coste con **MiniMax H3**, **HappyWan**, **MAGI-2** y **Nano Banana 3**, y luego convierte un storyboard maestro en doblajes EN/JA/KO/ES, lip-sync y SRT para monetizar simultáneamente en **ReelShort, DramaBox, PineDrama, BUMP, Vigloo, Hongguo, TikTok e Instagram Reels**.
 - 💻 **Local-First y concurrencia sin límites.** Carpetas locales simples + aplicación de escritorio Electron nativa. Ejecuta **100% sin inicio de sesión con BYOK** (`631+` modelos), o inicia sesión con **[OpenDesign Go](https://go.open-design.ai/?utm_source=github&utm_medium=referral&utm_campaign=opentv&utm_content=readme_es)** para acceso unificado a LLMs de frontera y modelos multimodales.
-- **[Ofertas web · Hasta 60% de descuento en planes anuales · DeepSeek con Go por $8 el primer mes](https://open-design.ai/pricing/?utm_source=github&utm_medium=referral&utm_content=readme_opentv_multimodal_plans_es)**
+- 🎁 **Ahorra hasta un 60 % en los planes anuales de OpenDesign. Paga solo 8 USD por tu primer mes de Go.**<br>
+  Accede a los principales modelos de lenguaje y modelos multimodales para crear textos, imágenes y vídeos en un solo lugar. [Ver planes →](https://open-design.ai/pricing/?utm_source=github&utm_medium=referral&utm_content=readme_opentv_multimodal_plans_es)
 
 <a id="workspace"></a>
 
