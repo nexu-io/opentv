@@ -279,11 +279,12 @@ describe('formatUserError', () => {
       ),
       '生成模式或参数与当前模型不兼容，请检查所选模式、输入素材或切换模型后重试',
     );
-    const rejected = createOpenDesignTaskFailureError('video', 'failed', { code: 'invalid_request', message: 'rejected' });
-    assert.equal(
-      formatUserError(rejected.message, 'zh-CN', { context: 'node' }),
-      '生成模式或参数与当前模型不兼容，请检查所选模式、输入素材或切换模型后重试',
-    );
+    for (const error of ['invalid_request', { code: 'invalid_request', message: 'rejected' }, { code: ' invalid_request ' }]) {
+      assert.equal(
+        formatUserError(createOpenDesignTaskFailureError('video', 'failed', error).message, 'zh-CN', { context: 'node' }),
+        '生成模式或参数与当前模型不兼容，请检查所选模式、输入素材或切换模型后重试',
+      );
+    }
   });
 });
 

@@ -1,10 +1,12 @@
-import { ModelUnavailableError, MissingProviderCredentialsError, VideoPendingError } from './providers/errors.ts';
+import { knownFailureReason, ModelUnavailableError, MissingProviderCredentialsError, VideoPendingError } from './providers/errors.ts';
 import type { GenerationFinished, WorkflowRunFinished } from './tracking-inputs.ts';
 
 const nodeTypes = new Set(['text', 'script', 'director', 'image', 'video', 'audio', 'editor', 'stage3d']);
 const workflowStages = new Set(['preflight', 'prepare', 'queue', 'submit', 'generate', 'save']);
 
 function failureReason(error: unknown) {
+  const known = error instanceof Error ? knownFailureReason(error) : undefined;
+  if (known) return known;
   const code = error instanceof Error && 'code' in error ? error.code : undefined;
   switch (code) {
     case 'SCULTA_INPUT': return 'missing_input';
@@ -27,9 +29,7 @@ function failureReason(error: unknown) {
 function uncodedReason(error: Error) {
   if (error instanceof ModelUnavailableError || error.name === 'NoAccountModelError') return 'model_unavailable';
   if (error instanceof MissingProviderCredentialsError) return 'provider_unavailable';
-  // Only OpenDesignMediaError has a phase. Its 409 means the platform has not confirmed the order.
-  if (error instanceof VideoPendingError || error.name === 'VideoSubmissionUnknownError' ||
-    ('phase' in error && 'status' in error && error.status === 409)) return 'order_unconfirmed';
+  if (error instanceof VideoPendingError || error.name === 'VideoSubmissionUnknownError') return 'order_unconfirmed';
   if (['TypeError', 'ReferenceError', 'RangeError'].includes(error.name)) {
     // fetch reports a dropped connection as a TypeError and keeps the socket error in cause.
     if (!error.cause) return 'internal_error';
@@ -38,8 +38,9 @@ function uncodedReason(error: Error) {
   }
   // Provider details follow the first colon or brace. Read only our own wording before them.
   const summary = error.message.split(/[:{]/, 1)[0];
-  if (/\bHTTP 4\d\d\b|\(4\d\d\)/.test(summary)) return 'upstream_rejected';
-  if (/\b(?:generation|task|prediction|video|job) (?:failed|expired)\b/i.test(summary)) return 'upstream_task_failed';
+  const http = /\bHTTP (\d{3})\b|\((\d{3})\)/.exec(summary);
+  const status = Number(http?.[1] ?? http?.[2] ?? 200);
+  if (status >= 400) return status < 500 ? 'upstream_rejected' : 'other';
   if (/\bdid not return\b|\breturned (?:no|neither)\b|\bwithout (?:\S+ ){0,2}(?:outputs?|assets)\b/i.test(summary)) return 'invalid_output';
   if (/\bexited with code\b|^Failed to (?:launch|spawn)\b/.test(summary)) return 'process';
   return 'other';

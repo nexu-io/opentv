@@ -7,7 +7,7 @@ import { startMockCollector } from './helpers/tracking-collector.ts';
 import { ProviderService } from '../server/providers/store.ts';
 import { GenerationTrace, generationStep } from '../server/generation-tracking.ts';
 import { ProjectStore } from '../server/projects/store.ts';
-import { MissingProviderCredentialsError, ModelUnavailableError, VideoPendingError } from '../server/providers/errors.ts';
+import { knownFailure, MissingProviderCredentialsError, ModelUnavailableError, VideoPendingError } from '../server/providers/errors.ts';
 import { createOpenDesignTaskFailureError, generateOpenDesignVideo, OpenDesignMediaError, VideoSubmissionUnknownError } from '../server/providers/opendesign.ts';
 import { platformTaskCode } from '../server/failure-diagnostics.ts';
 import { OpenTvTracker } from '../server/tracking.ts';
@@ -233,7 +233,13 @@ test('failure_reason separates runtime failures without changing their category'
   const cases: [unknown, string, string?][] = [
     [createOpenDesignTaskFailureError('video', 'failed', { code: 'provider_error', message: 'private: HTTP 400' }), 'upstream_task_failed'],
     [createOpenDesignTaskFailureError('video', 'expired', undefined), 'upstream_task_failed'],
-    [new Error('fal generation failed: private'), 'upstream_task_failed'],
+    ...['unauthorized', 'rate_limited', 'insufficient_balance', 'plan_required'].map((code): [unknown, string, string] => [
+      createOpenDesignTaskFailureError('video', 'failed', { code }), 'upstream_task_failed',
+      ({ unauthorized: 'auth_expired', rate_limited: 'rate_limit', insufficient_balance: 'insufficient_balance' } as Record<string, string>)[code] ?? 'tier_limit_exceeded',
+    ]),
+    [knownFailure(new Error('Compatible video failed. private HTTP 400'), 'upstream_task_failed'), 'upstream_task_failed'],
+    [new Error('Compatible video failed (HTTP 503) private HTTP 400'), 'other', 'server_error'],
+    [new OpenDesignMediaError('video', 409, '{"error":{"code":"conflict"}}'), 'upstream_rejected'],
     [new OpenDesignMediaError('video', 400, 'private'), 'upstream_rejected'],
     [new Error('WaveSpeed submit error (422): private generation failed'), 'upstream_rejected'],
     [new OpenDesignMediaError('video', 409, '{"error":{"code":"request_state_unknown"}}'), 'order_unconfirmed'],
