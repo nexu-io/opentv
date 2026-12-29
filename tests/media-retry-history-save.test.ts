@@ -12,7 +12,7 @@ for (const kind of ['image', 'video'] as const) for (const complete of [true, fa
   test(kind + ' old editor cannot write lookup state over a ' + (complete ? 'complete' : 'partial') + ' selection', async t => {
     const f = await replacement(t, kind, 4, complete);
     const { args, before, store, studio, state } = f;
-    const [id, cid] = args;
+    const [id, cid, nodeId] = args;
     const url = f.url.split('/nodes/')[0];
     const read = () => store.getCanvas(id, cid);
     const put = (canvas: CanvasDocument, patch: Partial<CanvasNodeData>) => {
@@ -27,34 +27,62 @@ for (const kind of ['image', 'video'] as const) for (const complete of [true, fa
     const original = await read();
     assert.partialDeepStrictEqual(original.nodes[0].data, warning);
     const lookup = structuredClone(original.nodes);
-    Object.assign(lookup[0].data, cleared, { prompt: 'unrelated edit' });
+    Object.assign(lookup[0].data, cleared, { status: 'running', prompt: 'unrelated edit' });
     assert.partialDeepStrictEqual(f.reopen().mergeClientCanvasNodes(original, lookup)[0].data, warning);
     // A legacy save can match the selected prompt without undoing the upstream change.
     const reverted = structuredClone(original.nodes);
-    Object.assign(reverted[0].data, cleared, { prompt: before.takeHistory!.at(before.activeTakeIndex ?? -1)!.prompt });
+    Object.assign(reverted[0].data, cleared, { status: 'error', errorMessage: 'lookup failed',
+      prompt: before.takeHistory!.at(before.activeTakeIndex ?? -1)!.prompt });
     const changed = structuredClone(original);
     changed.nodes[0].data.prompt = 'changed';
     assert.partialDeepStrictEqual(f.reopen().mergeClientCanvasNodes(changed, reverted)[0].data, warning);
+    assert.equal(f.reopen().mergeClientCanvasNodes(changed, reverted, true)[0].data.stale, false);
+
+    const { useAppStore, canvasSaves } = await loadCanvasStore(t);
+    useAppStore.setState({
+      activeProjectId: id, activeCanvasId: cid, canvases: { [id + ':' + cid]: original },
+      projects: [await store.getProject(id)], accountStatus: await studio.providers.getAccountStatus(),
+      refreshProjectAssets: async () => {}, refreshProjects: async () => {}, pushToast: () => {},
+    });
+    const editor = useAppStore.getState();
+    const send = globalThis.fetch;
+    const saves: CanvasDocument[] = [];
+    t.mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
+      if (input === url && init?.method === 'PUT') {
+        const body = JSON.parse(String(init.body));
+        assert.ok(!('historyRestore' in body));
+        saves.push(body);
+      }
+      return typeof input === 'string' && input.startsWith('/api/') ? f.app.request(input, init) : send(input, init);
+    });
     const gate = Promise.withResolvers<void>();
     let polling = false;
     state.beforePoll = () => { polling = true; return gate.promise; };
-    const recovery = kind === 'image' ? f.submit(await f.choose('recover'))
-      : f.app.request('/api/projects/' + id + '/video-orders/' + f.orderId + '/recover', { method: 'POST' });
+    const recovery = kind === 'image' ? editor.runNode(nodeId, undefined, undefined, await f.choose('recover'))
+      : editor.recoverVideoOrder(f.orderId);
     try {
       await t.waitFor(() => assert.ok(polling), { timeout: 5000 });
-      assert.equal((await put(original, { ...cleared, status: 'running', errorMessage: undefined, prompt: 'changed' })).status, 200);
-      assert.equal((await f.selection()).status, before.status);
+      // Explicit recovery leaves the warning intact. An older optimistic run can
+      // also be captured by the next edit while the order is being checked.
+      await editor.saveActiveCanvas(true);
+      assert.partialDeepStrictEqual(saves.at(-1)!.nodes[0].data, warning);
+      const status = kind === 'video' ? 'queued' : 'running';
+      editor.updateNode(nodeId, { ...cleared, status, errorMessage: undefined, errorCode: undefined }, false);
+      editor.updateNode(nodeId, { prompt: 'changed' });
+      assert.ok(await canvasSaves.flushAll());
+      assert.partialDeepStrictEqual(saves.at(-1)!.nodes[0].data, { status, stale: false });
+      assert.partialDeepStrictEqual(await f.selection(), { ...warning, status: before.status });
       assert.equal((await f.selection()).errorMessage, before.errorMessage);
     } finally {
       gate.resolve();
-      const result = await recovery;
-      assert.equal(result.status, 200, await result.text());
+      await recovery;
     }
     const old = { ...cleared, status: complete ? 'error' : 'completed', errorMessage: complete ? 'lookup failed' : undefined } as const;
     assert.equal((await put(original, old)).status, 409);
     const latest = await read();
     assert.partialDeepStrictEqual(latest.nodes[0].data, warning);
-    assert.equal((await put(latest, { ...old, takeHistory: before.takeHistory })).status, 200);
+    // A late save may have the same settled status but lack the appended take.
+    assert.equal((await put(latest, { ...cleared, takeHistory: before.takeHistory })).status, 200);
     const saved = await f.selection();
     assert.partialDeepStrictEqual(saved, warning);
     assert.equal(saved.status, before.status);
@@ -86,7 +114,10 @@ for (const kind of ['image', 'video'] as const) for (const complete of [true, fa
 }
 
 for (const kind of ['image', 'video'] as const) {
-  for (const [scenario, connected, localPrompt, edit] of [
+  for (const [scenario, connected, localPrompt, edit, client] of [
+    ['old editor prompt', false, 'original', 'prompt', 'legacy'],
+    ['old editor seed', false, 'original', 'seed', 'legacy'],
+    ['interrupted prompt', false, 'original', 'prompt', 'draft'],
     ['prompt', false, 'original', 'prompt'],
     ['seed', false, 'original', 'seed'],
     ['connected prompt', true, 'original', 'prompt'],
@@ -115,7 +146,13 @@ for (const kind of ['image', 'video'] as const) {
     assert.equal(original.nodes[0].data.takeHistory?.length, 1);
 
     if (connected) assert.match(original.nodes[0].data.takeHistory![0].prompt!, /upstream/);
-    const { useAppStore, canvasSaves } = await loadCanvasStore(t);
+    const { useAppStore, canvasSaves, api, server } = await loadCanvasStore(t);
+    const legacy = client === 'legacy';
+    if (legacy) {
+      // Main sends the same canvas PUT, but its saveCanvas takes only three arguments.
+      const save = api.saveCanvas;
+      api.saveCanvas = (id: string, canvas: CanvasDocument, clientSaveId: string) => save(id, canvas, clientSaveId);
+    }
     const headers = { 'content-type': 'application/json' };
     const send = globalThis.fetch;
     const saves: unknown[] = [];
@@ -143,7 +180,19 @@ for (const kind of ['image', 'video'] as const) {
     const edited = await read();
     assert.partialDeepStrictEqual(edited.nodes[target].data, patch);
     assert.equal(edited.nodes[0].data.stale, true);
-    state.undo();
+    if (client === 'draft') {
+      // Reopen after Undo updated the local graph but before its PUT.
+      const { encodeDraft, decodeDraft } = await server.ssrLoadModule('/src/store/canvasDrafts.ts');
+      const draftKey = ['local', f.project.rootDir, projectId, canvasId, 'writer'];
+      useAppStore.setState({ saveCanvas: async () => {} });
+      state.undo();
+      const { historyPast, historyFuture } = useAppStore.getState();
+      const payload = encodeDraft(state.getActiveCanvas(), historyPast[key], historyFuture[key], edited);
+      useAppStore.setState({
+        saveCanvas: state.saveCanvas, accountStatus: { signedIn: false }, projects: [f.project], canvases: { [key]: edited },
+      });
+      assert.ok(state.restoreCanvasDraft(draftKey, decodeDraft(draftKey, payload), edited));
+    } else state.undo();
     assert.ok(await canvasSaves.flushAll());
     const restored = await read();
     useAppStore.setState({ canvases: { [key]: restored } });
@@ -166,7 +215,7 @@ for (const kind of ['image', 'video'] as const) {
     assert.equal(redone.nodes[0].data.takeHistory?.length, 1);
     assert.ok(!('historyRestore' in restored) && !('historyRestore' in redone));
     await state.saveActiveCanvas(true);
-    assert.deepEqual(saves, [undefined, true, true, undefined]);
+    assert.deepEqual(saves, [undefined, client ? undefined : true, legacy ? undefined : true, undefined]);
   });
 }
 

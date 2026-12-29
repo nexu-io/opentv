@@ -957,7 +957,7 @@ export interface AppState extends ConfirmationState {
   setSelectedEdgeIds: (ids: string[]) => void;
   toggleMinimap: () => void;
   consumeStagePrompt: (projectId: string, canvasId: string, nodeId: string, prompt: string) => void;
-  saveCanvas: (projectId: string, canvasId: string, immediate?: boolean, intent?: 'history') => Promise<void>;
+  saveCanvas: (projectId: string, canvasId: string, immediate?: boolean, historyRestore?: boolean) => Promise<void>;
   saveActiveCanvas: (immediate?: boolean) => Promise<void>;
 
   pushHistorySnapshot: (explicitSnapshot?: CanvasHistorySnapshot) => void;
@@ -1324,7 +1324,7 @@ function createAppStore(
       canUndo: nextPast.length > 0, canRedo: nextFuture.length > 0,
       selectedEdgeIds: [],
     });
-    void state.saveCanvas(current.projectId, current.id, false, 'history');
+    void state.saveCanvas(current.projectId, current.id, false, true);
   }
 
   function replaceRemoteCanvas(key: string, canvas: CanvasDocument) {

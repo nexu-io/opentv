@@ -77,15 +77,6 @@ export function canvasPersistence({
     if (slot) persist(next, slot);
   }
 
-  function acknowledge(key: string, sent: CanvasDocument, saved: CanvasDocument) {
-    if (get().canvases[key] !== sent) return false;
-    originals.set(saved, saved);
-    // A rebase can replace the queued snapshot without replacing its write closure.
-    acknowledged.set(sent, saved);
-    set(state => canvasUpdate(state, key, saved));
-    return true;
-  }
-
   return {
     restoreCanvasDraft: (draftKey, draft, expected, confirmGroupConflict) => {
       if (mounted) return false;
@@ -117,7 +108,7 @@ export function canvasPersistence({
       if (activeProjectId && activeCanvasId) await get().saveCanvas(activeProjectId, activeCanvasId, immediate);
     },
 
-    saveCanvas: async (activeProjectId, activeCanvasId, immediate = false, intent) => {
+    saveCanvas: async (activeProjectId, activeCanvasId, immediate = false, historyRestore) => {
       const key = canvasKey(activeProjectId, activeCanvasId);
       const doc = get().canvases[key];
       if (signal.aborted || !doc || deletingCanvases.has(key)) return;
@@ -143,14 +134,18 @@ export function canvasPersistence({
         }
       }
       queued.set(key, doc);
-      if (intent === 'history') historyRestores.set(key, doc);
+      if (historyRestore) historyRestores.set(key, doc);
       canvasSaves.enqueue(key, async () => {
         const restore = historyRestores.get(key);
         async function write(canvas: CanvasDocument) {
           const saved = await api.saveCanvas(activeProjectId, canvas, clientSaveId, restore ? true : undefined);
           // An older ACK must not consume a newer Undo/Redo.
           if (restore && historyRestores.get(key) === restore) historyRestores.delete(key);
-          return saved;
+          if (get().canvases[key] !== canvas) return saved;
+          originals.set(saved, saved);
+          // A rebase can replace the queued snapshot without replacing its write closure.
+          acknowledged.set(canvas, saved);
+          set(state => canvasUpdate(state, key, saved));
         }
         // Start the PUT synchronously so a subsequent edit cannot retarget
         // this flush. Only response handling waits for the mounted chunk.
@@ -175,7 +170,7 @@ export function canvasPersistence({
         if (attempts.length < 5 && !attempts.some(edit => edit.groupsChanged)) {
           try {
             const saved = await write(sent);
-            if (acknowledge(key, sent, saved)) return;
+            if (!saved) return;
             response = { saved };
           } catch (error) {
             response = { error };
@@ -183,7 +178,7 @@ export function canvasPersistence({
         }
         const { finishCanvasWrite } = await import('./writeCanvas');
         await finishCanvasWrite({
-          write, get, set, key, unacknowledged, rebase, originals, queued, acknowledge, canvasUpdate,
+          write, get, set, key, unacknowledged, rebase, originals, queued, canvasUpdate,
         }, sent, response);
       }, retireDraft, () => {
         queued.delete(key);

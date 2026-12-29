@@ -9,21 +9,21 @@ export type UnconfirmedWrite = { canvas: CanvasDocument; groupsChanged: boolean 
 
 interface WriteContext {
   canvasUpdate: typeof canvasUpdate;
-  write: (canvas: CanvasDocument) => Promise<CanvasDocument>;
+  // Only a superseded write returns a saved snapshot to rebase onto.
+  write: (canvas: CanvasDocument) => Promise<CanvasDocument | undefined>;
   get: StoreApi<AppState>['getState'];
   set: StoreApi<AppState>['setState'];
   key: string;
   queued: Map<string, CanvasDocument>;
   originals: WeakMap<CanvasDocument, CanvasDocument>;
   unacknowledged: Map<string, UnconfirmedWrite[]>;
-  acknowledge: (key: string, sent: CanvasDocument, saved: CanvasDocument) => boolean;
   rebase: (current: CanvasDocument, next: CanvasDocument) => void;
 }
 
 export async function finishCanvasWrite(
   context: WriteContext, sent: CanvasDocument, response?: { saved: CanvasDocument } | { error: unknown },
 ) {
-  const { write, key, unacknowledged, acknowledge } = context;
+  const { write, key, unacknowledged } = context;
   function recordFailure(error: unknown) {
     const attempts = unacknowledged.get(key)!;
     // A client error rejected this attempt. A transport failure may hide a commit.
@@ -36,7 +36,7 @@ export async function finishCanvasWrite(
       attempts.push({ canvas: sent, groupsChanged });
     }
   }
-  let saved: CanvasDocument;
+  let saved: CanvasDocument | undefined;
   if (response && 'saved' in response) {
     saved = response.saved;
   } else {
@@ -59,7 +59,7 @@ export async function finishCanvasWrite(
       throw error;
     }
   }
-  if (!acknowledge(key, sent, saved) && saved !== sent) {
+  if (saved && saved !== sent) {
     const { rebasePending } = await import('./reconcileCanvas');
     rebasePending(context, saved, sent);
   }

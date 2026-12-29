@@ -25,9 +25,13 @@ export function retainOrderState(incoming: CanvasNode, previous: CanvasNodeData,
     // Undoing a concurrent edit can predate a delivery appended behind the selection.
     const truncated = history && sent && history.length > sent.length &&
       sent.every((take, index) => take.id === history[index].id);
-    // Only explicit history restores may clear a warning on an unchanged selection.
+    // Legacy Undo restores the settled order fields. Only protect a cleared
+    // warning when the save carries a lookup update or predates its delivery.
+    const lookup = data.status !== status || data.errorMessage !== errorMessage || data.errorCode !== errorCode || truncated;
     return { ...incoming, data: { ...data, status, errorMessage, errorCode, batchWarning, videoOrderCheck,
-      ...(previous.stale && !data.stale && !historyRestore && { stale: true, staleReason: previous.staleReason, staleSince: previous.staleSince }),
+      ...(previous.stale && !data.stale && !historyRestore && lookup && {
+        stale: true, staleReason: previous.staleReason, staleSince: previous.staleSince,
+      }),
       ...(truncated && { takeHistory: history, activeTakeIndex: previous.activeTakeIndex }) } };
   }
   if (data.batchWarning === batchWarning && data.videoOrderCheck === videoOrderCheck) return incoming;
