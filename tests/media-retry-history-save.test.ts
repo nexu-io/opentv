@@ -5,6 +5,8 @@ import { ProjectStore } from '../server/projects/store.ts';
 import { WorkflowExecutor } from '../server/workflows/executor.ts';
 import { createWorkflowProviderAdapter } from '../server/providers/store.ts';
 import { replacement } from './fixtures/media-replacement.ts';
+import { setup } from './fixtures/media-retry.ts';
+import { loadCanvasStore } from './helpers/canvas-store.ts';
 
 for (const kind of ['image', 'video'] as const) for (const complete of [true, false]) {
   test(kind + ' old editor cannot write lookup state over a ' + (complete ? 'complete' : 'partial') + ' selection', async t => {
@@ -24,6 +26,9 @@ for (const kind of ['image', 'video'] as const) for (const complete of [true, fa
     assert.equal((await put(await read(), warning)).status, 200);
     const original = await read();
     assert.partialDeepStrictEqual(original.nodes[0].data, warning);
+    const lookup = structuredClone(original.nodes);
+    Object.assign(lookup[0].data, cleared, { prompt: 'unrelated edit' });
+    assert.partialDeepStrictEqual(f.reopen().mergeClientCanvasNodes(original, lookup)[0].data, warning);
     const gate = Promise.withResolvers<void>();
     let polling = false;
     state.beforePoll = () => { polling = true; return gate.promise; };
@@ -71,5 +76,51 @@ for (const kind of ['image', 'video'] as const) for (const complete of [true, fa
       assert.equal(regenerated.staleReason, undefined);
       assert.equal(regenerated.staleSince, undefined);
     }
+  });
+}
+
+for (const kind of ['image', 'video'] as const) {
+  test(kind + ' prompt undo restores a current take across saves and Run Stale Nodes', async t => {
+    const f = await setup(t, kind, 1);
+    const [projectId, canvasId, nodeId] = f.args;
+    const url = f.url.split('/nodes/')[0];
+    const read = () => f.store.getCanvas(projectId, canvasId);
+    const generated = await f.submit();
+    assert.equal(generated.status, 200, await generated.text());
+    const original = await read();
+    assert.equal(f.keys().length, 1);
+    assert.equal(original.nodes[0].data.takeHistory?.length, 1);
+
+    const { useAppStore, api, canvasSaves } = await loadCanvasStore(t);
+    const headers = { 'content-type': 'application/json' };
+    api.saveCanvas = async (_: string, canvas: CanvasDocument) => {
+      const result = await f.app.request(url, { method: 'PUT', headers,
+        body: JSON.stringify({ ...canvas, expectedRevision: canvas.revision }) });
+      assert.equal(result.status, 200);
+      return read();
+    };
+    const key = projectId + ':' + canvasId;
+    useAppStore.setState({
+      activeProjectId: projectId, activeCanvasId: canvasId, canvases: { [key]: original },
+      pushToast: () => {},
+      runWorkflow: async (scope: { nodeIds: string[] }) => {
+        const result = await f.app.request(url + '/run?wait=1', { method: 'POST', headers, body: JSON.stringify(scope) });
+        assert.equal(result.status, 200, await result.text());
+      },
+    });
+    const state = useAppStore.getState();
+    state.updateNode(nodeId, { prompt: 'changed' }, true, true);
+    assert.ok(await canvasSaves.flushAll());
+    assert.partialDeepStrictEqual((await read()).nodes[0].data, { prompt: 'changed', stale: true });
+    state.undo();
+    assert.ok(await canvasSaves.flushAll());
+    const restored = await read();
+    useAppStore.setState({ canvases: { [key]: restored } });
+    await state.runStaleNodes();
+    const { prompt, stale, staleReason, staleSince, takeHistory } = restored.nodes[0].data;
+    assert.equal(prompt, 'original');
+    assert.deepEqual(takeHistory, original.nodes[0].data.takeHistory);
+    assert.deepEqual({ stale, staleReason, staleSince, requests: f.keys().length, takes: (await read()).nodes[0].data.takeHistory?.length },
+      { stale: false, staleReason: undefined, staleSince: undefined, requests: 1, takes: 1 });
   });
 }
