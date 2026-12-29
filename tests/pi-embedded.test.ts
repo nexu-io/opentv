@@ -838,13 +838,24 @@ test('embedded OpenDesign TV agent with loopback Link', { timeout: 45000 }, asyn
         models.push(model);
         if (model === 'no-credit') return res.writeHead(402).end('private response');
         res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-        if (['spent', 'silent', 'length', 'visible', 'below'].includes(model)) {
+        if (model.startsWith('eof-') && models.indexOf(model) === models.length - 1) {
+          const delta = model === 'eof-text' ? { content: 'partial answer' } : {
+            tool_calls: [{ index: 0, id: 'snapshot', type: 'function',
+              function: { name: 'opentv_get_project_snapshot', arguments: '{}' } }],
+          };
+          const choices = [{ index: 0, delta: { role: 'assistant', ...delta }, finish_reason: null }];
+          return res.end('data: ' + JSON.stringify({ id: 'chat', model, choices }) + '\n\n');
+        }
+        if (['spent', 'silent', 'length', 'length-details', 'visible', 'below'].includes(model)) {
           const delta = { role: 'assistant', reasoning_content: 'private thought',
             content: model === 'visible' ? 'answer' : null };
-          const finish_reason = model === 'length' ? 'length' : model === 'visible' ? 'stop' : null;
+          const finish_reason = model.startsWith('length') ? 'length' : model === 'visible' ? 'stop' : null;
           const choices = [{ index: 0, delta, finish_reason }];
           res.write('data: ' + JSON.stringify({ id: 'chat', model, choices }) + '\n\n');
-          if (model === 'spent' || model === 'visible' || model === 'below') {
+          if (model === 'length-details') {
+            const usage = { completion_tokens_details: { reasoning_tokens: 512 } };
+            res.write('data: ' + JSON.stringify({ id: 'chat', model, choices: [], usage }) + '\n\n');
+          } else if (model === 'spent' || model === 'visible' || model === 'below') {
             const completion_tokens = model === 'below' ? 4000 : 4096;
             const usage = { prompt_tokens: 10, completion_tokens, total_tokens: completion_tokens + 10,
               completion_tokens_details: { reasoning_tokens: model === 'visible' ? 4000 : completion_tokens } };
@@ -892,8 +903,23 @@ test('embedded OpenDesign TV agent with loopback Link', { timeout: 45000 }, asyn
     assert.equal(compat.routes.filter((route) => route === '/v1/models').length, 4);
     assert.deepEqual(atlas.models, ['atlas-text', 'atlas-text']);
     assert.ok(authorized && compat.authorized() && atlas.authorized());
+    await t.test('premature compatible EOF rejects partial answers and tool calls', async t => {
+      const ids = ['eof-text', 'eof-tool'];
+      const proxy = await provider('openai-compatible', ids, 'interrupted');
+      for (const id of ids) await t.test(id, async () => {
+        const modelId = agentProviderModelId('interrupted', id);
+        const chat = await handle.agentRuntime.createSession(project.id, { modelId });
+        const offset = events.length;
+        await assert.rejects(handle.agentRuntime.sendMessage(project.id, chat.id, { content: 'hello', modelId }),
+          { code: 'model_unavailable' });
+        const turn = events.slice(offset).filter(e => e.sessionId === chat.id);
+        assert.deepEqual(proxy.models.filter(model => model === id), [id]);
+        assert.equal(turn.filter(e => e.type === 'agent:tool').length, 0);
+        assert.equal(turn.some(e => e.type === 'agent:done'), false);
+      });
+    });
     await t.test('compatible streams explain empty turns only with evidence of exhaustion', async t => {
-      const ids = ['spent', 'silent', 'below', 'length', 'visible', 'reasoner', 'legacy', 'configured'];
+      const ids = ['spent', 'silent', 'below', 'length', 'length-details', 'visible', 'reasoner', 'legacy', 'configured'];
       const limits: Record<string, [number | undefined, number | undefined]> = {
         reasoner: [12000, undefined], legacy: [undefined, 6000], configured: [undefined, 7500],
       };
@@ -908,6 +934,9 @@ test('embedded OpenDesign TV agent with loopback Link', { timeout: 45000 }, asyn
         if (id === 'spent') {
           assert.match(answer, /output token limit/i);
           assert.match(answer, /4096.*4096.*reasoning/i);
+        } else if (id === 'length-details') {
+          assert.match(answer, /output token limit.*512 reasoning tokens/i);
+          assert.doesNotMatch(answer, /0 output tokens/);
         } else if (id === 'length') assert.match(answer, /output token limit/i);
         else if (id === 'silent' || id === 'below') assert.match(answer, /No final summary/);
         else assert.equal(answer, id === 'visible' ? 'answer' : 'openai-compatible');

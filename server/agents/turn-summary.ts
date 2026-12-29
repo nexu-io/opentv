@@ -21,11 +21,10 @@ export class TurnSummary {
     this.outputWarning = undefined;
     if (!exhausted) return;
     const parts = [this.copy.outputLimit];
-    if (Number.isSafeInteger(output) && output > 0) {
-      parts.push(this.copy.outputTokens.replace('{count}', String(output)));
-      if (reasoning && Number.isSafeInteger(reasoning) && reasoning > 0 && reasoning <= output) {
-        parts.push(this.copy.reasoningTokens.replace('{count}', String(reasoning)));
-      }
+    const hasOutput = Number.isSafeInteger(output) && output > 0;
+    if (hasOutput) parts.push(this.copy.outputTokens.replace('{count}', String(output)));
+    if (reasoning && Number.isSafeInteger(reasoning) && reasoning > 0 && (!hasOutput || reasoning <= output)) {
+      parts.push(this.copy.reasoningTokens.replace('{count}', String(reasoning)));
     }
     this.outputWarning = parts.join(' ');
   }

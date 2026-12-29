@@ -256,11 +256,7 @@ async function executeTurn(turn: PiTurn): Promise<void> {
       id: info.id, name: info.name, reasoning: info.reasoning, input: info.input,
       contextWindow: info.contextWindow ?? 32768, maxTokens: info.maxTokens ?? 4096,
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-      compat: transport.compat && {
-        ...transport.compat, maxTokensField: info.maxTokensField,
-        // Compatible proxies can close a successful stream with [DONE] alone.
-        ...(source.providerId && source.providerId !== 'atlascloud' && { supportsFinishReason: false }),
-      },
+      compat: transport.compat && { ...transport.compat, maxTokensField: info.maxTokensField },
     }],
   });
   // The completions SDK requires a non-empty value even for anonymous servers.
@@ -389,7 +385,10 @@ async function executeTurn(turn: PiTurn): Promise<void> {
       const { stopReason, rawStopReason } = event.message;
       const length = stopReason === 'length' || rawStopReason === 'length' ||
         rawStopReason === 'max_tokens' || rawStopReason === 'max_output_tokens';
-      if (stopReason === 'error' && !(empty && length)) {
+      // Keep Pi's finish check before tool dispatch. Only empty proxy replies can use the fallback.
+      const missingFinish = transport.compat && source.providerId && source.providerId !== 'atlascloud' &&
+        event.message.errorMessage === 'Stream ended without finish_reason';
+      if (stopReason === 'error' && !(empty && (length || missingFinish))) {
         failure ??= new AgentTurnError('model_unavailable', 'Model request failed.');
       }
       progress.recordOutput(empty && (length || (outputLimit !== undefined && output === outputLimit)),

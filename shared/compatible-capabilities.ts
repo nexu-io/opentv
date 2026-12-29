@@ -268,12 +268,14 @@ function mergeDeclaration(manual?: ModelDescriptor, row?: CompatibleModelDeclara
   const images = compatibleInputLimit(caps?.maxInputImages, declared?.maxInputImages);
   const videos = compatibleInputLimit(caps?.maxInputVideos, declared?.maxInputVideos);
   const configured = textLimit(manual?.defaultParams ?? {});
-  const field = declared?.maxTokensField;
+  const manualLimit = limit(declared?.maxTokens) || undefined;
+  const maxTokens = compatibleInputLimit(manualLimit, row?.maxTokens);
+  const field = manualLimit && manualLimit !== maxTokens ? row?.maxTokensField : declared?.maxTokensField;
   return {
-    maxTokens: configured?.maxTokens ?? (limit(declared?.maxTokens) || row?.maxTokens),
+    maxTokens: configured?.maxTokens ?? maxTokens,
     maxTokensField: configured?.maxTokensField ??
       (field === 'max_tokens' || field === 'max_completion_tokens' ? field : row?.maxTokensField),
-    contextWindow: limit(declared?.contextWindow) || row?.contextWindow,
+    contextWindow: compatibleInputLimit(limit(declared?.contextWindow) || undefined, row?.contextWindow),
     supportsReasoning: flag(declared?.supportsReasoning) ?? row?.supportsReasoning,
     protocol: declared?.protocol ?? row?.protocol,
     upscaleRange: row?.upscaleRange,
