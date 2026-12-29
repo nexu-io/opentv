@@ -287,31 +287,68 @@ test('home restores only the local account draft and creates a canvas before PAC
   assert.equal(accounts(), 0);
 });
 
-test('a project created before PAC keeps its telemetry and other writes behind the proxy', async t => {
-  const dir = await mkdtemp(join(tmpdir(), 'studio-telemetry-'));
-  const gate = Promise.withResolvers<void>();
-  const sent: string[] = [];
-  const server = await createServer({
-    projectsDir: join(dir, 'projects'), configPath: join(dir, 'config.json'), templatesPath: join(dir, 'templates.json'),
-    initialProxy: gate.promise, enableWatcher: false, writeRuntimeState: false, prismCatalog: { env: 'off' },
-    tracking: {
-      spmA: 99, endpoint: 'http://127.0.0.1:9', environment: 'test', batchSize: 1, forceAllowInTests: true,
-      fetch: async (_url, init) => { sent.push(String(init?.body)); return Response.json({ ok: true }); },
-    },
+for (const optOut of [false, true]) {
+  test(`projects created before PAC ${optOut ? 'send nothing after a telemetry opt-out' : 'hold telemetry until the proxy is known'}`, async t => {
+    const dir = await mkdtemp(join(tmpdir(), 'studio-telemetry-'));
+    const configPath = join(dir, 'config.json');
+    const gate = Promise.withResolvers<void>();
+    const sent: string[] = [];
+    const server = await createServer({
+      projectsDir: join(dir, 'projects'), configPath, templatesPath: join(dir, 'templates.json'),
+      initialProxy: gate.promise, enableWatcher: false, writeRuntimeState: false, prismCatalog: { env: 'off' },
+      tracking: {
+        spmA: 99, endpoint: 'http://127.0.0.1:9', environment: 'test', batchSize: 1, forceAllowInTests: true,
+        fetch: async (_url, init) => { sent.push(String(init?.body)); return Response.json({ ok: true }); },
+      },
+    });
+    t.after(async () => { gate.resolve(); await server.close(); });
+    const post = (route: string, body: object) => server.app.request('/api' + route, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+    assert.equal((await post('/projects', { name: 'Before PAC' })).status, 201);
+    assert.equal((await post('/projects/link', { rootDir: join(dir, 'linked') })).status, 201);
+    let answered = false;
+    const account = Promise.resolve(server.app.request('/api/account/status')).then(() => { answered = true; });
+    await new Promise(resolve => setTimeout(resolve, 200));
+    assert.equal(answered, false);
+    assert.equal(sent.length, 0);
+    if (optOut) await writeFile(configPath, JSON.stringify({ settings: { telemetryEnabled: false } }));
+    gate.resolve();
+    await account;
+    if (optOut) {
+      await server.tracker.flush(500);
+      assert.equal(sent.length, 0);
+    } else await t.waitFor(() => assert.ok(sent.some(body => body.includes('work_created'))), { timeout: 5000 });
   });
-  t.after(async () => { gate.resolve(); await server.close(); });
-  const post = (route: string) => server.app.request('/api' + route, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Before PAC' }),
+}
+
+test('a restored Home draft submitted before PAC opens one project for the resolved account', async t => {
+  const fixture = await localStartup(t);
+  if (!fixture) return;
+  const { server, browser, dir, amr, gate } = fixture;
+  await writeFile(join(dir, 'config.json'), JSON.stringify({ openDesignWorkspaceByUser: { author: 'team' } }));
+  await mkdir(amr, { recursive: true });
+  const profile = { controlKey: 'fixture', user: { id: 'author' } };
+  await writeFile(join(amr, 'config.json'), JSON.stringify({ profiles: { prod: profile } }));
+  server.providers.getAccountStatus = async () => ({
+    signedIn: true, mode: 'opendesign', userId: 'author', workspaceId: 'team',
+    connectorInstalled: false, checkedAt: new Date().toISOString(),
   });
-  assert.equal((await post('/projects')).status, 201);
-  let linked = false;
-  const link = Promise.resolve(post('/projects/link')).then(() => { linked = true; });
-  await new Promise(resolve => setTimeout(resolve, 200));
-  assert.equal(linked, false);
-  assert.deepEqual(sent, []);
+  const { url } = await server.listen(0, '127.0.0.1');
+  const page = await browser.newPage();
+  page.setDefaultTimeout(12_000);
+  await page.setRequestInterception(true);
+  page.on('request', req => new URL(req.url()).origin !== url ? req.abort() : req.continue());
+  await page.goto(url, { waitUntil: 'domcontentloaded' });
+  const input = await page.waitForSelector('[data-testid="home-composer-input"][data-draft-ready="true"]');
+  await input!.type('Early prompt');
+  const before = (await server.store.listProjects()).length;
+  await page.locator('[data-testid="home-composer-launch"]').click();
+  await new Promise(resolve => setTimeout(resolve, 300));
+  assert.equal((await server.store.listProjects()).length, before);
   gate.resolve();
-  await link;
-  await t.waitFor(() => assert.ok(sent.length), { timeout: 5000 });
+  await page.waitForSelector('.otv-workspace .react-flow');
+  assert.equal((await server.store.listProjects()).length, before + 1);
 });
 
 test('quick account resolution never flashes a read-only message for an implicit workspace', async t => {

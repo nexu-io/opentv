@@ -91,14 +91,6 @@ export function installDesktopNetwork(parent: NodeJS.Process) {
   }
 }
 
-// Local project creation can finish before PAC, but its telemetry must not go direct.
-export function fetchAfterProxy(initialProxy?: Promise<void>, send?: typeof fetch): typeof fetch {
-  return async (url, init) => {
-    if (initialProxy) await waitForProxyOrAbort(initialProxy, init?.signal);
-    return (send ?? globalThis.fetch)(url, init);
-  };
-}
-
 export function deferDesktopNetwork(app: Hono, initialProxy?: Promise<void>, shutdown?: () => AbortSignal) {
   // Keep static files, local Studio reads, project creation and readiness independent of PAC.
   // Queue every other API (including CLI-backed routes) before it can cache
@@ -112,7 +104,7 @@ export function deferDesktopNetwork(app: Hono, initialProxy?: Promise<void>, shu
         const read = (c.req.method === 'GET' || c.req.method === 'HEAD') &&
           c.req.query('waitForProxy') !== '1' && (localStartupRead(route) ||
             (route === '/runtime-config' && c.req.query('wake') !== '1'));
-        const create = c.req.method === 'POST' && route === '/projects';
+        const create = c.req.method === 'POST' && (route === '/projects' || route === '/projects/link');
         if (!read && !create) {
           const { signal } = c.req.raw;
           const closing = shutdown?.();

@@ -101,8 +101,7 @@ export function HomeView() {
   const clearPendingSkills = useSkillsStore((s) => s.clearPendingSkills);
   const trackSkillMarketplaceAction = useSkillsStore((s) => s.trackSkillMarketplaceAction);
 
-  const drafts = useAppStore((s) => s.preferences);
-  const { scope, storageKey } = useHomeDraftScope();
+  const { drafts, scope, storageKey } = useHomeDraftScope();
   const [texts, updateTexts] = useState<Record<string, string>>({});
   // Show the submitted draft while setup awaits confirmation without copying it to the signed-in account.
   const setupPrompt = useAppStore(s => s.modal?.kind === 'provider-setup' && s.modal.pendingAction?.kind === 'home-launch'
@@ -583,6 +582,7 @@ export function HomeView() {
     setSettingsOpen(false);
     setCreating(true);
     try {
+      if (!bootstrapped) await useAppStore.getState().bootstrap(); // The agent needs the resolved account.
       const firstStem = filesToUpload[0]?.name.replace(/\.[^.]+$/, '') || '';
       const shortTitle = (trimmedPrompt || firstStem).replace(/\s+/g, ' ').slice(0, 18);
       const created = await createProject({
