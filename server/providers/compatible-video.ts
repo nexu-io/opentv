@@ -223,8 +223,9 @@ async function videoPayload(opts: Options, ffmpeg: string, signal: AbortSignal) 
 
 const terminalStatuses = new Set(['failed', 'cancelled', 'canceled', 'expired']);
 
-function terminalFailure(job: Job, opts: Pick<Options, 'apiKey' | 'onTerminalError'>): never {
-  const error = knownFailure(new Error(`Compatible video failed. ${compatibleErrorDetail(job, opts.apiKey)}`), 'upstream_task_failed');
+function terminalFailure(job: Job, opts: Pick<Options, 'apiKey' | 'onTerminalError'>, accepted = true): never {
+  const error = knownFailure(new Error(`Compatible video failed. ${compatibleErrorDetail(job, opts.apiKey)}`),
+    accepted ? 'upstream_task_failed' : 'upstream_rejected');
   opts.onTerminalError?.(error);
   throw error;
 }
@@ -382,7 +383,7 @@ async function submitOpenAIVideo(opts: Options, tasks: VideoSubmissions) {
     });
     const id = job.id;
     if (typeof id !== 'string' || !id.trim() || id === '.' || id === '..') {
-      if (job.error || terminalStatuses.has(job.status ?? '')) terminalFailure(job, opts);
+      if (job.error || terminalStatuses.has(job.status ?? '')) terminalFailure(job, opts, false);
       throw new Error('Missing or invalid video job ID.');
     }
     return id;

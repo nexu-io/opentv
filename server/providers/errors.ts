@@ -1,6 +1,6 @@
 import type { ModelAdvice } from '../../shared/model-alternatives.ts';
 
-type KnownFailure = 'upstream_task_failed' | 'upstream_rejected' | 'order_unconfirmed' | 'process';
+type KnownFailure = 'upstream_task_failed' | 'upstream_rejected' | 'order_unconfirmed' | 'process' | 'other';
 const failures = new WeakMap<Error, KnownFailure>();
 
 /** Record what failed where it happened. Provider wording cannot tell a rejected request from a failed task. */

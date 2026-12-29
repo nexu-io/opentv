@@ -38,10 +38,12 @@ function uncodedReason(error: Error) {
   }
   // Provider details follow the first colon or brace. Read only our own wording before them.
   const summary = error.message.split(/[:{]/, 1)[0];
+  if (/\bsubmission outcome unknown\b|^Submission unconfirmed\b|\bsubmission state is still pending\b/.test(summary)) return 'order_unconfirmed';
   const http = /\bHTTP (\d{3})\b|\((\d{3})\)/.exec(summary);
-  const status = Number(http?.[1] ?? http?.[2] ?? 200);
+  // Only OpenDesignMediaError has a phase. Its billing and rate limit messages omit the status.
+  const status = 'phase' in error && 'status' in error ? Number(error.status) : Number(http?.[1] ?? http?.[2] ?? 200);
   if (status >= 400) return status < 500 ? 'upstream_rejected' : 'other';
-  if (/\bdid not return\b|\breturned (?:no|neither)\b|\bwithout (?:\S+ ){0,2}(?:outputs?|assets)\b/i.test(summary)) return 'invalid_output';
+  if (/\bdid not return\b|\breturned (?:no|neither)\b|\bwithout (?:\S+ ){0,3}(?:outputs?|assets)\b/i.test(summary)) return 'invalid_output';
   if (/\bexited with code\b|^Failed to (?:launch|spawn)\b/.test(summary)) return 'process';
   return 'other';
 }

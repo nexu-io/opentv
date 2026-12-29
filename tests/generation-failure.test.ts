@@ -9,6 +9,7 @@ import { GenerationTrace, generationStep } from '../server/generation-tracking.t
 import { ProjectStore } from '../server/projects/store.ts';
 import { knownFailure, MissingProviderCredentialsError, ModelUnavailableError, VideoPendingError } from '../server/providers/errors.ts';
 import { createOpenDesignTaskFailureError, generateOpenDesignVideo, OpenDesignMediaError, VideoSubmissionUnknownError } from '../server/providers/opendesign.ts';
+import { localResponseError } from '../server/providers/local-diagnostics.ts';
 import { platformTaskCode } from '../server/failure-diagnostics.ts';
 import { OpenTvTracker } from '../server/tracking.ts';
 import { WorkflowExecutor } from '../server/workflows/executor.ts';
@@ -244,6 +245,12 @@ test('failure_reason separates runtime failures without changing their category'
     [new Error('WaveSpeed submit error (422): private generation failed'), 'upstream_rejected'],
     [new OpenDesignMediaError('video', 409, '{"error":{"code":"request_state_unknown"}}'), 'order_unconfirmed'],
     [new VideoSubmissionUnknownError(), 'order_unconfirmed'],
+    [new Error('ImagineArt submission outcome unknown. Check the provider before starting a new order.'), 'order_unconfirmed'],
+    [new Error('Submission unconfirmed. Check Runway before starting a new task.'), 'order_unconfirmed'],
+    [new OpenDesignMediaError('video', 402, 'private'), 'upstream_rejected', 'insufficient_balance'],
+    [new OpenDesignMediaError('video', 429, 'private'), 'upstream_rejected', 'rate_limit'],
+    [localResponseError(400, 'ComfyUI upload failed (HTTP 400)'), 'other'],
+    [new Error('ImagineArt generation private completed without a usable https output URL.'), 'invalid_output'],
     [new VideoPendingError('private-task', false), 'order_unconfirmed'],
     [new Error('OpenDesign image task succeeded without assets'), 'invalid_output'],
     [new Error('OpenDesign did not return task_id'), 'invalid_output'],
