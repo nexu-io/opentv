@@ -103,6 +103,8 @@ O aplicativo inclui um mecanismo local, um seletor de pastas do sistema e detec�
 
 [Todas as versões, notas de lançamento e links alternativos para download](https://github.com/nexu-io/opentv/releases)
 
+As versões posteriores à 0.1.16 exigem o macOS 13 (Ventura) ou mais recente. No macOS 12, use a 0.1.16.
+
 Para executar a partir do código-fonte, instale o **Node.js `>= 22.19.0`** e o **FFmpeg / FFprobe** (no macOS, use `brew install ffmpeg`).
 
 ```sh

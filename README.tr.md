@@ -103,6 +103,8 @@ Uygulama, yerel motoruyla birlikte gelir, sistemin kendi klasör seçicisini kul
 
 [Tüm sürümler, sürüm notları ve yedek indirmeler](https://github.com/nexu-io/opentv/releases)
 
+0.1.16 sonrasındaki sürümler macOS 13 (Ventura) veya üstünü gerektirir. macOS 12 kullanıyorsanız 0.1.16 sürümünü kullanın.
+
 Kaynak koddan çalıştırmak için **Node.js `>= 22.19.0`** ve **FFmpeg / FFprobe** kurun (macOS’ta `brew install ffmpeg`).
 
 ```sh
