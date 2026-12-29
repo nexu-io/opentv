@@ -5,8 +5,8 @@ import { imageLedger, readImageBatches } from '../server/workflows/image-batches
 import { replacement } from './fixtures/media-replacement.ts';
 import { loadCanvasStore } from './helpers/canvas-store.ts';
 
-for (const kind of ['image', 'video'] as const) {
-  test(kind + ' recovery survives Undo of a selection edit and reopening with a changed upstream', async t => {
+for (const kind of ['image', 'video'] as const) for (const implicit of [false, true]) {
+  test(kind + (implicit ? ' implicit' : ' explicit') + ' selection survives recovery, Undo, Redo and reopening', async t => {
     const f = await replacement(t, kind, 4, true);
     const [id, cid, nodeId] = f.args;
     const keys = f.keys();
@@ -19,7 +19,7 @@ for (const kind of ['image', 'video'] as const) {
     const { nodes } = await f.store.getCanvas(id, cid);
     const history = nodes[0].data.takeHistory!;
     assert.ok(history.length > 1);
-    if (kind === 'video') delete nodes[0].data.activeTakeIndex;
+    if (implicit) delete nodes[0].data.activeTakeIndex;
     nodes.push({ id: 'source', type: 'text', position: { x: 0, y: 0 },
       data: { nodeType: 'text', label: 'Source', status: 'idle', prompt: 'old' } });
     await f.store.updateCanvas(id, cid, { nodes, edges: [{ id: 'link', source: 'source', target: nodeId }] });
@@ -46,6 +46,7 @@ for (const kind of ['image', 'video'] as const) {
     const recovered = await f.selection();
     assert.equal(recovered.activeTakeIndex, 0);
     assert.equal(recovered.takeHistory?.at(-1)?.id, f.takeId);
+    assert.deepEqual(recovered.takeHistory?.map(take => take.id), [...history.map(take => take.id), f.takeId]);
     editor.undo();
     assert.ok(await canvasSaves.flushAll());
 
@@ -56,6 +57,13 @@ for (const kind of ['image', 'video'] as const) {
     assert.deepEqual(saved.outputAssets, f.before.outputAssets);
     assert.deepEqual(saved.takeHistory, recovered.takeHistory);
     assert.equal(saved.activeTakeIndex, history.length - 1);
+    editor.redo();
+    assert.ok(await canvasSaves.flushAll());
+    const redone = (await disk.getCanvas(id, cid)).nodes[0].data;
+    assert.equal(redone.activeTakeIndex, 0);
+    assert.deepEqual(redone.outputAssets, history[0].outputAssets);
+    assert.deepEqual(redone.takeHistory, recovered.takeHistory);
+    assert.partialDeepStrictEqual(redone, { stale, staleReason, staleSince });
     assert.partialDeepStrictEqual(await receipt(), { taskId, status: 'saved' });
     assert.deepEqual(f.keys(), keys);
   });
