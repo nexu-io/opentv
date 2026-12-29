@@ -2729,7 +2729,7 @@ async function pollOpenDesignTask(
       return task;
     }
     if (['failed', 'expired', 'cancelled', 'canceled'].includes(String(task.status))) {
-      currentGeneration()?.taskFailed(task.error?.code ?? task.error);
+      currentGeneration()?.taskFailed(task.error?.code ?? task.error ?? task.status);
       await onFailed?.(videoCost(task));
       // Support can find failed media without collecting a prompt or credentials.
       const id = new URL(taskUrl).pathname.split('/').pop();

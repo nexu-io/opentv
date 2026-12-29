@@ -7,8 +7,9 @@ import { startMockCollector } from './helpers/tracking-collector.ts';
 import { ProviderService } from '../server/providers/store.ts';
 import { GenerationTrace, generationStep } from '../server/generation-tracking.ts';
 import { ProjectStore } from '../server/projects/store.ts';
-import { ModelUnavailableError } from '../server/providers/errors.ts';
-import { generateOpenDesignVideo } from '../server/providers/opendesign.ts';
+import { MissingProviderCredentialsError, ModelUnavailableError, VideoPendingError } from '../server/providers/errors.ts';
+import { createOpenDesignTaskFailureError, generateOpenDesignVideo, OpenDesignMediaError, VideoSubmissionUnknownError } from '../server/providers/opendesign.ts';
+import { platformTaskCode } from '../server/failure-diagnostics.ts';
 import { OpenTvTracker } from '../server/tracking.ts';
 import { WorkflowExecutor } from '../server/workflows/executor.ts';
 import { resolveMediaBinaries } from '../server/media/ffmpeg.ts';
@@ -225,3 +226,49 @@ for (const kind of ['compatible-edit', 'compatible-generation', 'runway'] as con
     });
   }
 }
+
+test('failure_reason separates runtime failures without changing their category', t => {
+  const refused = Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error('refused'), { code: 'ECONNREFUSED' }) });
+  const socket = Object.assign(new TypeError('terminated'), { cause: Object.assign(new Error('closed'), { code: 'UND_ERR_SOCKET' }) });
+  const cases: [unknown, string, string?][] = [
+    [createOpenDesignTaskFailureError('video', 'failed', { code: 'provider_error', message: 'private: HTTP 400' }), 'upstream_task_failed'],
+    [createOpenDesignTaskFailureError('video', 'expired', undefined), 'upstream_task_failed'],
+    [new Error('fal generation failed: private'), 'upstream_task_failed'],
+    [new OpenDesignMediaError('video', 400, 'private'), 'upstream_rejected'],
+    [new Error('WaveSpeed submit error (422): private generation failed'), 'upstream_rejected'],
+    [new OpenDesignMediaError('video', 409, '{"error":{"code":"request_state_unknown"}}'), 'order_unconfirmed'],
+    [new VideoSubmissionUnknownError(), 'order_unconfirmed'],
+    [new VideoPendingError('private-task', false), 'order_unconfirmed'],
+    [new Error('OpenDesign image task succeeded without assets'), 'invalid_output'],
+    [new Error('OpenDesign did not return task_id'), 'invalid_output'],
+    [new Error('h3.c exited with code 1: private stderr'), 'process'],
+    [new ModelUnavailableError('private-model', 'private'), 'model_unavailable'],
+    [new MissingProviderCredentialsError('OpenDesign account is not signed in'), 'provider_unavailable'],
+    [new TypeError('private is undefined'), 'internal_error'],
+    [socket, 'connection_failed'],
+    [refused, 'connection_failed', 'network'],
+    // Neither a failed download nor text quoted from a provider proves that the task failed.
+    [new Error('OpenDesign video download failed after generation'), 'other'],
+    [new Error('private detail: generation failed (400)'), 'other'],
+    [undefined, 'other'],
+  ];
+  const { tracker, events } = recording(t);
+  for (const [error, reason, category = 'runtime'] of cases) {
+    for (const outcome of ['failure', 'cancelled'] as const) {
+      new GenerationTrace(tracker, { nodeType: 'video' }).finish({ outcome, error });
+      tracker.trackWorkflowRunFinished({ totalNodes: 1, durationMs: 0, outcome, error });
+      for (const [, props] of events().slice(-2)) {
+        assert.equal(props!.failure_reason, outcome === 'failure' ? reason : undefined, String(error));
+        if (error) assert.equal(props!.error_category, category, String(error));
+        assert.doesNotMatch(JSON.stringify(props), /private/);
+      }
+    }
+  }
+});
+
+test('platform task codes keep known values and hide the rest', () => {
+  for (const code of ['provider_error', ' Server_Busy ', 'upstream_timeout', 'expired', 'invalid_request']) {
+    assert.equal(platformTaskCode(code), code.trim().toLowerCase());
+  }
+  for (const code of ['private_code', 'failed', undefined, {}]) assert.equal(platformTaskCode(code), 'other');
+});
