@@ -29,6 +29,12 @@ for (const kind of ['image', 'video'] as const) for (const complete of [true, fa
     const lookup = structuredClone(original.nodes);
     Object.assign(lookup[0].data, cleared, { prompt: 'unrelated edit' });
     assert.partialDeepStrictEqual(f.reopen().mergeClientCanvasNodes(original, lookup)[0].data, warning);
+    // A legacy save can match the selected prompt without undoing the upstream change.
+    const reverted = structuredClone(original.nodes);
+    Object.assign(reverted[0].data, cleared, { prompt: before.takeHistory!.at(before.activeTakeIndex ?? -1)!.prompt });
+    const changed = structuredClone(original);
+    changed.nodes[0].data.prompt = 'changed';
+    assert.partialDeepStrictEqual(f.reopen().mergeClientCanvasNodes(changed, reverted)[0].data, warning);
     const gate = Promise.withResolvers<void>();
     let polling = false;
     state.beforePoll = () => { polling = true; return gate.promise; };
@@ -80,25 +86,46 @@ for (const kind of ['image', 'video'] as const) for (const complete of [true, fa
 }
 
 for (const kind of ['image', 'video'] as const) {
-  test(kind + ' prompt undo restores a current take across saves and Run Stale Nodes', async t => {
+  for (const [scenario, connected, localPrompt, edit] of [
+    ['prompt', false, 'original', 'prompt'],
+    ['seed', false, 'original', 'seed'],
+    ['connected prompt', true, 'original', 'prompt'],
+    ['upstream text', true, 'original', 'text'],
+    ['empty prompt', true, '', 'prompt'],
+    ['missing prompt', true, undefined, 'prompt'],
+    ['upstream text with empty prompt', true, '', 'text'],
+    ['upstream text with missing prompt', true, undefined, 'text'],
+  ] as const) test(kind + ' ' + scenario + ' undo restores a current take across saves and Run Stale Nodes', async t => {
     const f = await setup(t, kind, 1);
     const [projectId, canvasId, nodeId] = f.args;
     const url = f.url.split('/nodes/')[0];
     const read = () => f.store.getCanvas(projectId, canvasId);
+    if (connected) {
+      const { nodes } = await read();
+      if (localPrompt === undefined) delete nodes[0].data.prompt;
+      else nodes[0].data.prompt = localPrompt;
+      nodes.push({ id: 'text', type: 'text', position: { x: 0, y: 0 },
+        data: { nodeType: 'text', label: 'Source', status: 'idle', prompt: 'upstream' } });
+      await f.store.updateCanvas(projectId, canvasId, { nodes, edges: [{ id: 'link', source: 'text', target: nodeId }] });
+    }
     const generated = await f.submit();
     assert.equal(generated.status, 200, await generated.text());
     const original = await read();
     assert.equal(f.keys().length, 1);
     assert.equal(original.nodes[0].data.takeHistory?.length, 1);
 
-    const { useAppStore, api, canvasSaves } = await loadCanvasStore(t);
+    if (connected) assert.match(original.nodes[0].data.takeHistory![0].prompt!, /upstream/);
+    const { useAppStore, canvasSaves } = await loadCanvasStore(t);
     const headers = { 'content-type': 'application/json' };
-    api.saveCanvas = async (_: string, canvas: CanvasDocument) => {
-      const result = await f.app.request(url, { method: 'PUT', headers,
-        body: JSON.stringify({ ...canvas, expectedRevision: canvas.revision }) });
+    const send = globalThis.fetch;
+    const saves: unknown[] = [];
+    t.mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
+      if (input !== url) return send(input, init);
+      const result = await f.app.request(url, init);
       assert.equal(result.status, 200);
-      return read();
-    };
+      saves.push(JSON.parse(String(init?.body)).historyRestore);
+      return result;
+    });
     const key = projectId + ':' + canvasId;
     useAppStore.setState({
       activeProjectId: projectId, activeCanvasId: canvasId, canvases: { [key]: original },
@@ -109,18 +136,62 @@ for (const kind of ['image', 'video'] as const) {
       },
     });
     const state = useAppStore.getState();
-    state.updateNode(nodeId, { prompt: 'changed' }, true, true);
+    const target = edit === 'text' ? 1 : 0;
+    const patch = edit === 'seed' ? { seed: 42 } : { prompt: 'changed' };
+    state.updateNode(original.nodes[target].id, patch, true, true);
     assert.ok(await canvasSaves.flushAll());
-    assert.partialDeepStrictEqual((await read()).nodes[0].data, { prompt: 'changed', stale: true });
+    const edited = await read();
+    assert.partialDeepStrictEqual(edited.nodes[target].data, patch);
+    assert.equal(edited.nodes[0].data.stale, true);
     state.undo();
     assert.ok(await canvasSaves.flushAll());
     const restored = await read();
     useAppStore.setState({ canvases: { [key]: restored } });
     await state.runStaleNodes();
     const { prompt, stale, staleReason, staleSince, takeHistory } = restored.nodes[0].data;
-    assert.equal(prompt, 'original');
+    assert.equal(prompt, localPrompt);
+    assert.equal(restored.nodes[0].data.seed, original.nodes[0].data.seed);
+    if (connected) assert.equal(restored.nodes[1].data.prompt, 'upstream');
     assert.deepEqual(takeHistory, original.nodes[0].data.takeHistory);
     assert.deepEqual({ stale, staleReason, staleSince, requests: f.keys().length, takes: (await read()).nodes[0].data.takeHistory?.length },
       { stale: false, staleReason: undefined, staleSince: undefined, requests: 1, takes: 1 });
+
+    state.redo();
+    assert.ok(await canvasSaves.flushAll());
+    const redone = await read();
+    assert.partialDeepStrictEqual(redone.nodes[target].data, patch);
+    assert.partialDeepStrictEqual(redone.nodes[0].data, { stale: true,
+      staleReason: edited.nodes[0].data.staleReason, staleSince: edited.nodes[0].data.staleSince });
+    assert.equal(f.keys().length, 1);
+    assert.equal(redone.nodes[0].data.takeHistory?.length, 1);
+    assert.ok(!('historyRestore' in restored) && !('historyRestore' in redone));
+    await state.saveActiveCanvas(true);
+    assert.deepEqual(saves, [undefined, true, true, undefined]);
   });
 }
+
+test('history intent survives coalescing and a conflict retry, then stops at its own acknowledgement', async t => {
+  const { useAppStore, api, canvasSaves, ApiError } = await loadCanvasStore(t);
+  const node = { id: 'shot', type: 'image', position: { x: 0, y: 0 }, data: { prompt: 'original' } };
+  const canvas = { projectId: 'p', id: 'a', name: 'Scene', revision: 'one', nodes: [node], edges: [] };
+  useAppStore.setState({ activeProjectId: 'p', activeCanvasId: 'a', canvases: { 'p:a': canvas } });
+  const state = useAppStore.getState();
+  api.saveCanvas = async (_: string, doc: CanvasDocument) => ({ ...doc, revision: 'edited' });
+  state.updateNode('shot', { prompt: 'edit' }, true, true);
+  assert.ok(await canvasSaves.flushAll());
+  const remote = { ...state.getActiveCanvas(), name: 'Remote', revision: 'two' };
+  api.getCanvas = async () => remote;
+  const saves: (boolean | undefined)[] = [];
+  api.saveCanvas = async (_: string, doc: CanvasDocument, _client: string, historyRestore?: boolean) => {
+    saves.push(historyRestore);
+    if (doc.revision === 'edited') throw new ApiError('conflict', 409);
+    if (doc.revision === 'two') state.updateNode('shot', { label: 'after dispatch' });
+    return { ...doc, revision: 'three' };
+  };
+  state.undo();
+  state.updateNode('shot', { label: 'coalesced' });
+  assert.ok(await canvasSaves.flushAll());
+  assert.deepEqual(saves, [true, true, undefined]);
+  assert.equal(state.getActiveCanvas().name, 'Remote');
+  assert.partialDeepStrictEqual(state.getActiveCanvas().nodes[0].data, { prompt: 'original', label: 'after dispatch' });
+});

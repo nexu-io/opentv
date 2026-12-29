@@ -14,7 +14,7 @@ function sameMediaSelection(previous: CanvasNodeData, incoming: CanvasNodeData) 
     outputs.every((asset, index) => asset.id === incoming.outputAssets?.[index]?.id);
 }
 
-export function retainOrderState(incoming: CanvasNode, previous: CanvasNodeData, mediaBatches: boolean) {
+export function retainOrderState(incoming: CanvasNode, previous: CanvasNodeData, mediaBatches: boolean, historyRestore: boolean) {
   const { batchWarning, videoOrderCheck, status, errorMessage, errorCode } = previous;
   const { data } = incoming;
   // A lookup in an older renderer can write running, error or completed for the same selection.
@@ -25,12 +25,9 @@ export function retainOrderState(incoming: CanvasNode, previous: CanvasNodeData,
     // Undoing a concurrent edit can predate a delivery appended behind the selection.
     const truncated = history && sent && history.length > sent.length &&
       sent.every((take, index) => take.id === history[index].id);
-    // Undo restores the selected take's prompt without changing its settled state.
-    // A lookup can also save an edit, so a changed prompt alone is insufficient.
-    const restoredPrompt = data.status === status && !truncated && data.prompt !== previous.prompt &&
-      data.prompt?.trim() === history?.at(previous.activeTakeIndex ?? -1)?.prompt;
+    // Only explicit history restores may clear a warning on an unchanged selection.
     return { ...incoming, data: { ...data, status, errorMessage, errorCode, batchWarning, videoOrderCheck,
-      ...(previous.stale && !data.stale && !restoredPrompt && { stale: true, staleReason: previous.staleReason, staleSince: previous.staleSince }),
+      ...(previous.stale && !data.stale && !historyRestore && { stale: true, staleReason: previous.staleReason, staleSince: previous.staleSince }),
       ...(truncated && { takeHistory: history, activeTakeIndex: previous.activeTakeIndex }) } };
   }
   if (data.batchWarning === batchWarning && data.videoOrderCheck === videoOrderCheck) return incoming;

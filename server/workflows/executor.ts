@@ -660,12 +660,12 @@ export class WorkflowExecutor {
     return this.activeNodeJobs.has(this.nodeExecutionKey(projectId, canvasId, nodeId));
   }
 
-  mergeClientCanvasNodes(existing: CanvasDocument, incomingNodes: CanvasNode[]): CanvasNode[] {
+  mergeClientCanvasNodes(existing: CanvasDocument, incomingNodes: CanvasNode[], historyRestore = false): CanvasNode[] {
     const existingById = new Map(existing.nodes.map((n) => [n.id, n]));
     return incomingNodes.map((incoming) => {
       const prev = existingById.get(incoming.id);
       if (!prev) return incoming;
-      incoming = retainOrderState(incoming, prev.data, this.store.mediaBatches);
+      incoming = retainOrderState(incoming, prev.data, this.store.mediaBatches, historyRestore);
       if (prev.data.rejectedImage) incoming = { ...incoming, data: { ...incoming.data, rejectedImage: prev.data.rejectedImage } };
       const incomingClaimsActive =
         incoming.data.status === 'running' || incoming.data.status === 'queued';

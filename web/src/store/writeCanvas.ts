@@ -9,11 +9,10 @@ export type UnconfirmedWrite = { canvas: CanvasDocument; groupsChanged: boolean 
 
 interface WriteContext {
   canvasUpdate: typeof canvasUpdate;
-  activeProjectId: string;
+  write: (canvas: CanvasDocument) => Promise<CanvasDocument>;
   get: StoreApi<AppState>['getState'];
   set: StoreApi<AppState>['setState'];
   key: string;
-  clientSaveId: string;
   queued: Map<string, CanvasDocument>;
   originals: WeakMap<CanvasDocument, CanvasDocument>;
   unacknowledged: Map<string, UnconfirmedWrite[]>;
@@ -24,7 +23,7 @@ interface WriteContext {
 export async function finishCanvasWrite(
   context: WriteContext, sent: CanvasDocument, response?: { saved: CanvasDocument } | { error: unknown },
 ) {
-  const { activeProjectId, key, clientSaveId, unacknowledged, acknowledge } = context;
+  const { write, key, unacknowledged, acknowledge } = context;
   function recordFailure(error: unknown) {
     const attempts = unacknowledged.get(key)!;
     // A client error rejected this attempt. A transport failure may hide a commit.
@@ -54,7 +53,7 @@ export async function finishCanvasWrite(
     sent = merged;
     unacknowledged.set(key, []);
     try {
-      saved = await api.saveCanvas(activeProjectId, sent, clientSaveId);
+      saved = await write(sent);
     } catch (error) {
       recordFailure(error);
       throw error;

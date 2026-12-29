@@ -1096,7 +1096,7 @@ export async function createServer(
     const canvasId = c.req.param('cid');
     const body = (await c.req.json()) as Partial<
       Pick<CanvasDocument, 'name' | 'nodes' | 'edges' | 'groups' | 'viewport' | 'consistencyLock'>
-    > & { expectedRevision?: string; clientSaveId?: string; preserveLipsyncConflicts?: boolean };
+    > & { expectedRevision?: string; clientSaveId?: string; preserveLipsyncConflicts?: boolean; historyRestore?: boolean };
     const headerRevision = c.req
       .header('if-match')
       ?.trim()
@@ -1111,7 +1111,7 @@ export async function createServer(
         patch: {
           ...(body.name !== undefined ? { name: body.name } : {}),
           ...(body.nodes !== undefined
-            ? { nodes: executor.mergeClientCanvasNodes(existing, body.nodes) }
+            ? { nodes: executor.mergeClientCanvasNodes(existing, body.nodes, body.historyRestore === true) }
             : {}),
           ...(body.edges !== undefined ? { edges: body.edges } : {}),
           ...(body.groups !== undefined ? { groups: body.groups } : {}),
