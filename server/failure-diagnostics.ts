@@ -48,6 +48,23 @@ function uncodedReason(error: Error) {
   return 'other';
 }
 
+// The stack starts with the message, which can quote user content. Read only the frames after it,
+// and only from our own files. A constructor frame hides the code that raised the error.
+const ownFile = /[\\/](?:server|shared|mcp|cli|chunks)[\\/](?:[\w.-]+[\\/]){0,4}([\w.-]{1,80}\.(?:ts|mjs):\d{1,8}:\d{1,8})\)?$/;
+
+export function failureSite({ outcome, error }: { outcome: string; error?: unknown }): { failure_site?: string } {
+  if (outcome !== 'failure' || !(error instanceof Error) || typeof error.stack !== 'string') return {};
+  const start = error.stack.indexOf(error.message);
+  if (start < 0) return {};
+  for (const frame of error.stack.slice(start + error.message.length).split('\n').slice(1)) {
+    if (/^\s+at new |[\\/]node_modules[\\/]/.test(frame)) continue;
+    const file = ownFile.exec(frame)?.[1];
+    const name = /^\s+at (?:async )?([\w$.<>]{1,80}) .*\(/.exec(frame)?.[1];
+    if (file) return { failure_site: name ? name + '@' + file : file };
+  }
+  return {};
+}
+
 const taskCodes = new Set([
   'insufficient_balance', 'insufficient_credits', 'tier_limit_exceeded', 'plan_required', 'forbidden', 'not_entitled',
   'unauthorized', 'auth_expired', 'invalid_token', 'token_expired', 'rate_limited', 'rate_limit_exceeded',
