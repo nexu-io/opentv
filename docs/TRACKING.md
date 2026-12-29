@@ -317,7 +317,7 @@ Seedance 2.6 活动沿用本页的 `home_banner` 和 `home_campaign` 事件。�
   - 视频终态的 `has_first_frame` 和 `has_last_frame` 分别表示是否发送首帧和尾帧。平台视频按提交载荷中的 `first_frame` 和 `last_frame` 角色计，风格参考图不算首帧。尚未提交时使用已解析的输入。无法判断时两项均省略，分析时要区分缺失和 `false`。
   - 节点失败沿用 `failure_stage`。按准备输入和模型解析 `prepare`、读取或校验素材 `read`、上传 `upload`、询价 `quote`、排队 `queue`、提交 `submit`、轮询 `poll`、直接生成 `generate`、下载 `download` 和保存 `save` 区分。只标记导致终止的操作。生图前参考图读取或校验失败由原先的 `prepare` 改记 `read`。可回退的询价失败不单独计失败。阶段细分不改变五段计时、工作流阶段或 `error_category`。未选模式时模型不可用，单节点记一次准备失败，整图预检记一次 `workflow_run_finished`（`preflight`，执行节点数为零）。
   - 所有节点失败均记录 `failure_reason`，用于拆开 `error_category=runtime`，不改变 `error_category` 和计数口径。除下文 Sculta 原因、本地 H3 的 `engine_not_ready`、`endpoint_unsupported`、`invalid_request`、`connection_failed` 外，另有：
-    - `upstream_rejected`：供应商返回 HTTP 4xx。`upstream_task_failed`：供应商已接单，任务以失败或过期结束。
+    - `upstream_rejected`：供应商返回 HTTP 4xx，或提交响应带错误且没有任务编号。`upstream_task_failed`：供应商已接单，任务以失败或过期结束。
     - `invalid_output`：供应商报告成功，但没有任务编号或素材。`process`：本地引擎启动失败、异常退出或执行失败。
     - `model_unavailable`：所选模型不可用或不支持当前输入。`provider_unavailable`：未登录、账号已变更、缺少密钥，或供应商已停用、不支持该类型。
     - `order_unconfirmed`：平台尚未确认视频订单结果。`connection_failed`：连接中断。`internal_error`：程序异常（`TypeError`、`ReferenceError`、`RangeError`）。

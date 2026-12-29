@@ -38,7 +38,7 @@ function uncodedReason(error: Error) {
   }
   // Provider details follow the first colon or brace. Read only our own wording before them.
   const summary = error.message.split(/[:{]/, 1)[0];
-  if (/\bsubmission outcome unknown\b|^Submission unconfirmed\b|\bsubmission state is still pending\b/.test(summary)) return 'order_unconfirmed';
+  if (/\bsubmission (?:outcome|result is) unknown\b|^Submission unconfirmed\b|\bsubmission state is still pending\b/.test(summary)) return 'order_unconfirmed';
   const http = /\bHTTP (\d{3})\b|\((\d{3})\)/.exec(summary);
   // Only OpenDesignMediaError has a phase. Its billing and rate limit messages omit the status.
   const status = 'phase' in error && 'status' in error ? Number(error.status) : Number(http?.[1] ?? http?.[2] ?? 200);
