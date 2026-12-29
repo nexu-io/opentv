@@ -1,8 +1,7 @@
-import { cloneConnections } from './clone-connections.ts';
 import { visitCanvasMedia } from './canvas-assets.ts';
 import { copyFile, link, mkdir, rm, readdir, readFile, realpath, stat, inLibrary } from './project-files.ts';
 import { captureFirstEditImages, collectCanvasReferencedPaths, collectSafePaths, compression, compressedStream, lightweightAssets, resolvePaddedAsset, rewriteCanvasEditSources, type EditSourceRef } from './archive-output.ts';
-import { isWorkflowSource } from '../../shared/media-refs.ts';
+import { cloneCanvasGraph } from './clone-canvas-graph.ts';
 import { BRAND } from '../../shared/brand.ts';
 import type { ZipFile } from 'yauzl';
 import { archiveEntries, extractFile, isSafeArchiveRelativePath, readDocument, withArchive } from './archive-reader.ts';
@@ -819,19 +818,9 @@ async function importCanvas(
     });
   }
 
-  const idMap = new Map<string, string>();
-  const remappedNodes = sourceCanvas.nodes.map((node) => {
-    const newId = `node-${randomUUID().slice(0, 8)}`;
-    idMap.set(node.id, newId);
-    const cloned = structuredClone(node);
-    if (!isWorkflowSource(sourceCanvas, node)) cloned.data.status = 'idle';
-    for (const key of ['lastJobId', 'videoOrderCheck', 'errorMessage']) delete cloned.data[key];
-    return { ...cloned, id: newId };
-  });
   return store.createCanvas(projectId, {
     name: opts.name?.trim() || sourceCanvas.name || parsedMeta.name || (await store.creationNames(opts.locale)).template,
-    nodes: remappedNodes,
-    ...cloneConnections(sourceCanvas, idMap),
+    ...cloneCanvasGraph(sourceCanvas),
     agentSource: opts.agentSource,
   });
 }

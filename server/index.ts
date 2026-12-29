@@ -1745,7 +1745,7 @@ export async function createServer(
       let subtitleCues: SubtitleCue[] | undefined = body.subtitles;
       let storyboardShots: Parameters<typeof buildEditorSrt>[0] = [];
 
-      const { compareCanvasPosition, matchStitchAssets, resolveStitchShots, stitchSources } = await import('../shared/stitch-sources.ts');
+      const { compareCanvasPosition, matchStitchAssets, isScriptedVoice, resolveStitchShots, stitchSources } = await import('../shared/stitch-sources.ts');
       const plan = stitchSources(canvas, body);
       if (plan.blocked) {
         const names = plan.scope === 'connected' ? plan.missingNodes.map(n => n.data.label || n.id) : [];
@@ -1816,7 +1816,7 @@ export async function createServer(
             ? entry.path
             : await resolveStitchAsset(() => store.resolveAssetAbsolutePath(projectId, entry.path));
           rawAudios.push({
-            path: abs, role,
+            path: abs, role, scripted: isScriptedVoice(canvas.nodes, entry.node?.id),
             ...(clipIndex !== undefined ? { clipIndex } : {}),
             volume: role === 'bgm' ? 0.25 : 1.0,
           });

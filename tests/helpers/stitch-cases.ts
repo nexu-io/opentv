@@ -77,7 +77,7 @@ export function stitchCase(row: StitchCase, canvas: CanvasDocument, media: Recor
     add(nodeId, 'editor');
     for (const key of row.clips) link('v' + key, nodeId);
     for (const key of row.connect ?? voices) link('a' + key, nodeId);
-    if (row.script) link('s0', nodeId);
+    if (row.script) nodes.filter(n => n.data.scriptShots).forEach(n => link(n.id, nodeId));
   }
   const doc = { ...canvas, nodes, edges };
   const board = row.entry === 'B' ? canvasSources(nodes, true, edges) : undefined;

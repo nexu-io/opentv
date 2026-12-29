@@ -37,6 +37,7 @@ import { BranchPreflight, canSkipWork, withoutBlockedBranches } from './blocked-
 import { bindExecutionProvider, requireUpscaleReview, validateBindings, validateInputMedia, type GenerationGateway, type NodeModelValidationContext } from './execution-provider.ts';
 export type { GeneratedMediaOutput, NodeModelValidationContext } from './execution-provider.ts';
 import { atlasUpscalerId } from '../../shared/atlas-upscaler.ts';
+import { isScriptedVoice } from '../../shared/stitch-sources.ts';
 import { getDefaultNodeDimensions, markDownstreamStale } from '../../shared/canvas-graph.ts';
 import { canonicalizeVideoMode } from '../../shared/model-capabilities.ts';
 import { getAllSelectedPresetIds, hasDelimitedPresetSnippet } from '../../shared/node-presets.ts';
@@ -83,7 +84,7 @@ import {
 import { getOpenDesignVideoQueue } from '../providers/opendesign-video-queue.ts';
 import { castVoices, compatibleVoice, speechVoices } from '../../shared/speech-voices.ts';
 import { emitEvent, type WorkflowOutcome } from '../events.ts';
-import { buildEditorSrt, ffmpegMedia, type MediaProbeResult } from '../media/ffmpeg.ts';
+import { buildEditorSrt, ffmpegMedia, type MediaProbeResult, type StitchAudioInput } from '../media/ffmpeg.ts';
 import { missesOriginal, restoreExpanded, submittedExpand } from '../media/expand-image.ts';
 import { enrichAssetRefsWithDimensions } from '../media/image-dimensions.ts';
 import { assertValidMediaInputs, type MediaInputCheckItem } from '../media/validate-media.ts';
@@ -206,7 +207,7 @@ function resolveEditorShots(
     if (id && !clipIndex.has(id)) clipIndex.set(id, index);
   });
 
-  // Only a direct editor edge supplies a position for a detached shot.
+  // Only a direct editor edge supplies a position for a detached shot, and only for a clip no other shot claims.
   const hasVisual = (shot: ScriptShot) => shot.videoNodeId || shot.imageNodeId;
   const matched = new Map<number, ScriptShot>();
   const bind = (shot: ScriptShot, position?: number) => {
@@ -218,7 +219,7 @@ function resolveEditorShots(
     }
   };
   if (connectedShots.length) {
-    connectedShots.forEach(bind);
+    for (const detached of [undefined, true]) connectedShots.forEach((shot, i) => { if (shot.visualBindingDetached === detached) bind(shot, i); });
   } else {
     const visualIds = new Set(canvas.nodes.filter(n => n.type === 'image' || n.type === 'video').map(n => n.id));
     const children = new Map<string, string[]>();
@@ -1483,13 +1484,7 @@ export class WorkflowExecutor {
       if (shot.audioNodeId && index < clipsForTiming.length) audioNodeIdToClipIndex.set(shot.audioNodeId, index);
     });
 
-    const rawAudioTracks: Array<{
-      path: string;
-      role?: 'voiceover' | 'bgm' | 'sfx';
-      startSec?: number;
-      clipIndex?: number;
-      volume?: number;
-    }> = [];
+    const rawAudioTracks: StitchAudioInput[] = [];
     const missingAudios: MediaInputCheckItem[] = [];
     for (const entry of audioAssets) {
       const displayLabel = entry.ref.name?.trim() || path.basename(entry.ref.relativePath);
@@ -1523,8 +1518,8 @@ export class WorkflowExecutor {
               : 'voiceover');
         const clipIndex = audioNodeIdToClipIndex.get(entry.node.id);
         rawAudioTracks.push({
-          path: abs,
-          role,
+          path: abs, role,
+          scripted: isScriptedVoice(canvas.nodes, entry.node.id),
           ...(clipIndex !== undefined ? { clipIndex } : {}),
           volume: role === 'bgm' ? 0.25 : 1.0,
         });

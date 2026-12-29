@@ -81,6 +81,80 @@ function matchPanels(
   });
 }
 
+interface Voice { durationSec: number; clipIndex?: number; scripted?: boolean }
+
+export function isScriptedVoice(nodes: CanvasNode[], id?: string) {
+  return !!id && nodes.some(node => node.data.scriptShots?.some(shot => shot.audioNodeId === id));
+}
+
+// Play voices one after another in connection order, each at its clip or else the next cut.
+export function sequenceVoices<T extends Voice>(voices: T[], cuts: number[], minimum = 0.5): Map<T, number> {
+  const starts = new Map<T, number>();
+  let cursor = 0;
+  let next = 0;
+  for (const voice of voices) {
+    const mapped = voice.clipIndex === undefined ? undefined : cuts[voice.clipIndex];
+    const start = Math.max(cursor, mapped ?? cuts[next] ?? cursor);
+    starts.set(voice, start);
+    cursor = start + Math.max(minimum, voice.durationSec);
+    next = voice.clipIndex === undefined ? next + 1 : Math.max(next, voice.clipIndex + 1);
+  }
+  return starts;
+}
+
+// Connection order sets the times. If it contradicts the cuts, tied voices go back to their clips.
+// A standalone voice stays where it was, even if it runs over, because a duration can include silence.
+// It moves only if dialogue now needs its place or if it would not play at all: to the next cut with
+// room, or else the earliest gap. Scripted overflow goes after all dialogue instead.
+// No voice is cut shorter, and no dialogue starts later, than in connection order.
+export function scheduleVoices<T extends Voice>(voices: T[], cuts: number[], videoEnd: number): Map<T, number> {
+  const isTied = (voice: T) => voice.clipIndex !== undefined && cuts[voice.clipIndex] !== undefined;
+  const connected = sequenceVoices(voices, cuts);
+  const inOrder = voices.filter(isTied);
+  const tied = [...inOrder].sort((a, b) => a.clipIndex! - b.clipIndex!);
+  if (!tied.length) return connected;
+  const free = voices.filter(voice => !isTied(voice));
+  const swap = tied.some((voice, i) => voice !== inOrder[i]);
+
+  // Encoders pad recordings by a few hundredths of a second, which is no reason to move anything.
+  const slack = 0.1;
+  const starts = swap ? sequenceVoices(tied, cuts) : new Map(tied.map(voice => [voice, connected.get(voice)!]));
+  const hasRoom = (voice: T, at: number, overlap: number) => [...starts].every(([other, start]) =>
+    at + voice.durationSec <= start + overlap || at >= start + other.durationSec - overlap);
+  const displaced: T[] = [];
+  for (const voice of free) {
+    const at = connected.get(voice)!;
+    const follows = voice.scripted && displaced.length > 0;
+    if (at >= videoEnd || follows || (swap && !hasRoom(voice, at, slack))) displaced.push(voice);
+    else starts.set(voice, at);
+  }
+  let cursor = 0;
+  for (const [voice, start] of [...starts].sort((a, b) => a[1] - b[1])) {
+    starts.set(voice, Math.max(cursor, start));
+    cursor = starts.get(voice)! + voice.durationSec;
+  }
+
+  cursor = 0;
+  let next = 0;
+  for (const voice of displaced) {
+    const ends = [cursor, ...[...starts].map(([other, start]) => start + other.durationSec)].sort((a, b) => a - b);
+    const options = voice.scripted ? ends.slice(-1) : [...cuts.slice(next), ...ends];
+    const chosen = options.findIndex(at => at >= cursor && hasRoom(voice, at, 0.001));
+    next = Math.min(cuts.length, next + chosen + 1);
+    starts.set(voice, options[chosen]);
+    cursor = options[chosen] + voice.durationSec;
+  }
+
+  // Compared with connection order, no voice may lose more of its end and no dialogue may start later.
+  // Otherwise let dialogue wait for the narration before it, or else change nothing.
+  const overrun = (voice: T, plan: Map<T, number>) => Math.max(0, plan.get(voice)! + voice.durationSec - videoEnd);
+  let slot = 0;
+  const waiting = sequenceVoices(voices.map(voice => isTied(voice) ? tied[slot++] : voice), cuts);
+  return [starts, waiting].find(plan =>
+    tied.every(voice => plan.get(voice)! <= connected.get(voice)! + slack) &&
+    voices.every(voice => overrun(voice, plan) <= overrun(voice, connected) + slack)) ?? connected;
+}
+
 function planShotAudio(
   script: ScriptShot[], firstClip: Map<string, number>, slots: (ScriptShot | undefined)[], overflow: ScriptShot[],
 ) {
