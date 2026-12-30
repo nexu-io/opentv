@@ -123,7 +123,9 @@ export interface CharacterLockRepair {
   selectedEntityId?: string;
   selectedVoiceId?: string;
   candidates: string[];
+  /** Voices in saved cast order, before the picker sorts its labels. */
   candidateVoices?: string[];
+  castIds?: string[];
   scope: 'shot' | 'project';
 }
 
@@ -139,7 +141,8 @@ export function lockCandidateVoice(entity: Pick<StoryEntity, 'voiceId'>): string
 
 export function selectLockRepairCandidate(
   matches: readonly EntityReferenceMatch[],
-  repair: Pick<CharacterLockRepair, 'selected' | 'selectedEntityId' | 'selectedVoiceId' | 'candidates' | 'candidateVoices'>,
+  repair: CharacterLockRepair,
+  entities: readonly StoryEntity[],
 ): EntityReferenceMatch | null {
   const keys = matches.map(({ entity }) => lockCandidateKey(entity)).sort();
   if (JSON.stringify(keys) !== JSON.stringify(repair.candidates)) return null;
@@ -157,12 +160,23 @@ export function selectLockRepairCandidate(
   if (!Array.isArray(repair.candidateVoices) || !repair.candidateVoices.every(voice => typeof voice === 'string')) {
     return null;
   }
-  const expectedVoices = repair.candidateVoices.map(voice => voice.trim()).sort();
+  const expectedVoices = repair.candidateVoices.map(voice => voice.trim());
   if (expectedVoices.length !== visualChoices.length) return null;
   if (expectedVoices.filter(voice => voice === selectedVoice).length !== 1) return null;
 
   const exactVoiceChoices = visualChoices.filter(({ entity }) => lockCandidateVoice(entity) === selectedVoice);
-  if (exactVoiceChoices.length === 1) return exactVoiceChoices[0];
+  if (exactVoiceChoices.length === 1) {
+    // A permutation can move the selected voice to a different duplicate.
+    // Only account for a whole-cast reversal when other IDs establish it.
+    const ids = repair.castIds;
+    if (!Array.isArray(ids)) return null;
+    const reversed = ids.length === entities.length && ids.some((id, i) => id !== entities[i].id) &&
+      ids.every((id, i) => id === entities[ids.length - 1 - i].id);
+    visualChoices.sort((a, b) => a.index - b.index);
+    if (reversed) visualChoices.reverse();
+    if (visualChoices[expectedVoices.indexOf(selectedVoice)] !== exactVoiceChoices[0]) return null;
+    return exactVoiceChoices[0];
+  }
   if (exactVoiceChoices.length > 1) return null;
 
   // The selected candidate's voice changed concurrently. Match only when every

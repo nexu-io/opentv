@@ -27,7 +27,7 @@ export function repairCharacterLock(canvas: CanvasDocument, entities: StoryEntit
   const node = canvas.nodes.find(item => item.id === nodeId);
   const lock = canvas.consistencyLock;
   const matches = entitiesForId(entities, characterId, canvasId, nodeId);
-  const chosen = selectLockRepairCandidate(matches, repair);
+  const chosen = selectLockRepairCandidate(matches, repair, entities);
   if (canvas.id !== canvasId || (node?.type !== 'image' && node?.type !== 'video') ||
       !lock?.locked || !lock.characterIds?.includes(characterId) || matches.length < 2 ||
       !chosen || (scope !== 'shot' && scope !== 'project')) {
