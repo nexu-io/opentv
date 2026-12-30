@@ -7,7 +7,7 @@ import { localCertificates, tunnelProxy } from './fixtures/byok-tls.ts';
 import { registerHooks } from 'node:module';
 import * as tls from 'node:tls';
 import { promisify } from 'node:util';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
@@ -592,6 +592,47 @@ test('stalled PAC cannot block readiness and the same sidecar follows proxy chan
   }
   assert.equal((await probe()).proxy, undefined);
   assert.deepEqual(hits, ['first', 'first', 'second', 'second', 'first', 'first']);
+});
+
+test('a Windows launch during a silent install waits for the finished files, but a damaged install fails at once', async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'opentv-installing-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  isolateNetwork(t);
+  const node = process.execPath;
+  const executable = path.join(root, 'OpenTV.exe');
+  await (process.platform === 'win32' ? copyFile : symlink)(node, executable);
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+  t.after(() => {
+    process.execPath = node;
+    Object.defineProperty(process, 'platform', platform);
+  });
+  process.execPath = executable;
+  Object.defineProperty(process, 'platform', { value: 'win32' });
+  const appRoot = path.join(root, 'resources', 'app-server');
+  const uninstaller = path.join(root, 'Uninstall OpenTV.exe');
+  const manager = new DesktopSidecarManager({
+    appRoot, projectsDir: root, preferredPort: 0, packaged: true, proxyOptions: { readSystem: noSettings },
+  });
+  t.after(() => manager.stop());
+
+  await writeFile(uninstaller, '');
+  const before = Date.now();
+  await assert.rejects(manager.start(), /server entry not found/);
+  assert.ok(Date.now() - before < 5000);
+  await rm(uninstaller);
+
+  let settled = false;
+  const starting = manager.start().finally(() => { settled = true; });
+  await mkdir(path.join(appRoot, 'server'), { recursive: true });
+  await writeFile(path.join(appRoot, 'server', 'index.mjs'), `
+    process.send({ type: 'opentv:ready', url: 'http://127.0.0.1:43210' });
+    process.on('message', msg => { if (msg === 'opentv:shutdown') process.exit(0); });
+  `);
+  await new Promise(resolve => setTimeout(resolve, 600));
+  assert.equal(settled, false, 'the service must not start from a half-copied install');
+  await writeFile(uninstaller, '');
+  assert.equal((await starting).apiOrigin, 'http://127.0.0.1:43210');
+  await manager.stop();
 });
 
 for (const override of [false, true]) {

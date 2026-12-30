@@ -263,6 +263,9 @@ export class DesktopSidecarManager {
     }
 
     const compiled = path.join(this.appRoot, 'server', 'index.mjs');
+    if (this.packaged && process.platform === 'win32' && !existsSync(compiled)) {
+      await (await loadSidecarTools())?.waitForInstall(process.execPath, signal);
+    }
     const serverEntry = existsSync(compiled) ? compiled : path.join(this.appRoot, 'server', 'index.ts');
     if (!existsSync(serverEntry)) {
       throw sidecarFailure('entry', new Error(`${BRAND.displayName} server entry not found at ${serverEntry}`));

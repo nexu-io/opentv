@@ -1,7 +1,10 @@
 import { BRAND } from '../../shared/brand.ts';
 import { randomUUID } from 'node:crypto';
 import type { ChildProcess } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import http from 'node:http';
+import path from 'node:path';
+import { setTimeout as setTimeoutAsync } from 'node:timers/promises';
 import { createInterface } from 'node:readline';
 import type { Readable } from 'node:stream';
 
@@ -49,6 +52,17 @@ export async function checkServerHealth(origin: string, pid?: number): Promise<b
   } catch {
     // fail-open: report an unreachable server as unavailable.
     return false;
+  }
+}
+
+// The silent installer shows no window, so users can open the app while it is
+// still copying files. It writes the uninstaller last. Wait for that instead of
+// reporting a broken install.
+export async function waitForInstall(executable: string, signal?: AbortSignal, timeoutMs = 60_000) {
+  const uninstaller = path.join(path.dirname(executable), 'Uninstall ' + path.basename(executable));
+  const deadline = Date.now() + timeoutMs;
+  while (!existsSync(uninstaller) && Date.now() < deadline) {
+    await setTimeoutAsync(250, undefined, { signal });
   }
 }
 
