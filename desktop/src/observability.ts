@@ -9,6 +9,7 @@ import { nativeStrings, type NativeLocale } from './i18n.ts';
 import { DesktopLogger } from './logger.ts';
 import { createReporter, endpoints, type Role } from './sentry.ts';
 import { isRecoveryPage } from './recoveryPage.ts';
+import { sidecarFacts } from './sidecar-failure.ts';
 import { readRecord } from './sentry-session.ts';
 
 declare const __OPENTV_SENTRY_DSN__: string;
@@ -107,7 +108,7 @@ export function startDiagnostics(options: {
   let exporting = false;
   let processCrashRecorded = false;
 
-  function capture(role: Role, reason: string, error: unknown, fatal = true, code?: number | null) {
+  function capture(role: Role, reason: string, error: unknown, fatal = true, code?: number | null, facts?: Record<string, string>) {
     if (fatal && (role === 'renderer' || role === 'sidecar')) processCrashRecorded = true;
     const fault = validatedFault(error, ids);
     logger.log(role === 'renderer' || role === 'sidecar' ? role : 'main', 'error', reason, { role, code, ...fault, incidentId: id });
@@ -117,7 +118,9 @@ export function startDiagnostics(options: {
     }
     const localOnly = reason === 'unhandled_rejection' && role === 'renderer' &&
       (error as { localOnly?: unknown } | null)?.localOnly === true;
-    reporter.capture(role, reason, fault, id, fatal, localOnly);
+    // Unsigned hex keeps Windows NTSTATUS values such as 0xc0000005 searchable.
+    reporter.capture(role, reason, fault, id, fatal, localOnly,
+      Number.isInteger(code) ? { ...facts, exit_code: '0x' + (code! >>> 0).toString(16) } : facts);
   }
 
   function showMessage(message: MessageBoxOptions, win = options.window()) {
@@ -193,10 +196,16 @@ export function startDiagnostics(options: {
   }
   app.on('child-process-gone', (_event, details) => {
     if (options.stopping() || details.reason === 'clean-exit' || details.reason === 'killed') return;
+    // Windows ends our child processes after confirming sign-out. That is not a crash.
+    if (ended) return logger.log('main', 'info', 'child_exit_after_session_end', { code: details.exitCode });
     if (details.type === 'GPU') {
       void handleGraphicsCrash().catch(() => logger.log('main', 'warn', 'graphics_recovery_unavailable'));
     }
-    capture(details.type === 'GPU' ? 'gpu' : 'child', details.reason, null, true, details.exitCode);
+    // Identify the service without sending its free-form display name.
+    const service = details.serviceName;
+    capture(details.type === 'GPU' ? 'gpu' : 'child', details.reason, null, true, details.exitCode, {
+      process_type: details.type, ...(service && /^[\w.]{1,64}$/.test(service) && { service_name: service }),
+    });
   });
   // OS logout may terminate the process without delivering will-quit.
   function endSession() {
@@ -221,6 +230,7 @@ export function startDiagnostics(options: {
   let wasReady = false;
   function sidecarFailure(reason: string, fault: unknown = null, code?: number | null) {
     if (options.stopping()) return;
+    if (ended) return logger.log('sidecar', 'info', 'exit_after_session_end', { reason, code });
     if (sidecarFault) {
       logger.log('sidecar', 'warn', 'recovery_pending', { reason, code });
       return;
@@ -287,7 +297,7 @@ export function startDiagnostics(options: {
       // A failed health check or navigation can be a consequence of an
       // already recorded process crash. Retain that original role and stack.
       if (!processCrashRecorded) {
-        capture('main', 'startup_failed', faultSummary(error));
+        capture('main', 'startup_failed', faultSummary(error), true, undefined, sidecarFacts(error));
       }
       // The outbox is durable. A stalled proxy must not delay the failure dialog or quit.
       await showStartupFailure();
