@@ -10,6 +10,7 @@ import { DesktopLogger } from './logger.ts';
 import { createReporter, endpoints, type Role } from './sentry.ts';
 import { isRecoveryPage } from './recoveryPage.ts';
 import { sidecarFacts } from './sidecar-failure.ts';
+import { sidecarErrno } from '../../shared/sidecar-errno.ts';
 import { readRecord } from './sentry-session.ts';
 
 declare const __OPENTV_SENTRY_DSN__: string;
@@ -197,7 +198,7 @@ export function startDiagnostics(options: {
   app.on('child-process-gone', (_event, details) => {
     if (options.stopping() || details.reason === 'clean-exit' || details.reason === 'killed') return;
     // Windows ends our child processes after confirming sign-out. That is not a crash.
-    if (ended) return logger.log('main', 'info', 'child_exit_after_session_end', { code: details.exitCode });
+    if (windowsEnded()) return logger.log('main', 'info', 'child_exit_after_session_end', { code: details.exitCode });
     if (details.type === 'GPU') {
       void handleGraphicsCrash().catch(() => logger.log('main', 'warn', 'graphics_recovery_unavailable'));
     }
@@ -207,6 +208,7 @@ export function startDiagnostics(options: {
       process_type: details.type, ...(service && /^[\w.]{1,64}$/.test(service) && { service_name: service }),
     });
   });
+  const windowsEnded = () => ended && process.platform === 'win32';
   // OS logout may terminate the process without delivering will-quit.
   function endSession() {
     if (ended) return;
@@ -228,16 +230,15 @@ export function startDiagnostics(options: {
   // describe one outage. Preserve the first cause until a healthy boot.
   let sidecarFault = false;
   let wasReady = false;
-  function sidecarFailure(reason: string, fault: unknown = null, code?: number | null) {
+  function sidecarFailure(reason: string, fault: unknown = null, code?: number | null, facts?: Record<string, string>) {
     if (options.stopping()) return;
-    if (ended) return logger.log('sidecar', 'info', 'exit_after_session_end', { reason, code });
     if (sidecarFault) {
       logger.log('sidecar', 'warn', 'recovery_pending', { reason, code });
       return;
     }
     sidecarFault = true;
     if (wasReady) stability?.health('down');
-    capture('sidecar', reason, fault, true, code);
+    capture('sidecar', reason, fault, true, code, facts);
   }
   return {
     logger, incidentId: id, exportArchive, openLogs, endSession,
@@ -250,10 +251,11 @@ export function startDiagnostics(options: {
         sidecarFault = false;
       },
       message(message: unknown) {
-        const entry = message as { type: string; reason: string; fault: unknown; scope: string; category: string; status?: number; stallMs?: number; stallSince?: number };
+        const entry = message as { type: string; reason: string; fault: unknown; errno?: unknown; scope: string; category: string; status?: number; stallMs?: number; stallSince?: number };
         if (message === 'opentv:consent-changed') refreshConsent();
         if (entry?.type === 'fault' && sidecarFaults.some(reason => reason === entry.reason)) {
-          sidecarFailure(entry.reason, entry.fault);
+          const errno = entry.reason === 'startup_failed' ? sidecarErrno(entry.errno) : undefined;
+          sidecarFailure(entry.reason, entry.fault, undefined, errno ? { sidecar_errno: errno } : undefined);
         }
         if (entry?.type === 'diagnostic' && /^[a-z_]{1,24}$/.test(entry.scope) && /^[a-z_]{1,32}$/.test(entry.category)) {
           if (stability && entry.scope === 'server_error' && entry.category === 'timeout' && typeof entry.stallMs === 'number') {
@@ -265,6 +267,7 @@ export function startDiagnostics(options: {
         }
       },
       exited(code: number | null, signal: NodeJS.Signals | null) {
+        if (windowsEnded()) return logger.log('sidecar', 'info', 'exit_after_session_end', { code, signal });
         sidecarFailure(signal ?? 'unexpected_exit', null, code);
       },
     },

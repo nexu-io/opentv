@@ -212,6 +212,22 @@ export function testShutdownHealth(desktopFixture) {
     assert.equal(events.length, 2);
     assert.equal(readFileSync(path.join(f.logs, 'crash-marker.json'), 'utf8'), marker);
     assert.match(readFileSync(path.join(f.logs, 'sidecar.log'), 'utf8'), /exit_after_session_end/);
+    f.sidecarDiagnostics.message({ type: 'fault', reason: 'uncaught_exception', fault: null });
+    await f.reporter.flush();
+    assert.equal(events.at(-1).exception.values[0].value, 'uncaught_exception');
+  });
+
+  test('a startup fault sent by the service keeps its bounded errno in the single report', async t => {
+    const events = [];
+    const f = await diagnosticsFixture(t, async (_, init) => {
+      const item = JSON.parse(init.body.split('\n')[2]);
+      if (item.level === 'fatal') events.push(item);
+      return new Response(null);
+    });
+    f.sidecarDiagnostics.message({ type: 'fault', reason: 'startup_failed', fault: null, errno: 'EADDRINUSE' });
+    f.sidecarDiagnostics.exited(1, null);
+    await f.reporter.flush();
+    assert.deepEqual(events.map(({ tags }) => [tags.process_role, tags.sidecar_errno]), [['sidecar', 'EADDRINUSE']]);
   });
 
   test('a failed service start reports its cause without the error text', async t => {
