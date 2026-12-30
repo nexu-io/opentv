@@ -18,13 +18,18 @@ export async function recoverAmbiguousCharacterLock(input: {
   if (confirmProject && !await confirmProject()) return false;
   const selectedKey = lockCandidateKey(selected);
   const sameVisual = matches.filter(({ entity }) => lockCandidateKey(entity) === selectedKey);
+  const selectedVoiceId = lockCandidateVoice(selected);
+  // Follow the ID only when the picker could show which character it belongs to.
+  // Otherwise the server rejects the choice and the creator sees why.
+  const identifiable = sameVisual.every(({ entity }) => entity === selected ||
+    (entity.id !== selected.id && lockCandidateVoice(entity) !== selectedVoiceId));
   return input.updateProject(projectId, { characterLockRepair: {
     canvasId, nodeId, characterId,
     selected: selectedKey,
     candidates: matches.map(({ entity }) => lockCandidateKey(entity)).sort(),
     ...(sameVisual.length > 1 ? {
-      selectedEntityId: sameVisual.filter(({ entity }) => entity.id === selected.id).length === 1 ? selected.id : undefined,
-      selectedVoiceId: lockCandidateVoice(selected),
+      selectedEntityId: identifiable ? selected.id : undefined,
+      selectedVoiceId,
       candidateVoices: sameVisual.map(({ entity }) => lockCandidateVoice(entity)).sort(),
     } : {}),
     scope: confirmProject ? 'project' : 'shot',

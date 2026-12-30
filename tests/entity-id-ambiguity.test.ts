@@ -693,6 +693,36 @@ for (const scope of ['shot', 'project'] as const) {
   }
 }
 
+for (const voiceId of ['Puck', undefined]) {
+  for (const index of [0, 1]) {
+    test(`second shot rejects Sam ${index + 1} when both have ${voiceId ?? 'no voice'} at picker opening`, async t => {
+      const cast = sameVisualVoiceCast();
+      const { root, store, ids } = await setup(t, cast);
+      const [projectId, canvasId] = ids;
+      await store.addNode(...ids, { id: 'second', type: 'image', data: { label: 'Second', prompt: 'rooftop' } });
+      const choose = await recoveryClient(t, store, projectId);
+      assert.equal(await choose(canvasId, 'shot', cast[1], cast), true);
+
+      const distinct = (await store.getProject(projectId)).entities!;
+      const edited = distinct.map(item => item.name === 'Sam' ? { ...item, voiceId } : item);
+      await store.updateProject(projectId, { entities: edited });
+      const opened = (await store.getProject(projectId)).entities!;
+      const choices = entitiesForId(opened, 'c1', canvasId, 'second');
+      assert.notEqual(choices[0].entity.id, choices[1].entity.id);
+      assert.equal(await choose(canvasId, 'second', choices[index].entity, opened), false);
+
+      const reopened = (await new ProjectStore(root).getProject(projectId)).entities!;
+      assert.equal(entitiesForId(reopened, 'c1', canvasId, 'second').length, 2);
+      const restored = reopened.map(item => ({ ...item, voiceId: distinct.find(e => e.id === item.id)!.voiceId }));
+      await store.updateProject(projectId, { entities: restored });
+      const selected = restored.find(item => item.voiceId === 'Zephyr')!;
+      assert.equal(await choose(canvasId, 'second', selected, restored), true);
+      const saved = (await store.getProject(projectId)).entities!;
+      assert.deepEqual(entitiesForId(saved, 'c1', canvasId, 'second').map(m => m.entity.id), [selected.id]);
+    });
+  }
+}
+
 test('a second shot follows the selected Sam ID when the first Sam takes its voice', async t => {
   const cast = sameVisualVoiceCast();
   const { root, store, ids } = await setup(t, cast);
