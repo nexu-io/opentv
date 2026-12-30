@@ -1,7 +1,7 @@
 import timers from 'node:timers/promises';
 import type { DesktopSidecarManager } from './sidecar.ts';
 
-type Manager = { readonly intentionalStop?: boolean } & Pick<DesktopSidecarManager, 'start' | 'stop' | 'onUnexpectedExit' | 'healthy' | 'isRunning'>;
+type Manager = { readonly intentionalStop?: boolean } & Pick<DesktopSidecarManager, 'start' | 'stop' | 'onUnexpectedExit' | 'healthy' | 'isRunning' | 'reportReady'>;
 type Started = Awaited<ReturnType<Manager['start']>>;
 
 export function superviseSidecar(manager: Manager, events: {
@@ -16,40 +16,47 @@ export function superviseSidecar(manager: Manager, events: {
   let attempts: number[] = [];
   let misses = 0;
   let paused = false;
+  let healthOutage = false;
+  let generation = 0;
 
-  function scheduleProbe(owner: Started) {
+  function scheduleProbe(id: number) {
     timer = setTimeout(async () => {
       const healthy = await manager.healthy();
       // A late response from a dead child must not affect its replacement.
-      if (current !== owner) return;
+      if (!current || generation !== id) return;
       misses = healthy || manager.intentionalStop ? 0 : misses + 1;
       if (misses >= 3) recover('health');
-      else scheduleProbe(owner);
+      else scheduleProbe(id);
     }, 15_000);
     timer.unref();
   }
 
+  function delay(ms: number) {
+    return timers.setTimeout(ms, undefined, { signal: shutdown.signal }).catch(() => {});
+  }
+
   async function launch(mode: 'initial' | 'restart' | 'retry'): Promise<Started | undefined> {
+    const id = ++generation;
+    const cancelled = () => shutdown.signal.aborted || id !== generation;
     const restarting = mode === 'restart';
     let failures = 0;
-    while (!shutdown.signal.aborted) {
+    while (!cancelled()) {
       if (restarting) {
         // Also cap consecutive failed boots. Each slow boot can outlast the window.
         const now = Date.now();
         attempts = attempts.filter(at => now - at < 60_000);
         if (failures >= 3 || attempts.length >= 3) break;
-        await timers.setTimeout(1_000 * 2 ** Math.max(failures, attempts.length), undefined,
-          { signal: shutdown.signal }).catch(() => {});
-        if (shutdown.signal.aborted) return;
+        await delay(1_000 * 2 ** Math.max(failures, attempts.length));
+        if (cancelled()) return;
         attempts.push(Date.now());
       }
       let started: Started;
       try {
         started = await manager.start(shutdown.signal);
-        if (shutdown.signal.aborted) return;
+        if (cancelled()) return;
         if (started.managed && !manager.isRunning()) throw new Error('Exited during startup');
       } catch (error) {
-        if (shutdown.signal.aborted) return;
+        if (cancelled()) return;
         // Preserve the original startup error for launch-stage classification.
         if (mode === 'initial') {
           paused = true;
@@ -60,13 +67,40 @@ export function superviseSidecar(manager: Manager, events: {
         failures++;
         continue;
       }
+      // IPC readiness alone cannot close an HTTP outage. Keep failed
+      // replacements in this launch's budget even across slow probes.
+      if (healthOutage && started.managed) {
+        let healthy = false;
+        for (let i = 0; i < 3; i++) {
+          if (i) await delay(15_000);
+          if (cancelled() || manager.intentionalStop) return;
+          if (!manager.isRunning()) break;
+          healthy = await manager.healthy();
+          if (cancelled() || manager.intentionalStop) return;
+          if (healthy || !manager.isRunning()) break;
+        }
+        if (!healthy || !manager.isRunning()) {
+          try {
+            await manager.stop();
+          } catch {
+            break;
+          }
+          if (!restarting) break;
+          failures++;
+          continue;
+        }
+        healthOutage = false;
+      }
       current = started;
       misses = 0;
-      if (started.managed) scheduleProbe(started);
+      if (started.managed) {
+        manager.reportReady?.();
+        scheduleProbe(id);
+      }
       if (restarting) events.recovered(started.appUrl);
       return started;
     }
-    pause();
+    if (!cancelled()) pause();
   }
 
   function pause() {
@@ -79,6 +113,7 @@ export function superviseSidecar(manager: Manager, events: {
     if (!current?.managed || shutdown.signal.aborted) return;
     current = undefined;
     clearTimeout(timer);
+    healthOutage = reason === 'health';
     events.offline(reason);
     // Do not spawn over a process that could still be writing to the same store.
     pending = manager.stop().then(() => launch('restart'), () => {
