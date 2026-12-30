@@ -1,4 +1,6 @@
 import { composePrompt } from './run-prompt.ts';
+import { imageAspectRatio } from '../../shared/image-ratios.ts';
+import { applyImageScenarioToPrompt } from '../../shared/image-scenarios.ts';
 import { priorState } from '../remake/production-review.ts';
 import { transientExecutionKeys } from './node-status.ts';
 import { imageInputKey } from '../../shared/rejected-image.ts';
@@ -117,15 +119,30 @@ export function fingerprint(snapshot: Awaited<ReturnType<typeof captureRunInputs
   return digest([projectId, canvasId, nodeId, request, wires, aspectRatio, entities, lock, files]);
 }
 
-// Main omitted ordered text and forwarded storyboard instructions. Only use its
-// key when the complete prompt recorded for this request still matches.
+// Main omitted ordered text and forwarded storyboard instructions. Before the
+// first take is saved, only the ledger's request hash can attest to the prompt.
 export async function verifiedLegacyFingerprint(store: ProjectStore, project: ProjectMetadata, canvas: CanvasDocument,
-  node: CanvasNode, snapshot: Awaited<ReturnType<typeof captureRunInputs>>, submitted: readonly (string | undefined)[]) {
-  if (!snapshot.instructions || !submitted.length || !submitted[0]) return;
+  node: CanvasNode, snapshot: Awaited<ReturnType<typeof captureRunInputs>>, submitted: readonly (string | undefined)[],
+  batch?: import('./image-batches.ts').ImageOrder) {
+  if (!snapshot.instructions) return;
+  const key = fingerprint({ ...snapshot, instructions: undefined });
+  if (batch && key !== batch.inputFingerprint) return;
   const base = await composePrompt(store, project, canvas, node, snapshot.instructions);
   const state = project.adaptationMeta && project.tags?.includes('adaptation') ? priorState(canvas, node.id) : undefined;
   const prompt = state ? base + '\n' + state.prompt : base;
-  if (submitted.every(value => value === prompt)) return fingerprint({ ...snapshot, instructions: undefined });
+  if (!prompt) return;
+  if (submitted.length) return submitted.every(value => value === prompt) ? { key, prompt } : undefined;
+  const item = batch?.items[0];
+  if (!batch?.model || !item?.requestFingerprint || item.index !== 0 || !Array.isArray(item.uploaded) ||
+      (item.status !== 'unknown' && item.status !== 'submitted')) return;
+  const { openDesignImageRequest } = await import('../providers/opendesign.ts');
+  const { data } = node;
+  const { endpoint, payload } = await openDesignImageRequest({
+    model: batch.model, prompt: applyImageScenarioToPrompt(prompt, data.imageScenarioId, data.imageBackground),
+    aspectRatio: imageAspectRatio(data.aspectRatio, project.aspectRatio),
+    resolution: data.resolution, background: data.imageBackground,
+  }, item.uploaded, { workspaceId: batch.workspaceId });
+  if (item.endpoint === endpoint && digest(payload) === item.requestFingerprint) return { key, prompt };
 }
 
 export async function takeFingerprints(store: ProjectStore, projectId: string, inputs: string | undefined, assets: AssetRef[],
@@ -201,7 +218,7 @@ export async function reviewRun(store: ProjectStore, projectId: string, canvasId
         (await takeFingerprints(store, projectId, key, assets, canAccessProject)).inputFingerprint;
       if (!await matches(input)) {
         const legacy = await verifiedLegacyFingerprint(store, project, canvas, node, snapshot, [take.prompt]);
-        if (!legacy || !await matches(legacy)) continue;
+        if (!legacy || !await matches(legacy.key)) continue;
       }
       for (const ref of assets) {
         if (ref.kind !== 'image' && ref.kind !== 'video') throw new Error('Unexpected take output');

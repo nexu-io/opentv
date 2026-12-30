@@ -19,6 +19,8 @@ export async function mediaOwner(options?: GetAccountStatusOptions) {
 
 type Owner = Pick<VideoOrder, 'accountHash' | 'workspaceId'>;
 type Snapshot = Owner & {
+  image?: import('./image-batches.ts').ImageOrder;
+  implicit?: boolean;
   total: number;
   inputFingerprint: string;
   records: unknown;
@@ -41,21 +43,22 @@ function otherProvider({ data }: CanvasNode) {
     : !!data.model && !data.model.startsWith('opendesign:');
 }
 
-function imageSnapshot(project: ProjectMetadata, canvasId: string, node: CanvasNode, automatic = false): Snapshot | undefined {
+function imageSnapshot(project: ProjectMetadata, canvasId: string, node: CanvasNode, automatic = false, includeSingle = false): Snapshot | undefined {
   const image = reconcile(imageLedger(project.rootDir, canvasId, node.id), node);
   if (!image) return;
   const { batch, retire } = image;
   const { items, total } = batch;
   const charged = items.some(chargedImage);
   const pending = items.filter(unresolved);
-  if (!image.blocked && !image.historyOnly && total < 2 && !charged && !(automatic && pending.length) &&
-      !(items[0]?.status === 'failed' && otherProvider(node))) return;
+  const implicit = !image.blocked && !image.historyOnly && total < 2 && !charged && !(automatic && pending.length) &&
+    !(items[0]?.status === 'failed' && otherProvider(node));
+  if (implicit && !(includeSingle && pending.length)) return;
   const saved = items.filter(i => i.status === 'saved').length;
   if (!pending.length && saved === total) return;
   return {
     prompts: items.filter(item => item.status === 'saved').map(item =>
       node.data.takeHistory?.find(take => take.id === 'take-' + item.key)?.prompt),
-    ...batch, retire, charged, records: items, saved, pending: pending[0], prior: [],
+    ...batch, image: batch, implicit, retire, charged, records: items, saved, pending: pending[0], prior: [],
     restartOnly: image.blocked,
     blocked: (image.blocked && pending.length > 0) || pending.length > 1 || items.length !== total || items.some((item, i) =>
       item.index !== i || (item.status === 'saved' ? i >= saved : !['failed', 'unknown', 'submitted', 'unsubmitted'].includes(item.status)) ||
@@ -129,8 +132,8 @@ export function videoRecovery(project: ProjectMetadata, order: VideoOrder, node:
   return { historyOnly: false, prior: snapshot.prior.slice(0, batch.index) };
 }
 
-function snapshotFor(project: ProjectMetadata, canvasId: string, node: CanvasNode, automatic = false) {
-  return node.type === 'image' ? imageSnapshot(project, canvasId, node, automatic)
+function snapshotFor(project: ProjectMetadata, canvasId: string, node: CanvasNode, automatic: boolean, includeSingle = false) {
+  return node.type === 'image' ? imageSnapshot(project, canvasId, node, automatic, includeSingle)
     : node.type === 'video' ? videoSnapshot(project, canvasId, node, automatic) : undefined;
 }
 
@@ -141,13 +144,13 @@ export function requireClearMedia(project: ProjectMetadata, canvasId: string, no
 export type ReadMediaOwner = () => Promise<Owner | undefined>;
 
 export async function mediaRetry(store: ProjectStore, projectId: string, canvasId: string, nodeId: string,
-  owner: ReadMediaOwner, access?: ProjectAccess, automatic = false) {
+  owner: ReadMediaOwner, access?: ProjectAccess, automatic = false, includeSingle = false) {
   if (!store.mediaBatches) return;
   const project = await store.getProject(projectId);
   const canvas = await store.getCanvas(projectId, canvasId);
   const node = canvas.nodes.find(n => n.id === nodeId);
   if (!node) throw new NodeValidationError('Check the latest node.');
-  const snapshot = snapshotFor(project, canvasId, node, automatic);
+  const snapshot = snapshotFor(project, canvasId, node, automatic, includeSingle);
   if (!snapshot) return;
   const inputs = await captureRunInputs(store, project, canvas, node, access).catch(error => {
     if (error instanceof NodeValidationError) return undefined;
@@ -156,10 +159,10 @@ export async function mediaRetry(store: ProjectStore, projectId: string, canvasI
   const key = inputs && fingerprint(inputs);
   const total = Math.max(1, Math.min(4, Math.round(node.data.batchCount ?? 1)));
   const legacy = inputs && key !== snapshot.inputFingerprint
-    ? await verifiedLegacyFingerprint(store, project, canvas, node, inputs, snapshot.prompts) : undefined;
-  const same = snapshot.total === total && !!key && (key === snapshot.inputFingerprint || (!!legacy && legacy === snapshot.inputFingerprint));
+    ? await verifiedLegacyFingerprint(store, project, canvas, node, inputs, snapshot.prompts, snapshot.image) : undefined;
+  const same = snapshot.total === total && !!key && (key === snapshot.inputFingerprint || (!!legacy && legacy.key === snapshot.inputFingerprint));
   const batchKey = same ? snapshot.inputFingerprint : undefined;
-  const submittedPrompt = same && legacy ? snapshot.prompts[0] : undefined;
+  const submittedPrompt = same ? legacy?.prompt : undefined;
   const { pending, saved, prior, video, retire } = snapshot;
   const age = Date.now() - (pending?.firstSubmittedAt ?? NaN);
   let state: MediaRetry['state'] = 'check';
@@ -174,13 +177,16 @@ export async function mediaRetry(store: ProjectStore, projectId: string, canvasI
   }
   const version = digest(JSON.stringify([projectId, canvasId, nodeId, node.type, node.data.lastJobId, key, batchKey, state, snapshot.records]));
   const view: MediaRetry = { version, state, total, remaining: same ? total - saved : total };
-  return { view, key, batchKey, submittedPrompt, prior, video, saved, inputs, retire };
+  return { view, key, batchKey, submittedPrompt, prior, video, saved, inputs, retire, implicit: snapshot.implicit };
 }
 
 export async function verifyMediaChoice(store: ProjectStore, projectId: string, canvasId: string, nodeId: string,
   access: ProjectAccess | undefined, choice: MediaChoice | undefined, manual: boolean, prepared?: string, reviewed?: import('../../shared/run-review.ts').RunChoice) {
-  const current = await mediaRetry(store, projectId, canvasId, nodeId, mediaOwner, access, !manual);
+  const current = await mediaRetry(store, projectId, canvasId, nodeId, mediaOwner, access, !manual, manual && !choice);
   if (!choice) {
+    // Single images recover through the ordinary run action.
+    if (current?.implicit) return prepared && prepared === current.key && current.submittedPrompt
+      ? { batchKey: current.batchKey, submittedPrompt: current.submittedPrompt } : undefined;
     if (current) throw new MediaNodeBusyError(undefined, true);
     return;
   }
