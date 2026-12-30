@@ -120,6 +120,7 @@ export interface CharacterLockRepair {
   nodeId: string;
   characterId: string;
   selected: string;
+  selectedEntityId?: string;
   selectedVoiceId?: string;
   candidates: string[];
   candidateVoices?: string[];
@@ -138,12 +139,17 @@ export function lockCandidateVoice(entity: Pick<StoryEntity, 'voiceId'>): string
 
 export function selectLockRepairCandidate(
   matches: readonly EntityReferenceMatch[],
-  repair: Pick<CharacterLockRepair, 'selected' | 'selectedVoiceId' | 'candidates' | 'candidateVoices'>,
+  repair: Pick<CharacterLockRepair, 'selected' | 'selectedEntityId' | 'selectedVoiceId' | 'candidates' | 'candidateVoices'>,
 ): EntityReferenceMatch | null {
   const keys = matches.map(({ entity }) => lockCandidateKey(entity)).sort();
   if (JSON.stringify(keys) !== JSON.stringify(repair.candidates)) return null;
 
   const visualChoices = matches.filter(({ entity }) => lockCandidateKey(entity) === repair.selected);
+  // Once a shot has allocated distinct IDs, a voice can move between characters.
+  if (repair.selectedEntityId !== undefined) {
+    const byId = visualChoices.filter(({ entity }) => entity.id === repair.selectedEntityId);
+    return byId.length === 1 ? byId[0] : null;
+  }
   if (visualChoices.length === 1) return visualChoices[0];
   if (visualChoices.length < 2 || typeof repair.selectedVoiceId !== 'string') return null;
 
@@ -172,7 +178,9 @@ export function selectLockRepairCandidate(
     if (idx === -1) return null;
     remaining.splice(idx, 1);
   }
-  return remaining.length === 1 ? remaining[0] : null;
+  // A voice shared with a sibling makes the leftover depend on cast order.
+  if (remaining.length !== 1 || expectedVoices.includes(lockCandidateVoice(remaining[0].entity))) return null;
+  return remaining[0];
 }
 
 function defaultEntityId() {

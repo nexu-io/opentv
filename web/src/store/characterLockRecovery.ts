@@ -23,6 +23,7 @@ export async function recoverAmbiguousCharacterLock(input: {
     selected: selectedKey,
     candidates: matches.map(({ entity }) => lockCandidateKey(entity)).sort(),
     ...(sameVisual.length > 1 ? {
+      selectedEntityId: sameVisual.filter(({ entity }) => entity.id === selected.id).length === 1 ? selected.id : undefined,
       selectedVoiceId: lockCandidateVoice(selected),
       candidateVoices: sameVisual.map(({ entity }) => lockCandidateVoice(entity)).sort(),
     } : {}),
