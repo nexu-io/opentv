@@ -136,6 +136,41 @@ test('three consecutive missed probes restart once and ignore stale exit/probe r
   await service.stop();
 });
 
+test('a replacement healthy after 40 seconds recovers on the third scheduled probe', async t => {
+  const { manager, service, trace, tick } = supervise(t);
+  await service.start();
+  for (let i = 0; i < 3; i++) await tick(15_000);
+  const probes = [];
+  const replacement = Date.now() + 1_000;
+  manager.healthy = async () => {
+    const elapsed = Date.now() - replacement;
+    probes.push(elapsed);
+    return elapsed >= 40_000;
+  };
+  await tick(1_000);
+  for (let i = 0; i < 3; i++) await tick(15_000);
+  assert.deepEqual(trace, ['start', 'health', 'stop', 'start', 'http://localhost']);
+  assert.deepEqual(probes, [0, 15_000, 30_000, 45_000]);
+  await service.stop();
+});
+
+test('a replacement exiting between probes starts the next backoff immediately', async t => {
+  const { manager, service, trace, tick } = supervise(t);
+  await service.start();
+  for (let i = 0; i < 3; i++) await tick(15_000);
+  await tick(1_000);
+  await tick(1_000);
+  manager.isRunning = () => false;
+  manager.onUnexpectedExit();
+  await tick(1_999);
+  assert.deepEqual(trace, ['start', 'health', 'stop', 'start', 'stop']);
+  manager.isRunning = () => true;
+  manager.healthy = async () => true;
+  await tick(1);
+  assert.deepEqual(trace.slice(5), ['start', 'http://localhost']);
+  await service.stop();
+});
+
 test('IPC-ready replacements that keep missing probes exhaust one outage across restart windows', async t => {
   const { manager, service, trace, tick } = supervise(t);
   manager.reportReady = () => trace.push('ready');

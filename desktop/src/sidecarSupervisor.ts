@@ -10,6 +10,8 @@ export function superviseSidecar(manager: Manager, events: {
   exhausted(): void;
 }) {
   const shutdown = new AbortController();
+  const { signal } = shutdown;
+  let probeDelay: AbortController | undefined;
   let current: Started | undefined;
   let pending: Promise<Started | undefined> | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -31,28 +33,27 @@ export function superviseSidecar(manager: Manager, events: {
     timer.unref();
   }
 
-  function delay(ms: number) {
-    return timers.setTimeout(ms, undefined, { signal: shutdown.signal }).catch(() => {});
+  function delay(ms: number, until = signal) {
+    return timers.setTimeout(ms, undefined, { signal: until }).catch(() => {});
   }
 
   async function launch(mode: 'initial' | 'restart' | 'retry'): Promise<Started | undefined> {
     const id = ++generation;
-    const cancelled = () => shutdown.signal.aborted || id !== generation;
+    const cancelled = () => signal.aborted || id !== generation;
     const restarting = mode === 'restart';
-    let failures = 0;
-    while (!cancelled()) {
+    // Cap consecutive failures even when slow boots outlast the rolling window.
+    for (let failures = 0; failures < (restarting ? 3 : 1) && !cancelled(); failures++) {
       if (restarting) {
-        // Also cap consecutive failed boots. Each slow boot can outlast the window.
         const now = Date.now();
         attempts = attempts.filter(at => now - at < 60_000);
-        if (failures >= 3 || attempts.length >= 3) break;
+        if (attempts.length >= 3) break;
         await delay(1_000 * 2 ** Math.max(failures, attempts.length));
         if (cancelled()) return;
         attempts.push(Date.now());
       }
       let started: Started;
       try {
-        started = await manager.start(shutdown.signal);
+        started = await manager.start(signal);
         if (cancelled()) return;
         if (started.managed && !manager.isRunning()) throw new Error('Exited during startup');
       } catch (error) {
@@ -63,30 +64,28 @@ export function superviseSidecar(manager: Manager, events: {
           throw error;
         }
         console.warn('[opentv-sidecar] startup failed');
-        if (!restarting) break;
-        failures++;
         continue;
       }
       // IPC readiness alone cannot close an HTTP outage. Keep failed
       // replacements in this launch's budget even across slow probes.
       if (healthOutage && started.managed) {
+        // An immediate success saves a wait, but leave all three scheduled probes.
+        probeDelay = new AbortController();
         let healthy = false;
-        for (let i = 0; i < 3; i++) {
-          if (i) await delay(15_000);
+        for (let i = 0; !healthy && i <= 3 && manager.isRunning(); i++) {
+          if (i) await delay(15_000, probeDelay.signal);
           if (cancelled() || manager.intentionalStop) return;
           if (!manager.isRunning()) break;
           healthy = await manager.healthy();
           if (cancelled() || manager.intentionalStop) return;
-          if (healthy || !manager.isRunning()) break;
         }
+        probeDelay = undefined;
         if (!healthy || !manager.isRunning()) {
           try {
             await manager.stop();
           } catch {
             break;
           }
-          if (!restarting) break;
-          failures++;
           continue;
         }
         healthOutage = false;
@@ -103,25 +102,25 @@ export function superviseSidecar(manager: Manager, events: {
     if (!cancelled()) pause();
   }
 
-  function pause() {
-    if (shutdown.signal.aborted) return;
+  function pause(): undefined {
+    if (signal.aborted) return;
     paused = true;
     events.exhausted();
   }
 
   function recover(reason: 'exit' | 'health') {
-    if (!current?.managed || shutdown.signal.aborted) return;
+    if (!current?.managed || signal.aborted) return;
     current = undefined;
     clearTimeout(timer);
     healthOutage = reason === 'health';
     events.offline(reason);
     // Do not spawn over a process that could still be writing to the same store.
-    pending = manager.stop().then(() => launch('restart'), () => {
-      pause();
-      return undefined;
-    });
+    pending = manager.stop().then(() => launch('restart'), pause);
   }
-  manager.onUnexpectedExit = () => recover('exit');
+  manager.onUnexpectedExit = () => {
+    probeDelay?.abort();
+    recover('exit');
+  };
 
   return {
     get url() { return current?.appUrl; },
@@ -130,14 +129,15 @@ export function superviseSidecar(manager: Manager, events: {
       return pending ??= launch('initial');
     },
     async retry() {
-      if (!paused || shutdown.signal.aborted) return pending;
+      if (!paused || signal.aborted) return pending;
       paused = false;
       attempts = [];
       pending = launch('retry');
       return pending;
     },
     async restore() {
-      if (shutdown.signal.aborted) return;
+      if (signal.aborted) return;
+      probeDelay?.abort();
       clearTimeout(timer);
       current = undefined;
       pending = launch('retry');
@@ -149,6 +149,7 @@ export function superviseSidecar(manager: Manager, events: {
     },
     async stop() {
       shutdown.abort();
+      probeDelay?.abort();
       clearTimeout(timer);
       current = undefined;
       await manager.stop();
