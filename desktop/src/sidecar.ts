@@ -263,7 +263,8 @@ export class DesktopSidecarManager {
     }
 
     const compiled = path.join(this.appRoot, 'server', 'index.mjs');
-    if (this.packaged && process.platform === 'win32' && !existsSync(compiled)) {
+    // Once the service has run, missing files mean damage, not an install in progress.
+    if (this.packaged && process.platform === 'win32' && !this.lastPort && !existsSync(compiled)) {
       await (await loadSidecarTools())?.waitForInstall(process.execPath, signal);
     }
     const serverEntry = existsSync(compiled) ? compiled : path.join(this.appRoot, 'server', 'index.ts');

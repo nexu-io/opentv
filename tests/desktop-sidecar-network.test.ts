@@ -633,6 +633,10 @@ test('a Windows launch during a silent install waits for the finished files, but
   await writeFile(uninstaller, '');
   assert.equal((await starting).apiOrigin, 'http://127.0.0.1:43210');
   await manager.stop();
+
+  await rm(uninstaller);
+  await rm(path.join(appRoot, 'server', 'index.mjs'));
+  await assert.rejects(manager.start(AbortSignal.timeout(5000)), /server entry not found/);
 });
 
 for (const override of [false, true]) {
