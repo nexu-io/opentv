@@ -47,6 +47,15 @@ export function useHomePrompt(preferences: Preferences, scope: string, key?: str
   return { prompt, setPrompt, captureSubmission, stage };
 }
 
+export function useStagedItems<T>(scope: string, stage: () => void) {
+  const [items, updateItems] = useState<Record<string, T[]>>({});
+  const setItems = useCallback((next: React.SetStateAction<T[]>) => {
+    stage();
+    updateItems(prev => ({ ...prev, [scope]: typeof next === 'function' ? next(prev[scope] ?? []) : next }));
+  }, [scope, stage]);
+  return [items, setItems] as const;
+}
+
 // A launch can outlive startup. Its callback must still see the original draft after handoff.
 export function startupHomePrompt(preferences: Preferences, startup: StartupHomePrompt) {
   // Files and mentions need the same handoff even without a text edit.

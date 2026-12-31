@@ -1017,7 +1017,7 @@ test('Home keeps staged files and mentions with locked writing across guest conf
 for (const scenario of ['locked', 'attachment only', 'workspace', 'guest']) test(`Home submits startup references with their resolved draft: ${scenario}`, async t => {
   const { store, vite } = await storeFixture(t);
   const { useHomeDraftScope } = await vite.ssrLoadModule('/src/components/home/useHomeDraftScope.ts');
-  const { useHomePrompt } = await vite.ssrLoadModule('/src/components/home/homePrompt.ts');
+  const { useHomePrompt, useStagedItems } = await vite.ssrLoadModule('/src/components/home/homePrompt.ts');
   const { api } = await vite.ssrLoadModule('/src/api/client.ts');
   t.mock.method(React, 'useSyncExternalStore', (_subscribe: unknown, read: () => unknown) => read());
   const state = store.useAppStore.getState;
@@ -1026,8 +1026,6 @@ for (const scenario of ['locked', 'attachment only', 'workspace', 'guest']) test
   const text = scenario === 'attachment only' ? '' : 'prompt @model';
   const file = new File(['fixture'], 'reference.txt');
   const mentions = text ? [{ kind: 'model', id: 'fixture' }] : [];
-  const files: Record<string, File[]> = {};
-  const references: Record<string, typeof mentions> = {};
   const statuses = [null, owner, ...[locked, signedIn, signedOut].filter(status => status !== owner), owner];
   state().preferences.set('homeDraft', 'saved guest');
   const sent = t.mock.fn();
@@ -1045,31 +1043,33 @@ for (const scenario of ['locked', 'attachment only', 'workspace', 'guest']) test
   let clearPending!: () => boolean;
   // Render-phase updates keep the same mounted composer through the handoff.
   function Probe() {
-    const [step, advance] = React.useState(0);
+    const [step, advance] = React.useState(-1);
     const { drafts, scope, promptScope, storageKey, startup } = useHomeDraftScope();
     const { prompt, setPrompt, stage, captureSubmission } = useHomePrompt(drafts, promptScope, storageKey, startup);
+    const [files, setFiles] = useStagedItems(scope, stage);
+    const [references, setMentions] = useStagedItems(scope, stage);
+    if (step === -1) {
+      if (text) setPrompt(text);
+      setFiles([file]);
+      if (mentions.length) setMentions(mentions);
+      advance(0);
+      return null;
+    }
     submit = () => state().createProject({
       name: 'fixture', launchAgent: true, agentPrompt: prompt, initialFiles: files[scope], mentions: references[scope],
     });
     if (!step) {
-      if (text) setPrompt(text);
-      stage();
-      files[scope] = [file];
-      references[scope] = mentions;
       clearPending = captureSubmission();
       if (fail) failed = assert.rejects(submit(), /upload failed/);
       if (owner.signedIn) startup.save?.(owner);
     } else if (statuses[step] === owner) {
       assert.equal(prompt, text);
       assert.deepEqual(files[scope], [file]);
-      assert.deepEqual(references[scope], mentions);
+      assert.deepEqual(references[scope] ?? [], mentions);
       if (step === 1 && !fail) {
-        stage();
-        const extra = new File(['second'], 'second.txt');
-        files[scope] = [file, extra];
+        setFiles((prev: File[]) => [...prev, new File(['second'], 'second.txt')]);
         assert.equal(clearPending(), false, 'an older submission cannot clear a later attachment');
-        stage();
-        files[scope] = [file];
+        setFiles([file]);
       }
     } else {
       assert.equal(prompt, statuses[step] === signedOut ? 'saved guest' : '');

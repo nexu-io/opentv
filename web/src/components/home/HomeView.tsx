@@ -57,7 +57,7 @@ import {
 } from '../../utils/composerFiles';
 import { FeaturedTemplateWall } from './FeaturedTemplateWall';
 import { HomeImportMenu } from './HomeImportMenu';
-import { useHomePrompt } from './homePrompt';
+import { useHomePrompt, useStagedItems } from './homePrompt';
 import { HomeExamples } from './HomeExamples';
 import { HomeSeedanceBanner } from './HomeSeedanceBanner';
 import { ProjectListNotice } from './ProjectListNotice';
@@ -115,15 +115,11 @@ export function HomeView() {
     const draftId = draftTracking.edit(scope, value, stagedFiles.length);
     if (draftId) trackDraftEdited('home_composer', 'text', { page: 'home', draft_id: draftId });
   };
-  const [files, updateFiles] = useState<Record<string, StagedLocalFile[]>>({});
+  const [files, setStagedFiles] = useStagedItems<StagedLocalFile>(scope, stage);
   const stagedFiles = files[scope] ?? [];
   useEffect(() => {
     draftTracking.filesChanged(scope, prompt, stagedFiles.length);
   }, [draftTracking, scope, prompt, stagedFiles.length]);
-  const setStagedFiles = useCallback((next: React.SetStateAction<StagedLocalFile[]>) => {
-    stage();
-    updateFiles(prev => ({ ...prev, [scope]: typeof next === 'function' ? next(prev[scope] ?? []) : next }));
-  }, [scope, stage]);
   const [composerDragging, setComposerDragging] = useState(false);
   const [isImportDragOver, setIsImportDragOver] = useState(false);
   const [executionMode, setExecutionMode] = useState<AgentExecutionMode>('auto');
@@ -132,12 +128,8 @@ export function HomeView() {
   const permissionMode: AgentPermissionMode = localPermissionMode ?? userPermissionMode ?? 'auto';
   const setPermissionMode = setLocalPermissionMode;
   const [aspectRatio, setAspectRatio] = useState<AspectRatio>(() => defaultAspectRatio);
-  const [references, updateReferences] = useState<Record<string, MentionItem[]>>({});
+  const [references, setMentions] = useStagedItems<MentionItem>(scope, stage);
   const mentions = references[scope] ?? [];
-  const setMentions = useCallback((next: React.SetStateAction<MentionItem[]>) => {
-    stage();
-    updateReferences(prev => ({ ...prev, [scope]: typeof next === 'function' ? next(prev[scope] ?? []) : next }));
-  }, [scope, stage]);
   const [mentionOpen, setMentionOpen] = useState(false);
   const [mentionTab, setMentionTab] = useState<'model' | 'file'>('model');
   const [slashOpen, setSlashOpen] = useState(false);
