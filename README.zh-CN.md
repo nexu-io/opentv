@@ -458,7 +458,7 @@ OpenTV 内置 **210+ 套一键复刻视频模板**（覆盖短剧、国风漫剧
 | --- | --- | --- |
 | **[OpenDesign](https://github.com/nexu-io/open-design)** &amp; **[OpenGame](https://github.com/nexu-io/opengame)** | Apache-2.0 | 同源模型网关、Electron Sidecar、BYOA 与 MCP 底座 |
 | **[React Flow (`@xyflow/react`)](https://github.com/xyflow/xyflow)** · **[MCP SDK](https://github.com/modelcontextprotocol/typescript-sdk)** · **[FFmpeg](https://ffmpeg.org/)** | MIT / LGPL | 无限画布引擎、22 Agent 协议接入与本地视频合成 |
-| **[Dexter-1](https://github.com/Steelman-Labs/dexter)** · **[Qwen2.5-VL](https://huggingface.co/Qwen/Qwen2.5-VL-7B-Instruct)** · **[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)** · **[AmphionLive-1.0-9B](https://huggingface.co/AmphionLive/AmphionLive-1.0-9B-MLX-4bit)** | Apache-2.0 | OpenSkydive · 本地指针定位、屏幕理解、流式语音识别与全双工语音对话 |
+| **[Dexter-1](https://github.com/Steelman-Labs/dexter)** · **[Qwen2.5-VL](https://huggingface.co/Qwen/Qwen2.5-VL-7B-Instruct)** · **[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)** · **[AmphionLive-1.0-9B](https://huggingface.co/AmphionLive/AmphionLive-1.0-9B-MLX-4bit)** | Apache-2.0 (AmphionLive: + MIT, OpenMDW-1.1) | OpenSkydive · 本地指针定位、屏幕理解、流式语音识别与全双工语音对话 |
 | **[MLX-VLM](https://github.com/Neywa-Labs/mlx-vlm)** · **[whisper.cpp](https://github.com/ggml-org/whisper.cpp)** | MIT | OpenSkydive · 本地视觉推理与 Whisper 模型文件 |
 | **[SenseVoiceSmall](https://huggingface.co/FunAudioLLM/SenseVoiceSmall)** (FunAudioLLM / FunASR, Alibaba Group) | [FunASR Model License v1.1](https://github.com/QwenAudio/SenseVoice/blob/main/MODEL_LICENSE.md) | OpenSkydive · 多语言语音识别 |
 | **[LiveKit turn-detector](https://huggingface.co/livekit/turn-detector)** | [LiveKit Model License](https://huggingface.co/livekit/turn-detector/blob/main/LICENSE) | OpenSkydive · 发言结束检测 |
