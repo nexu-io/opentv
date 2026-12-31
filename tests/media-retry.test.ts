@@ -7,6 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { imageLedger, readImageBatches } from '../server/workflows/image-batches.ts';
 import { test } from 'node:test';
 import { setup } from './fixtures/media-retry.ts';
+import { VALID_PNG_BUFFER } from './fixtures/media.ts';
 
 for (const kind of ['video', 'image'] as const) {
   for (const index of [0, 1, 2]) {
@@ -472,3 +473,66 @@ for (const scenario of ['unchanged', 'reordered', 'missing prompt']) {
     assert.equal((await store.getCanvas(...ids)).nodes[0].data.outputAssets?.length, 3);
   });
 }
+
+for (const scenario of ['single', 'replay', 'lookup', 'saved', 'missing prompt']) {
+  test(`main image edit with a blank script (${scenario})`, async t => {
+    const single = scenario === 'single';
+    const replay = single || scenario === 'replay';
+    const f = await setup(t, 'image', single ? 1 : 4);
+    const { args, store, state, project } = f;
+    const ids = [args[0], args[1]] as const;
+    const image = await store.saveAssetBuffer(project.id, {
+      filename: 'source.png', kind: 'image', buffer: VALID_PNG_BUFFER,
+    });
+    await store.updateNode(...args, { data: { mode: 'image-to-image', prompt: '', inputAssets: [image] } });
+    const { node } = await store.addNode(...ids, { type: 'script', data: { prompt: '' } });
+    await store.connectNodes(...ids, { source: node.id, target: args[2], sourceHandle: 'out_text', targetHandle: 'prompt' });
+    if (scenario === 'lookup') state.imagePollUnauthorized = true;
+    else f.fault(replay ? 0 : 1, replay);
+    assert.ok(!(await f.submit()).ok);
+    f.clear();
+    state.imagePollUnauthorized = false;
+    await useMainFingerprint(f);
+    const [first] = state.requests;
+    assert.equal(first.url, '/api/v1/media/images/edits');
+    assert.ok(first.key);
+    assert.match(JSON.parse(first.body).prompt, /^refine and enhance the input image/);
+    if (replay) {
+      assert.equal((await f.submit(single ? undefined : await f.choose('recover'))).status, 200);
+      assert.deepEqual(state.requests, [first, first]);
+      if (single) return;
+    } else if (scenario === 'lookup') {
+      assert.equal((await f.submit(await f.choose('recover'))).status, 200);
+      assert.deepEqual(state.requests, [first]);
+    }
+    const [take] = (await store.getCanvas(...ids)).nodes[0].data.takeHistory!;
+    assert.equal(take.prompt, '');
+    const before = f.keys();
+    if (scenario === 'missing prompt') {
+      Reflect.deleteProperty(take, 'prompt');
+      await store.updateNode(...args, { data: { takeHistory: [take] } });
+      assert.equal((await f.submit(await f.choose())).status, 409);
+      assert.deepEqual(f.keys(), before);
+      return;
+    }
+    assert.equal((await f.view())?.remaining, 3);
+    assert.equal((await f.submit(await f.choose())).status, 200);
+    const id = first.key.split('-b0-')[0];
+    const second = scenario === 'saved' ? '-b1-r1' : '-b1-r0';
+    assert.deepEqual(f.keys().slice(before.length), [second, '-b2-r0', '-b3-r0'].map(k => id + k));
+    assert.equal((await store.getCanvas(...ids)).nodes[0].data.outputAssets?.length, 4);
+  });
+}
+
+test('main batch with two text inputs fills all four images after a first-image HTTP 400', async t => {
+  const f = await setup(t, 'image', 4);
+  await connectInstructions(f, ['North', 'South']);
+  f.fault(0);
+  assert.ok(!(await f.submit()).ok);
+  f.clear();
+  await useMainFingerprint(f);
+  const id = f.keys()[0]!.split('-b0-')[0];
+  assert.equal((await f.view())?.state, 'partial');
+  assert.equal((await f.submit(await f.choose())).status, 200);
+  assert.deepEqual(f.keys(), ['-b0-r0', '-b0-r1', '-b1-r0', '-b2-r0', '-b3-r0'].map(k => id + k));
+});

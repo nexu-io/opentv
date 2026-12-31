@@ -185,7 +185,7 @@ export async function verifyMediaChoice(store: ProjectStore, projectId: string, 
   const current = await mediaRetry(store, projectId, canvasId, nodeId, mediaOwner, access, !manual, manual && !choice);
   if (!choice) {
     // Single images recover through the ordinary run action.
-    if (current?.implicit) return prepared && prepared === current.key && current.submittedPrompt
+    if (current?.implicit) return prepared && prepared === current.key && current.submittedPrompt !== undefined
       ? { batchKey: current.batchKey, submittedPrompt: current.submittedPrompt } : undefined;
     if (current) throw new MediaNodeBusyError(undefined, true);
     return;

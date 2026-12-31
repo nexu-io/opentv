@@ -1,6 +1,5 @@
-import { composePrompt } from './run-prompt.ts';
+import { composePrompt, imageRequestPrompt } from './run-prompt.ts';
 import { imageAspectRatio } from '../../shared/image-ratios.ts';
-import { applyImageScenarioToPrompt } from '../../shared/image-scenarios.ts';
 import { priorState } from '../remake/production-review.ts';
 import { transientExecutionKeys } from './node-status.ts';
 import { imageInputKey } from '../../shared/rejected-image.ts';
@@ -14,7 +13,7 @@ import { isTemplateMedia } from '../../shared/media-refs.ts';
 import { localizeTemplateInputs, templateImageCachePath } from './template-inputs.ts';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { resolveCanvasVideoMode, validationMessage, canvasMediaInputs, getOrderedIncomingEntries, isWorkflowSource, collectConsumedNodeMediaRefs, NodeValidationError, applyNodeOverrides, validateCanvasWorkflowInputs } from '../../shared/node-validation.ts';
+import { normalizeImageMode, resolveCanvasVideoMode, validationMessage, canvasMediaInputs, getOrderedIncomingEntries, isWorkflowSource, collectConsumedNodeMediaRefs, NodeValidationError, applyNodeOverrides, validateCanvasWorkflowInputs } from '../../shared/node-validation.ts';
 import type { AssetRef, CanvasDocument, CanvasNode, NodeTake, ModelDescriptor, ProjectMetadata, VideoOrder } from '../../shared/types.ts';
 import { reviewModel, reviewRow, type RunChoice, type RunConfirmation, type RunReview, type RunRow } from '../../shared/run-review.ts';
 import type { VideoSpec, WorkflowScope } from '../../shared/workflow-scope.ts';
@@ -130,15 +129,18 @@ export async function verifiedLegacyFingerprint(store: ProjectStore, project: Pr
   const base = await composePrompt(store, project, canvas, node, snapshot.instructions);
   const state = project.adaptationMeta && project.tags?.includes('adaptation') ? priorState(canvas, node.id) : undefined;
   const prompt = state ? base + '\n' + state.prompt : base;
-  if (!prompt) return;
+  const mode = node.type === 'image' ? normalizeImageMode(node.data.mode, node.data.model) : undefined;
+  // Takes store the composed prompt, including an empty edit. Only the provider request uses the default.
+  if (!prompt && mode !== 'image-to-image') return;
   if (submitted.length) return submitted.every(value => value === prompt) ? { key, prompt } : undefined;
   const item = batch?.items[0];
-  if (!batch?.model || !item?.requestFingerprint || item.index !== 0 || !Array.isArray(item.uploaded) ||
-      (item.status !== 'unknown' && item.status !== 'submitted')) return;
+  if (!mode || !batch?.model || !item?.requestFingerprint || item.index !== 0 || !Array.isArray(item.uploaded)) return;
+  const rejected = item.status === 'failed' && !item.taskId && !item.chargeReported;
+  if (item.status !== 'unknown' && item.status !== 'submitted' && !rejected) return;
   const { openDesignImageRequest } = await import('../providers/opendesign.ts');
   const { data } = node;
   const { endpoint, payload } = await openDesignImageRequest({
-    model: batch.model, prompt: applyImageScenarioToPrompt(prompt, data.imageScenarioId, data.imageBackground),
+    model: batch.model, prompt: imageRequestPrompt(data, prompt, mode),
     aspectRatio: imageAspectRatio(data.aspectRatio, project.aspectRatio),
     resolution: data.resolution, background: data.imageBackground,
   }, item.uploaded, { workspaceId: batch.workspaceId });

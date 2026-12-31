@@ -41,9 +41,8 @@ export type { GeneratedMediaOutput, NodeModelValidationContext } from './executi
 import { atlasUpscalerId } from '../../shared/atlas-upscaler.ts';
 import { getDefaultNodeDimensions, markDownstreamStale } from '../../shared/canvas-graph.ts';
 import { canonicalizeVideoMode } from '../../shared/model-capabilities.ts';
-import { composePrompt } from './run-prompt.ts';
+import { composePrompt, imageRequestPrompt } from './run-prompt.ts';
 import { computeEstimatedCostUsd } from '../../shared/model-presets.ts';
-import { applyImageScenarioToPrompt } from '../../shared/image-scenarios.ts';
 import { consistencyCharacterAmbiguityIssue, entitiesForId } from '../../shared/entity-references.ts';
 import {
   applyNodeOverrides,
@@ -2109,7 +2108,7 @@ export class WorkflowExecutor {
           if (guarded && !pending) await images.settleImageReceipt(file, current, receipt);
           const batchKey = verified?.batchKey ?? imageFingerprint;
           changedImage = !!pending && pending.inputFingerprint !== batchKey;
-          if (pending && !changedImage && verified?.submittedPrompt) combinedPrompt = verified.submittedPrompt;
+          if (pending && !changedImage && verified?.submittedPrompt !== undefined) combinedPrompt = verified.submittedPrompt;
           batch = new images.ImageBatch(file, current, requestedCount, batchKey,
             manualMedia, jobId, guarded ? receipt.completionDigest : undefined, pending, choice?.action === 'all');
           if (!pending) batch.rememberExpand(validationContext.expandInput?.expand);
@@ -2319,16 +2318,7 @@ export class WorkflowExecutor {
         usedModel = requestedModel;
         const aspectRatio = validationContext.aspectRatio;
         resolvedTakeAspectRatio = aspectRatio;
-        const baseImagePrompt =
-          imageMode === 'image-to-image'
-            ? combinedPrompt ||
-              'refine and enhance the input image while preserving subject and composition'
-            : combinedPrompt;
-        const imagePrompt = applyImageScenarioToPrompt(
-          baseImagePrompt,
-          effectiveNode.data.imageScenarioId,
-          effectiveNode.data.imageBackground,
-        );
+        const imagePrompt = imageRequestPrompt(effectiveNode.data, combinedPrompt, imageMode);
         const batchCount = (pending || choice?.action === 'recover') && batch ? batch.start + 1 : requestedCount;
         // Only an unpainted, director-designated continuous action can
         // inherit pixels. Manual redraws, resets and reverse angles keep their inputs.

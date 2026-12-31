@@ -1,7 +1,16 @@
+import { applyImageScenarioToPrompt } from '../../shared/image-scenarios.ts';
 import { entitiesForId } from '../../shared/entity-references.ts';
+import type { NormalizedImageMode } from '../../shared/node-validation.ts';
 import { getAllSelectedPresetIds, hasDelimitedPresetSnippet } from '../../shared/node-presets.ts';
 import type { CanvasDocument, CanvasNode, ProjectMetadata } from '../../shared/types.ts';
 import type { ProjectStore } from '../projects/store.ts';
+
+export function imageRequestPrompt(data: CanvasNode['data'], prompt: string, mode: NormalizedImageMode) {
+  const base = mode === 'image-to-image' && !prompt
+    ? 'refine and enhance the input image while preserving subject and composition'
+    : prompt;
+  return applyImageScenarioToPrompt(base, data.imageScenarioId, data.imageBackground);
+}
 
 export async function composePrompt(
   store: ProjectStore, project: ProjectMetadata, canvas: CanvasDocument,
