@@ -84,6 +84,7 @@ function readDrafts(value: string) {
     }
     return drafts;
   } catch {
+    // fail-open: skip cleanup so the unreadable record stays on its original port.
     return undefined;
   }
 }
