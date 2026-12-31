@@ -391,7 +391,7 @@ for (const prompts of [['North', 'South'], ['North', 'North'], ['Long'.repeat(15
     const legacy = await useMainFingerprint(f);
     const partial = (await store.getCanvas(...ids)).nodes[0].data.takeHistory!;
     const submitted = partial[0].prompt;
-    for (const prompt of ['', submitted.slice(0, -1)]) {
+    for (const prompt of [' ', submitted.slice(0, -1)]) {
       await store.updateNode(...args, { data: { takeHistory: [{ ...partial[0], prompt }] } });
       assert.equal((await f.view())?.state, 'changed');
     }
@@ -436,6 +436,58 @@ test('changing a repaired character selection invalidates a pending fill', async
   assert.deepEqual(f.keys(), keys);
 });
 
+for (const scenario of ['fill', 'replay', 'missing prompt', 'changed text', 'wrong prompt', 'wrong endpoint']) {
+  test(`main saved an empty prompt after looking up image one (${scenario})`, async t => {
+    const f = await setup(t, 'image', 4);
+    const { args, store, state } = f;
+    const ids = [args[0], args[1]] as const;
+    await connectInstructions(f, ['North', 'South']);
+    state.imagePollUnauthorized = true;
+    assert.ok(!(await f.submit()).ok);
+    state.imagePollUnauthorized = false;
+    assert.equal((await f.view())?.state, 'lookup');
+    assert.equal((await f.submit(await f.choose('recover'))).status, 200);
+    assert.equal(state.requests.length, 1);
+    const [first] = state.requests;
+    assert.ok(first.key);
+    const canvas = await store.getCanvas(...ids);
+    const [take] = canvas.nodes[0].data.takeHistory!;
+    // Main skipped prompt composition during task lookup and saved an empty string.
+    take.prompt = '';
+    if (scenario === 'missing prompt') Reflect.deleteProperty(take, 'prompt');
+    if (scenario === 'wrong prompt') take.prompt = 'other';
+    await store.updateNode(...args, { data: { takeHistory: [take] } });
+    if (scenario === 'replay') {
+      state.imageFault = { status: 409, body: { code: 'request_state_unknown' } };
+      assert.ok(!(await f.submit(await f.choose())).ok);
+      f.clear();
+      assert.equal(state.requests.length, 2);
+    }
+    await useMainFingerprint(f);
+    // Reordering changes the composed text without changing main's direct wire key.
+    if (scenario === 'changed text') await store.updateCanvas(...ids, { nodes: canvas.nodes.reverse() });
+    if (scenario === 'wrong endpoint') {
+      const db = new DatabaseSync(imageLedger(f.project.rootDir, args[1], args[2]));
+      try { db.exec("UPDATE batches SET data=json_set(data,'$.items[0].endpoint','other')"); }
+      finally { db.close(); }
+    }
+    if (scenario === 'replay') {
+      const second = state.requests[1];
+      assert.equal((await f.submit(await f.choose('recover'))).status, 200);
+      assert.deepEqual(state.requests, [first, second, second]);
+      assert.equal((await store.getCanvas(...ids)).nodes[0].data.takeHistory![1].prompt, JSON.parse(first.body).prompt);
+    } else if (scenario !== 'fill') {
+      assert.equal((await f.submit(await f.choose())).status, 409);
+      assert.deepEqual(state.requests, [first]);
+      return;
+    }
+    assert.equal((await f.submit(await f.choose())).status, 200);
+    const slots = scenario === 'replay' ? [0, 1, 1, 2, 3] : [0, 1, 2, 3];
+    assert.deepEqual(f.keys(), slots.map(i => first.key!.replace('-b0-', '-b' + i + '-')));
+    assert.equal((await store.getCanvas(...ids)).nodes[0].data.outputAssets?.length, 4);
+  });
+}
+
 for (const scenario of ['unchanged', 'reordered', 'missing prompt']) {
   test(`recovering image two of a main batch checks submitted instructions (${scenario})`, async t => {
     const f = await setup(t, 'image', 3);
@@ -453,7 +505,10 @@ for (const scenario of ['unchanged', 'reordered', 'missing prompt']) {
     const canvas = await store.getCanvas(...ids);
     const [first] = canvas.nodes[0].data.takeHistory!;
     if (scenario === 'reordered') await store.updateCanvas(...ids, { nodes: canvas.nodes.reverse() });
-    if (scenario === 'missing prompt') await store.updateNode(...args, { data: { takeHistory: [{ ...first, prompt: '' }] } });
+    if (scenario === 'missing prompt') {
+      Reflect.deleteProperty(first, 'prompt');
+      await store.updateNode(...args, { data: { takeHistory: [first] } });
+    }
     const keys = f.keys();
     assert.equal(keys.length, 2);
     assert.equal((await f.submit(await f.choose('recover'))).status, 200);

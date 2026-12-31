@@ -118,8 +118,8 @@ export function fingerprint(snapshot: Awaited<ReturnType<typeof captureRunInputs
   return digest([projectId, canvasId, nodeId, request, wires, aspectRatio, entities, lock, files]);
 }
 
-// Main omitted ordered text and forwarded storyboard instructions. Before the
-// first take is saved, only the ledger's request hash can attest to the prompt.
+// Main omitted ordered text and forwarded storyboard instructions. Task lookup
+// could also save an empty prompt, leaving only the ledger to verify the request.
 export async function verifiedLegacyFingerprint(store: ProjectStore, project: ProjectMetadata, canvas: CanvasDocument,
   node: CanvasNode, snapshot: Awaited<ReturnType<typeof captureRunInputs>>, submitted: readonly (string | undefined)[],
   batch?: import('./image-batches.ts').ImageOrder) {
@@ -132,11 +132,13 @@ export async function verifiedLegacyFingerprint(store: ProjectStore, project: Pr
   const mode = node.type === 'image' ? normalizeImageMode(node.data.mode, node.data.model) : undefined;
   // Takes store the composed prompt, including an empty edit. Only the provider request uses the default.
   if (!prompt && mode !== 'image-to-image') return;
-  if (submitted.length) return submitted.every(value => value === prompt) ? { key, prompt } : undefined;
+  if (submitted.length && submitted.every(value => value === prompt)) return { key, prompt };
+  if (submitted.some(value => value !== prompt && value !== '')) return;
   const item = batch?.items[0];
   if (!mode || !batch?.model || !item?.requestFingerprint || item.index !== 0 || !Array.isArray(item.uploaded)) return;
   const rejected = item.status === 'failed' && !item.taskId && !item.chargeReported;
-  if (item.status !== 'unknown' && item.status !== 'submitted' && !rejected) return;
+  const recovered = submitted.length > 0 && item.status === 'saved';
+  if (item.status !== 'unknown' && item.status !== 'submitted' && !rejected && !recovered) return;
   const { openDesignImageRequest } = await import('../providers/opendesign.ts');
   const { data } = node;
   const { endpoint, payload } = await openDesignImageRequest({
