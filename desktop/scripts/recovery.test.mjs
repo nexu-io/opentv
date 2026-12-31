@@ -777,7 +777,10 @@ test('legacy renderer discovery degrades safely when storage hints are unavailab
       };
       if (scenario === 'dated third port') stores[49202].draft = 'dated';
       const key = 'od.opentv.v1.homeDraft';
+      const workspaces = key + 's';
+      const saved = JSON.stringify([['homeDraft.["fixture","one"]', 'workspace text']]);
       if (scenario === 'two dated drafts') {
+        stores[49201][workspaces] = saved;
         stores[49201][key] = 'first edit';
         stores[49202][key] = 'second edit';
       }
@@ -789,6 +792,7 @@ test('legacy renderer discovery degrades safely when storage hints are unavailab
           const storage = Object.assign(Object.create({
             getItem(key) { return this[key] ?? null; },
             setItem(key, value) { this[key] = value; },
+            removeItem(key) { delete this[key]; delete store[key]; },
           }), store);
           const result = runInNewContext(code, { origin: origin.origin, localStorage: storage });
           Object.assign(store, storage);
@@ -805,6 +809,8 @@ test('legacy renderer discovery degrades safely when storage hints are unavailab
         assert.equal(stores[36881][key], 'second edit');
         assert.equal(stores[49201][key], 'first edit');
         assert.deepEqual(stores[49202], {});
+        assert.equal(stores[36881][workspaces], saved);
+        delete stores[36881][workspaces];
         stores[36881][key] = 'later edit';
         await migrateRendererStorage(session, 'http://127.0.0.1:36881', true, 49201);
         assert.equal(stores[36881][key], 'later edit');
@@ -818,6 +824,11 @@ test('legacy renderer discovery degrades safely when storage hints are unavailab
       }
       assert.equal(stores[36881].setting, 'default only');
       assert.equal(stores[41730].draft, 'old default', 'do not retire an unresolved conflict');
+      if (scenario === 'two dated drafts') {
+        await migrateRendererStorage(session, 'http://127.0.0.1:49201', true, 49201);
+        assert.equal(stores[49201][key], 'later edit');
+        assert.equal(stores[49201][workspaces], undefined, 'a cleared workspace draft stays cleared on port reuse');
+      }
       if (scenario === 'one unreadable file') assert.equal(stores[36881].extra, 'other readable file');
     });
   }

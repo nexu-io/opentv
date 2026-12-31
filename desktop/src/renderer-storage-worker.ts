@@ -124,6 +124,7 @@ async function migrate({ profile, port: target, hadStorage, preferred }: Input) 
   const read = (port: string): Promise<[string, string][]> => request(port, 'Object.entries(localStorage)');
   const values = new Map<string, string>(known ? [] : await read(target));
   const sources = [];
+  const partial = new Map<string, [string, string][]>();
   for (const port of ports.keys()) {
     const entries = await read(port);
     if (!entries.length) continue;
@@ -138,6 +139,7 @@ async function migrate({ profile, port: target, hadStorage, preferred }: Input) 
       }
     }
     if (!conflict) sources.push(port);
+    else partial.set(port, entries);
   }
   // The signed-out composer stores an empty string on clear. Fill a gap only
   // after the active keys have been applied. Never retire the downgrade origin:
@@ -166,6 +168,20 @@ async function migrate({ profile, port: target, hadStorage, preferred }: Input) 
       if (!values.has(key)) localStorage.removeItem(key);
     }
   }`, true);
+  // Before committing the marker, remove verified duplicates from retained
+  // origins. Otherwise reusing one can resurrect a key later deleted on target.
+  if (partial.size) {
+    const saved = new Map(await read(target));
+    for (const [port, entries] of partial) {
+      const copied = entries.filter(([key, value]) => saved.get(key) === value);
+      if (!copied.length) continue;
+      await request(port, `{
+        for (const [key, value] of ${JSON.stringify(copied)}) {
+          if (localStorage.getItem(key) === value) localStorage.removeItem(key);
+        }
+      }`, true);
+    }
+  }
   if (sources.length) await save(['v2', target, ...sources].join(':'));
   await retire(target, sources);
 }

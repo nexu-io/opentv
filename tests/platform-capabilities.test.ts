@@ -978,6 +978,42 @@ test('a locked keychain keeps startup writing separate from guest and workspace 
   assert.equal(reopen(locked).read(), 'unassigned more');
 });
 
+test('Home keeps staged files and mentions with locked writing across guest confirmation', async t => {
+  const { store, vite } = await storeFixture(t);
+  const { useHomeDraftScope } = await vite.ssrLoadModule('/src/components/home/useHomeDraftScope.ts');
+  const { useHomePrompt } = await vite.ssrLoadModule('/src/components/home/homePrompt.ts');
+  t.mock.method(React, 'useSyncExternalStore', (_subscribe: unknown, read: () => unknown) => read());
+  function render(accountStatus: AccountStatus) {
+    store.useAppStore.setState({ accountStatus });
+    let result!: { scope: string; prompt: string; setPrompt(value: string): void };
+    function Probe() {
+      const { drafts, scope, storageKey, startup } = useHomeDraftScope();
+      result = { scope, ...useHomePrompt(drafts, scope, storageKey, startup) };
+      return null;
+    }
+    renderToStaticMarkup(React.createElement(Probe));
+    return result;
+  }
+
+  const locked: AccountStatus = { ...signedOut, credentialError: 'KEYCHAIN_UNAVAILABLE' };
+  store.useAppStore.getState().preferences.set('homeDraft', 'saved guest');
+  const draft = render(locked);
+  draft.setPrompt('locked text');
+  // HomeView indexes both in-memory collections by the composer scope.
+  const file = new File(['fixture'], 'reference.txt');
+  const mention = { kind: 'model', id: 'fixture' };
+  const files = { [draft.scope]: [file] };
+  const references = { [draft.scope]: [mention] };
+  const guest = render(signedOut);
+  assert.equal(guest.prompt, 'saved guest');
+  assert.equal(files[guest.scope], undefined);
+  assert.equal(references[guest.scope], undefined);
+  const restored = render(locked);
+  assert.equal(restored.prompt, 'locked text');
+  assert.equal(files[restored.scope][0], file);
+  assert.equal(references[restored.scope][0], mention);
+});
+
 test('another locked startup preserves unseen writing and isolates failed writes from guests', async t => {
   const { store, vite } = await storeFixture(t);
   const { homePrompt, startupHomePrompt } = await vite.ssrLoadModule('/src/components/home/homePrompt.ts');

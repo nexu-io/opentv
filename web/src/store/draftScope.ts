@@ -15,3 +15,8 @@ export function homeDraftKey(account: AccountStatus | null) {
   if (!account.signedIn) return account.credentialError === 'KEYCHAIN_UNAVAILABLE' ? unassignedHomeDraft : 'homeDraft';
   return account.userId || account.email ? 'homeDraft.' + agentDraftScope(account) : undefined;
 }
+
+// Staged files, mentions and unsaved text must follow the same Home draft.
+export function homeDraftSlot(scope: string, key?: string) {
+  return key === unassignedHomeDraft ? key : scope;
+}

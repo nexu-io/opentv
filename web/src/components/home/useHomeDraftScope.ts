@@ -1,4 +1,5 @@
-import { agentDraftScope, homeDraftKey, useAppStore } from '../../store/useAppStore';
+import { agentDraftScope, homeDraftKey, homeDraftSlot } from '../../store/draftScope';
+import { useAppStore } from '../../store/useAppStore';
 
 // The locally stored identity owns the draft until the account status arrives.
 export function useHomeDraftScope() {
@@ -7,7 +8,8 @@ export function useHomeDraftScope() {
   const scope = useAppStore(s => s.startupDraftScope);
   const startup = useAppStore(s => s.startupHomePrompt);
   if (account || !scope) {
-    return { drafts, scope: agentDraftScope(account), storageKey: homeDraftKey(account), startup: account ? undefined : startup };
+    const storageKey = homeDraftKey(account);
+    return { drafts, scope: homeDraftSlot(agentDraftScope(account), storageKey), storageKey, startup: account ? undefined : startup };
   }
   return { drafts, scope, storageKey: scope === 'local' ? 'homeDraft' : 'homeDraft.' + scope };
 }

@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import type { AccountStatus } from '@shared/types';
-import { agentDraftScope, homeDraftKey, unassignedHomeDraft } from '../../store/draftScope';
+import { agentDraftScope, homeDraftKey, homeDraftSlot, unassignedHomeDraft } from '../../store/draftScope';
 import type { Preferences } from '../../store/preferences';
 
 // Only shadow storage while a write is unavailable. A successful write lets
@@ -81,7 +81,7 @@ function withNewerDraft(preferences: Preferences, { saved }: StartupHomePrompt, 
 }
 
 export function homePrompt(preferences: Preferences, scope: string, key?: string) {
-  const slot = key === unassignedHomeDraft ? key : scope;
+  const slot = homeDraftSlot(scope, key);
   return {
     read() {
       const value = pending.get(preferences)?.get(slot);
