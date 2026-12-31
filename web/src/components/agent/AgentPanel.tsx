@@ -257,14 +257,17 @@ export const AgentPanel: React.FC<{ dock: 'sidebar' | 'floating' }> = ({ dock })
   const defaultReasoning = persistedDefault?.reasoning;
 
   const currentAgentId = canonicalAgentId(activeSession?.agentId ?? (blocked ? 'opentv-native' : defaultAgentId));
+  const sessionModelId = activeSession?.modelId && activeSession.modelId !== 'default' ? activeSession.modelId : undefined;
   const selection = useAgentTextModels(
     currentAgentId,
-    activeSession?.modelId && activeSession.modelId !== 'default' ? activeSession.modelId
-      : blocked?.modelId ?? (activeSession ? undefined : persistedDefault?.modelId),
+    sessionModelId ?? blocked?.modelId ?? (activeSession ? undefined : persistedDefault?.modelId),
     undefined,
     'session',
   );
-  const currentModelId = selection.selectedModelId;
+  // CLI turns keep their session model even when discovery no longer lists it.
+  const currentModelId = currentAgentId !== 'opentv-native' && sessionModelId
+    ? sessionModelId
+    : selection.selectedModelId;
   const [serviceChoice, setServiceChoice] = useState<{ sessionId: string; modelId: string }>();
   const setActiveSession = useAppStore(s => s.setActiveSession);
   const bound = currentAgentId === 'opentv-native' ? activeSession?.textTarget : undefined;

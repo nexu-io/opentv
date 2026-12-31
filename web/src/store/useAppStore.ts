@@ -1524,6 +1524,7 @@ function createAppStore(
   // Settings responses are full snapshots. A concurrent refresh or unrelated
   // PATCH must not undo a permission toggle while it saves or after it settles.
   let permissionVersion = 0;
+  let defaultAgentVersion = 0;
   function settingsSnapshot(settings: UserSettingsConfig, version: number) {
     const state = store.getState();
     return state.savingPermission || version !== permissionVersion
@@ -3873,8 +3874,10 @@ function createAppStore(
       set({ savingPermission: true, userSettings: { ...get().userSettings, permissionMode: patch.permissionMode } });
     }
     const version = permissionVersion;
+    const agentVersion = defaultAgentVersion;
     try {
       const saved = await api.updateSettings(patch);
+      if (patch.defaultAgent && agentVersion !== defaultAgentVersion) return false;
       const userSettings = toggling ? saved : settingsSnapshot(saved, version);
       set({
         userSettings,
@@ -3923,6 +3926,7 @@ function createAppStore(
 
   setDefaultAgent: async (agentId, modelId, reasoning) => {
     const requested = agentId === 'native' ? 'opentv-native' : normalizeAgentId(agentId);
+    const version = ++defaultAgentVersion;
     const updated = await get().updateUserSettings({
       defaultAgent: {
         agentId: requested,
@@ -3930,7 +3934,7 @@ function createAppStore(
         ...(reasoning ? { reasoning } : {}),
       },
     });
-    if (!updated) return false;
+    if (!updated || version !== defaultAgentVersion) return false;
     const confirmed = get().userSettings.defaultAgent;
     if (!confirmed) return false;
     const saved = writeLastAgentSelection(confirmed);
@@ -3948,6 +3952,7 @@ function createAppStore(
       reasoning: next.reasoning,
     });
     if (!saved) return;
+    defaultAgentVersion++;
     set({ lastAgentSelection: saved });
     await get().updateUserSettings({ defaultAgent: saved });
   },

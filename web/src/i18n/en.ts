@@ -14,6 +14,7 @@ import { enStageActors, enStageRecording } from './stage3d.ts';
 import { openskydiveEn, voiceCompanionEn, voiceLauncherEn } from './openskydive.ts';
 import { BRAND } from '../../../shared/brand.ts';
 export const en = {
+  agentNoLongerSelectable: 'This Agent can no longer be selected',
   chatUnsupported: 'Not yet supported in chat',
   canvasGroup: {
     selection: (count: number) => `${count} nodes selected`, duplicate: 'Duplicate', runSelected: 'Run Selected',

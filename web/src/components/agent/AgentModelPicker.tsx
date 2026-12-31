@@ -222,7 +222,10 @@ export const AgentModelPicker = React.memo<AgentModelPickerProps>(({
 
   const visibleAgents = railAgents.filter(a => showAllAgents || a.installed || a.id === canonicalAgentId);
 
-  const activeAgent = chatAgents.find((a) => a.id === canonicalAgentId) ?? nativeEntry;
+  const activeAgent = useMemo<LocalAgentInfo>(() => railAgents.find((a) => a.id === canonicalAgentId) ?? {
+    id: canonicalAgentId, label: canonicalAgentId, bin: '', installed: false, supportsMcp: false, models: [],
+  }, [railAgents, canonicalAgentId]);
+  const selectable = chatAgents.includes(activeAgent);
   const activeAgentModels = useMemo(() => getAgentModelItems(activeAgent), [activeAgent]);
   const selectedModelMeta = useMemo(
     () => activeAgentModels.find((m) => m.id === modelId),
@@ -236,7 +239,7 @@ export const AgentModelPicker = React.memo<AgentModelPickerProps>(({
 
   const isFavoritesTab = activeTab === FAVORITES_TAB_ID;
   const browsingAgent = !isFavoritesTab
-    ? chatAgents.find((a) => a.id === activeTab) ?? activeAgent
+    ? chatAgents.find((a) => a.id === activeTab) ?? nativeEntry
     : undefined;
 
   // Determine right-hand Thinking column target
@@ -246,7 +249,7 @@ export const AgentModelPicker = React.memo<AgentModelPickerProps>(({
     levels: string[];
     activeLevel: string;
   } | null>(() => {
-    if (selectedModelMeta?.reasoning?.length) {
+    if (selectable && selectedModelMeta?.reasoning?.length) {
       return {
         agent: activeAgent,
         model: selectedModelMeta,
@@ -255,7 +258,7 @@ export const AgentModelPicker = React.memo<AgentModelPickerProps>(({
       };
     }
     return null;
-  }, [selectedModelMeta, activeAgent, activeReasoningMatched]);
+  }, [selectable, selectedModelMeta, activeAgent, activeReasoningMatched]);
 
   const hasThinkingColumn = Boolean(thinkingTarget);
 
@@ -521,7 +524,7 @@ export const AgentModelPicker = React.memo<AgentModelPickerProps>(({
       (modelId && modelId !== 'default' ? modelId : activeAgent.label);
   const triggerSecondaryLabel = isNativeLoadingTrigger
     ? ''
-    : activeReasoningMatched
+    : selectable && activeReasoningMatched
       ? formatReasoningLabel(activeReasoningMatched, isZh)
       : modelId && modelId !== 'default'
         ? compact && activeAgent.id === 'opentv-native'
@@ -530,10 +533,12 @@ export const AgentModelPicker = React.memo<AgentModelPickerProps>(({
         : isZh
           ? '默认'
           : 'Default';
-  const triggerSecondaryTone = activeReasoningMatched ? 'reasoning' : activeAgent.id;
-  const triggerTooltip = activeReasoningMatched
-    ? `${activeAgent.label} · ${triggerPrimaryLabel} · ${formatReasoningLabel(activeReasoningMatched, isZh)}`
-    : `${activeAgent.label} · ${triggerPrimaryLabel}`;
+  const triggerSecondaryTone = selectable && activeReasoningMatched ? 'reasoning' : activeAgent.id;
+  const triggerTooltip = !selectable
+    ? `${activeAgent.label} · ${triggerPrimaryLabel} · ${t.agentNoLongerSelectable}`
+    : activeReasoningMatched
+      ? `${activeAgent.label} · ${triggerPrimaryLabel} · ${formatReasoningLabel(activeReasoningMatched, isZh)}`
+      : `${activeAgent.label} · ${triggerPrimaryLabel}`;
 
   const uninstalledCount = railAgents.filter((a) => !a.installed).length;
 
@@ -667,6 +672,7 @@ export const AgentModelPicker = React.memo<AgentModelPickerProps>(({
 
               {/* Middle column: Search + Capability + Model list */}
               <div className="otv-picker-col-models">
+                {!selectable && <p className="otv-picker-muted">{triggerTooltip}</p>}
                 <div className="otv-picker-search-wrap">
                   <RiSearchLine size={13} className="otv-picker-search-icon" aria-hidden="true" />
                   <input

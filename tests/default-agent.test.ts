@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import React from 'react';
 import type { UserSettingsConfig } from '../shared/types.ts';
 import { normalizeDefaultAgent } from '../server/providers/user-settings.ts';
 import { storeFixture } from './fixtures/account-store.ts';
+import { canvasFixture, loadUi, sessionFixture } from './helpers/agent-context-fixture.ts';
 
 const key = 'opentv.agent.lastSelection.v1';
 
@@ -53,4 +55,70 @@ test('Settings remembers a server-adjusted model without confirming the requeste
   assert.equal(await useAppStore.getState().setDefaultAgent('codex', 'unavailable', 'high'), false);
   assert.deepEqual(useAppStore.getState().lastAgentSelection, confirmed);
   assert.deepEqual(JSON.parse(storage.get(key)!), confirmed);
+});
+
+test('a late Settings response cannot confirm or replace a newer home selection', async t => {
+  const { vite, store: { useAppStore }, storage } = await storeFixture(t);
+  const { api } = await vite.ssrLoadModule('/src/api/client.ts');
+  const pending = Promise.withResolvers<void>();
+  api.updateSettings = async ({ defaultAgent }: UserSettingsConfig) => {
+    if (defaultAgent?.agentId === 'codex') await pending.promise;
+    return { defaultAgent };
+  };
+  const { setDefaultAgent, rememberAgentSelection } = useAppStore.getState();
+  const saving = setDefaultAgent('codex');
+  const newer = { agentId: 'agy', modelId: 'new' };
+  await rememberAgentSelection(newer);
+  pending.resolve();
+  const confirmed = await saving;
+  assert.deepEqual(useAppStore.getState().userSettings.defaultAgent, newer);
+  assert.deepEqual(useAppStore.getState().lastAgentSelection, newer);
+  assert.deepEqual(JSON.parse(storage.get(key)!), newer);
+  assert.equal(confirmed, false);
+});
+
+test('the restored chat picker matches the next turn before and after an explicit switch', async t => {
+  const { store, api, vite } = await loadUi(t);
+  const { renderAgentPanel } = await vite.ssrLoadModule('/../tests/fixtures/agent-panel.tsx');
+  t.mock.method(React, 'useSyncExternalStore', (_subscribe: unknown, read: () => unknown) => read());
+  const codex = { id: 'codex', label: 'Codex', installed: true, models: ['next'] };
+  store.setState({
+    locale: 'en-US', modelsLoaded: true, modelsStatus: 'ready', activeProjectId: 'p', activeCanvasId: 'a', localAgents: [codex],
+    canvases: { 'p:a': canvasFixture() }, refreshProjectAssets: async () => {},
+  });
+  api.updateAgentSession = async (_: string, _sid: string, patch: object) => ({ ...sessionFixture(), ...patch });
+  async function check(agent: { id: string; label: string }, modelId: string) {
+    const html: string = renderAgentPanel();
+    const picker = html.match(/<button[^>]+data-testid="agent-composer-model-picker"[^>]*>/)?.[0];
+    assert.ok(picker);
+    let sent: { agentId: string; modelId: string } | undefined;
+    api.startAgentTurn = async (_: string, _sid: string, body: { agentId: string; modelId: string }) => {
+      sent = { agentId: body.agentId, modelId: body.modelId };
+      return {};
+    };
+    await store.getState().startAgentTurn('p', 's', { canvasId: 'a', content: 'test' });
+    assert.deepEqual(sent, { agentId: agent.id, modelId });
+    assert.ok(picker.includes(`data-agent="${agent.id}"`));
+    assert.ok(picker.includes(`data-value="${modelId}"`));
+    const notice = agent.id === codex.id ? '' : ' · This Agent can no longer be selected';
+    assert.equal(picker.match(/title="([^"]+)"/)?.[1], agent.label + ' · ' + modelId + notice);
+  }
+  for (const [id, label] of [['opencode', 'OpenCode'], ['pi', 'Pi'], ['trae-cli', 'Trae CLI'], ['custom-test', 'Custom']]) {
+    await t.test(label, async () => {
+      const agent = { id, label, installed: true, isCustom: id === 'custom-test', models: ['saved'] };
+      store.setState({
+        allLocalAgents: [codex, agent], sessions: { p: [{ ...sessionFixture(), agentId: id, modelId: 'saved' }] },
+      });
+      await check(agent, 'saved');
+      await store.getState().updateAgentSession('p', 's', { agentId: 'codex', modelId: 'next' });
+      await check(codex, 'next');
+    });
+  }
+  await t.test('missing discovery record', async () => {
+    const id = 'custom-offline';
+    store.setState({
+      allLocalAgents: [], sessions: { p: [{ ...sessionFixture(), agentId: id, modelId: 'saved' }] },
+    });
+    await check({ id, label: id }, 'saved');
+  });
 });
