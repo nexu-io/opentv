@@ -17,6 +17,7 @@ OpenTV synthesizes the strongest architectural patterns across open-source AI ca
 | **Toonflow-app** | Motion Comic (漫剧) Pipeline | Novel/script-to-entity extraction, comic panel decomposition, character consistency | Dedicated `extract-entities` API/MCP tool, `gpt-image-2.5-flare` / `nano-banana-3` presets, and local Agent orchestration |
 | **waoowaoo** | AI Drama & Film Pipeline | Structured storyboard shots, multi-take versioning, multi-track timeline + subtitles | `NodeTake` (`v1 / v2`) switcher, Storyboard inline shot/voice editor, multi-track timeline + muxed `mov_text` SRT subtitles |
 | **video-canvas** | Video Workflow Graph | Clip chaining, first/last frame, lip-sync, upscaling, and video extension | Extended AtlasCloud modes (`veed/lipsync`, `atlascloud/*-upscaler`, `happywan/video-extend`, `flux-3/first-last-frame`) + FFmpeg `stitchClips` |
+| **Freefall** | Voice & Screen-Control Agent | Zero-model instant commands, one-command-per-line streaming parser, compact UI element table, read-only Guide mode and a safety gate for destructive actions | OpenSkydive: in-app voice companion for the canvas, local Dexter-1 pointer lane, offline Qwen2.5-VL vision and local streaming speech recognition |
 
 ---
 
