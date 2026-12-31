@@ -316,7 +316,7 @@ export const AgentPanel: React.FC<{ dock: 'sidebar' | 'floating' }> = ({ dock })
         label: isZh ? `${BRAND.displayName} 智能导演` : `${BRAND.displayName} Native`,
       });
     }
-    for (const ag of discoveredAgents) {
+    for (const ag of localAgents) {
       if (ag.id !== currentAgentId && ag.installed && ag.auth !== 'missing') {
         alts.push({ id: ag.id, label: ag.label });
       }
@@ -337,7 +337,7 @@ export const AgentPanel: React.FC<{ dock: 'sidebar' | 'floating' }> = ({ dock })
       loginHint: activeAgentInfo?.loginHint,
       alternatives: alts,
     };
-  }, [currentAgentId, discoveredAgents, engineLabel, activeAgentInfo, isZh]);
+  }, [currentAgentId, localAgents, engineLabel, activeAgentInfo, isZh]);
 
   useEffect(() => {
     if (activeProjectId && activeCanvasId) {

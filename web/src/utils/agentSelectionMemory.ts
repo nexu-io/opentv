@@ -1,4 +1,4 @@
-import { normalizeAgentId } from '@shared/agent-selection';
+import { defaultAgentId, normalizeAgentId } from '@shared/agent-selection';
 
 export interface RememberedAgentSelection {
   agentId: string;
@@ -15,6 +15,7 @@ export function normalizeRememberedSelection(raw: unknown): RememberedAgentSelec
   const trimmedAgent = rec.agentId.trim();
   if (!trimmedAgent) return null;
   const agentId = trimmedAgent === 'native' ? 'opentv-native' : normalizeAgentId(trimmedAgent);
+  if (defaultAgentId(agentId) !== agentId) return null;
   const modelId =
     typeof rec.modelId === 'string' && rec.modelId.trim() ? rec.modelId.trim() : undefined;
   const reasoning =

@@ -779,7 +779,7 @@ export function SettingsCenter() {
                   <div className="otv-sc-row-desc">
                     {isZh
                       ? '支持内置导演 Agent 以及本机已安装的 Antigravity / Codex / Claude Code 等，可同时预设默认模型与思考强度'
-                      : 'Choose the built-in Director or any installed local CLI Agent, along with its default model and thinking effort.'}
+                      : 'Choose the built-in Director or a supported local CLI Agent, along with its default model and thinking effort.'}
                   </div>
                 </div>
                 <AgentModelPicker
@@ -797,11 +797,11 @@ export function SettingsCenter() {
                   isZh={isZh}
                   testId="settings-default-agent-picker"
                   onSelect={async (next) => {
-                    await setDefaultAgent(next.agentId, next.modelId, next.reasoning);
+                    const saved = await setDefaultAgent(next.agentId, next.modelId, next.reasoning);
                     trackUiClick('settings_models', 'set_default_agent', {
                       agent_id: normalizeTrackingAgentId(next.agentId),
                     });
-                    pushToast(isZh ? '已更新默认 Agent 与模型' : 'Default Agent & model updated', 'success');
+                    if (saved) pushToast(isZh ? '已更新默认 Agent 与模型' : 'Default Agent & model updated', 'success');
                   }}
                 />
               </div>

@@ -12,6 +12,8 @@ import RiFolderOpenLine from 'open-design-ui/icons/folder-open-line';
 import RiRadarLine from 'open-design-ui/icons/radar-line';
 import RiSearchLine from 'open-design-ui/icons/search-line';
 import RiTerminalBoxLine from 'open-design-ui/icons/terminal-box-line';
+import { isChatCliAgent } from '@shared/agent-selection';
+import { useI18n } from '../../store/useI18n';
 import { resolveAgentBrandId } from '@shared/brand-icons';
 import { formatReasoningLabel, getAgentModelItems, getLocalAgentProbeState } from '@shared/agent-utils';
 import { Button, buttonClasses, buttonSizes } from 'open-design-ui/button';
@@ -28,9 +30,8 @@ export function LocalAgentsSection() {
   const locale = useAppStore((s) => s.locale);
   const isZh = locale === 'zh-CN';
   const probeCopy = getLocalAgentProbeCopy(locale);
-  const supportedAgents = useAppStore((s) => s.localAgents);
-  const customAgents = useAppStore((s) => s.customAgents);
-  const localAgents = useMemo(() => [...supportedAgents, ...customAgents], [supportedAgents, customAgents]);
+  const t = useI18n();
+  const localAgents = useAppStore((s) => s.allLocalAgents);
   const userSettings = useAppStore((s) => s.userSettings);
   const activeProjectId = useAppStore((s) => s.activeProjectId);
   const refreshAgents = useAppStore((s) => s.refreshAgents);
@@ -191,16 +192,18 @@ export function LocalAgentsSection() {
     pushToast(isZh ? '已添加模型' : 'Model added', 'success');
   };
 
+  const canUseInChat = activeAgent?.installed && isChatCliAgent(activeAgent);
   const handleSetDefault = async () => {
-    if (!activeAgent) return;
-    if (activeAgent.installed && getLocalAgentProbeState(activeAgent) === 'unchecked') {
+    if (!canUseInChat) return;
+    if (getLocalAgentProbeState(activeAgent) === 'unchecked') {
       void inspectLocalAgent(activeAgent.id);
     }
-    await setDefaultAgent(
+    const saved = await setDefaultAgent(
       activeAgent.id,
       activeAgentSelectedModel || undefined,
       activeAgentSelectedReasoning || undefined,
     );
+    if (!saved) return;
     pushToast(
       isZh ? `已设 ${activeAgent.label} 为默认 Agent` : `Set ${activeAgent.label} as default Agent`,
       'success',
@@ -208,8 +211,8 @@ export function LocalAgentsSection() {
   };
 
   const handleUseInProject = async () => {
-    if (!activeAgent) return;
-    if (activeAgent.installed && getLocalAgentProbeState(activeAgent) === 'unchecked') {
+    if (!canUseInChat) return;
+    if (getLocalAgentProbeState(activeAgent) === 'unchecked') {
       void inspectLocalAgent(activeAgent.id);
     }
     if (!activeProjectId) {
@@ -318,6 +321,7 @@ export function LocalAgentsSection() {
                 type="button"
                 variant="plain"
                 className="otv-sc-list-item"
+                title={isChatCliAgent(agent) ? undefined : `${agent.label} · ${t.chatUnsupported}`}
                 data-testid={`local-agent-item-${agent.id}`}
                 data-probe-state={probeState}
                 data-active={active ? 'true' : 'false'}
@@ -326,7 +330,7 @@ export function LocalAgentsSection() {
                   setSelectedId(agent.id);
                   setModelQuery('');
                   setAddingModel(false);
-                  if (!discoveryDisabled && agent.installed && agent.probeState === 'unchecked') {
+                  if (!discoveryDisabled && isChatCliAgent(agent) && agent.installed && agent.probeState === 'unchecked') {
                     void inspectSingle(agent.id, true);
                   }
                 }}
@@ -437,6 +441,9 @@ export function LocalAgentsSection() {
                   <div>
                     <div className="otv-sc-detail-title-row">
                       <h2 className="otv-sc-detail-title">{activeAgent.label}</h2>
+                      {!isChatCliAgent(activeAgent) && (
+                        <span className="otv-sc-pill">{t.chatUnsupported}</span>
+                      )}
                       {isDefaultAgent && (
                         <span className="otv-sc-pill otv-sc-pill--accent">
                           {isZh ? '默认' : 'Default'}
@@ -745,7 +752,7 @@ export function LocalAgentsSection() {
                     type="button"
                     variant="primary"
                     size="sm"
-                    disabled={!activeAgent.installed || activeAgent.isCustom}
+                    disabled={!canUseInChat}
                     onClick={() => void handleSetDefault()}
                   >
                     {isZh ? '设为默认 Agent' : 'Set as default Agent'}
@@ -755,7 +762,7 @@ export function LocalAgentsSection() {
                     variant="secondary"
                     size="sm"
                     icon={<RiFolderOpenLine size={13} aria-hidden="true" />}
-                    disabled={!activeAgent.installed || activeAgent.isCustom}
+                    disabled={!canUseInChat}
                     onClick={() => void handleUseInProject()}
                   >
                     <span>{isZh ? '在当前项目中使用' : 'Use in this project'}</span>

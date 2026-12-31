@@ -37,7 +37,7 @@ import {
   sessionBelongsToCanvas,
   summarizeAgentSession,
 } from '@shared/agent-session-utils';
-import { defaultAgentId, normalizeAgentId, selectableAgents, selectCliModels } from '@shared/agent-selection';
+import { normalizeAgentId, selectableAgents, selectCliModels } from '@shared/agent-selection';
 import type { WorkflowScope } from '@shared/workflow-scope';
 import type { planCheckout } from './checkout-refresh';
 import { accountAccessChanged, accountUpdate, loginPollUpdates } from './account-update';
@@ -1004,7 +1004,7 @@ export interface AppState extends ConfirmationState {
   refreshSettings: () => Promise<void>;
   updateUserSettings: (patch: Partial<UserSettingsConfig>) => Promise<boolean>;
   setDefaultModel: (model: ModelDescriptor) => Promise<boolean>;
-  setDefaultAgent: (agentId: string, modelId?: string, reasoning?: string) => Promise<void>;
+  setDefaultAgent: (agentId: string, modelId?: string, reasoning?: string) => Promise<boolean>;
   rememberAgentSelection: (next: { agentId: string; modelId?: string; reasoning?: string }) => Promise<void>;
   inspectLocalAgent: (agentId: string) => Promise<LocalAgentInfo | null>;
   cancelInspectLocalAgent: (agentId: string) => void;
@@ -3922,19 +3922,20 @@ function createAppStore(
   },
 
   setDefaultAgent: async (agentId, modelId, reasoning) => {
-    const saved = writeLastAgentSelection({
-      agentId: agentId || 'opentv-native',
-      modelId,
-      reasoning,
-    });
-    if (saved) set({ lastAgentSelection: saved });
-    await get().updateUserSettings({
+    const requested = agentId === 'native' ? 'opentv-native' : normalizeAgentId(agentId);
+    const updated = await get().updateUserSettings({
       defaultAgent: {
-        agentId: agentId || 'opentv-native',
+        agentId: requested,
         ...(modelId ? { modelId } : {}),
         ...(reasoning ? { reasoning } : {}),
       },
     });
+    if (!updated) return false;
+    const confirmed = get().userSettings.defaultAgent;
+    if (!confirmed) return false;
+    const saved = writeLastAgentSelection(confirmed);
+    set({ lastAgentSelection: saved });
+    return saved?.agentId === requested && saved.modelId === modelId && saved.reasoning === reasoning;
   },
 
   rememberAgentSelection: async (next) => {
@@ -3948,15 +3949,7 @@ function createAppStore(
     });
     if (!saved) return;
     set({ lastAgentSelection: saved });
-    if (defaultAgentId(saved.agentId) === saved.agentId) {
-      await get().updateUserSettings({
-        defaultAgent: {
-          agentId: saved.agentId,
-          ...(saved.modelId ? { modelId: saved.modelId } : {}),
-          ...(saved.reasoning ? { reasoning: saved.reasoning } : {}),
-        },
-      });
-    }
+    await get().updateUserSettings({ defaultAgent: saved });
   },
 
   inspectLocalAgent: async (agentId) => {
