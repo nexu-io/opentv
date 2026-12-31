@@ -15,7 +15,7 @@ import { openskydiveZh, voiceCompanionZh, voiceLauncherZh } from './openskydive.
 import { BRAND } from '../../../shared/brand.ts';
 export const zh = {
   agentNoLongerSelectable: '此 Agent 已无法重新选择',
-  chatUnsupported: '暂不支持对话',
+  cannotSetDefaultAgent: '无法设为默认 Agent',
   canvasGroup: {
     selection: (count: number) => `已选 ${count} 个节点`, duplicate: '创建副本', runSelected: '批量运行',
     search: '搜索分组、节点、提示词或模型…',

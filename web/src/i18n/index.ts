@@ -44,7 +44,7 @@ const koNavigation = {
 } satisfies Partial<Record<keyof typeof en.app, string>>;
 
 export const navigationOverrides = { 'ja-JP': jaNavigation, 'ko-KR': koNavigation };
-const ja = { ...en, agentNoLongerSelectable: 'このエージェントは再選択できません', chatUnsupported: 'チャットにはまだ対応していません', extractFrame: extractFrameCopy['ja-JP'], creationFailure: creationFailure['ja-JP'], missingVideoNodes: '接続済み · 動画ノード不足', videoNodeHelp: videoWarning['ja-JP'], projectList: projectListCopy['ja-JP'], mediaRetry: mediaRetryCopy['ja-JP'], fileSeparator: '、',
+const ja = { ...en, agentNoLongerSelectable: 'このエージェントは再選択できません', cannotSetDefaultAgent: 'デフォルトのエージェントに設定できません', extractFrame: extractFrameCopy['ja-JP'], creationFailure: creationFailure['ja-JP'], missingVideoNodes: '接続済み · 動画ノード不足', videoNodeHelp: videoWarning['ja-JP'], projectList: projectListCopy['ja-JP'], mediaRetry: mediaRetryCopy['ja-JP'], fileSeparator: '、',
   directorFunding: {
     switching: '切り替え中…',
     title: '残高不足',
@@ -137,7 +137,7 @@ const ja = { ...en, agentNoLongerSelectable: 'このエージェントは再選�
   nativeAudioSilent: 'このモデルでは無音の動画のみ生成されます',
   ...jaNavigation,
 } };
-const ko = { ...en, agentNoLongerSelectable: '이 에이전트는 다시 선택할 수 없습니다', chatUnsupported: '아직 채팅에서 지원되지 않습니다', extractFrame: extractFrameCopy['ko-KR'], creationFailure: creationFailure['ko-KR'], missingVideoNodes: '연결됨 · 동영상 노드 없음', videoNodeHelp: videoWarning['ko-KR'], projectList: projectListCopy['ko-KR'], mediaRetry: mediaRetryCopy['ko-KR'],
+const ko = { ...en, agentNoLongerSelectable: '이 에이전트는 다시 선택할 수 없습니다', cannotSetDefaultAgent: '기본 에이전트로 설정할 수 없습니다', extractFrame: extractFrameCopy['ko-KR'], creationFailure: creationFailure['ko-KR'], missingVideoNodes: '연결됨 · 동영상 노드 없음', videoNodeHelp: videoWarning['ko-KR'], projectList: projectListCopy['ko-KR'], mediaRetry: mediaRetryCopy['ko-KR'],
   directorFunding: {
     switching: '전환 중…',
     title: '잔액 부족',

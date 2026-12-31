@@ -578,6 +578,7 @@ test('browser login selects Link for the agent and canvas and both billing error
   };
   let offlineEvents = false;
   let holdTasks = false;
+  const chatAgents = ['opencode', 'pi', 'trae-cli', 'custom-test'];
   await page.setRequestInterception(true);
   page.on('request', async request => {
     const target = new URL(request.url());
@@ -594,7 +595,8 @@ test('browser login selects Link for the agent and canvas and both billing error
       return request.respond({ status: response.status, contentType: 'application/json', body });
     }
     if (target.pathname === '/api/agents') {
-      const agents = ['codex', 'claude', 'hermes', 'opencode'].map(id => ({
+      const agents = ['codex', 'claude', 'hermes', ...chatAgents].map(id => ({
+        isCustom: id === 'custom-test',
         id, label: id, installed: true, models: id === 'hermes' ? [] : [id, id + '/second'],
       }));
       return request.respond({ contentType: 'application/json', body: JSON.stringify({ agents }) });
@@ -636,6 +638,11 @@ test('browser login selects Link for the agent and canvas and both billing error
     }
   };
   await chooseAgentModel('codex', 'codex/second');
+  for (const id of chatAgents) await chooseAgentModel(id, id + '/second');
+  await page.locator('[data-testid="home-agent-picker"]').click();
+  await page.locator('[data-picker-agent="opencode"]').click();
+  await page.locator('.otv-picker-model-main:has(.otv-picker-tag[data-tone="default"])').click();
+  await page.waitForSelector('[data-testid="home-agent-picker"][data-agent="opencode"][data-value="opencode"]');
   await chooseAgentModel('claude', 'claude');
   await chooseAgentModel('codex', 'codex/second');
   await chooseAgentModel('opentv-native', 'opendesign:two');

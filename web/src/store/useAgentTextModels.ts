@@ -9,7 +9,7 @@ import { useAppStore } from './useAppStore';
 export function useAgentTextModels(agentId: "opentv-native", selected?: string, choice?: string, scope?: 'session'): ReturnType<typeof selectTextModels> & { defaultId: string; canUseModel: () => boolean };
 export function useAgentTextModels(agentId: string, selected?: string, choice?: string, scope?: 'session'): { textModels: (Pick<ModelDescriptor, 'id' | 'displayName'> & Partial<ModelDescriptor>)[]; defaultId: string; selectedKey: string; selectedModelId: string; canUseModel: () => boolean };
 export function useAgentTextModels(agentId: string, selected?: string, choice?: string, scope?: 'session') {
-  const agent = useAppStore(s => s.localAgents.find(a => a.id === agentId));
+  const agent = useAppStore(s => (s.allLocalAgents.length ? s.allLocalAgents : s.localAgents).find(a => a.id === agentId));
   const defaultAgent = useAppStore(s => s.userSettings.defaultAgent);
   const useSaved = useAppStore(s => s.restoringAgents || s.runtimeConfig.killSwitches?.localAgentsAutoDetect === false);
   const models = useAppStore((s) => s.models);

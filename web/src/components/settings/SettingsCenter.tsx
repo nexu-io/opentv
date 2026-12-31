@@ -783,6 +783,7 @@ export function SettingsCenter() {
                   </div>
                 </div>
                 <AgentModelPicker
+                  defaultOnly
                   agentId={
                     !userSettings.defaultAgent?.agentId ||
                     userSettings.defaultAgent.agentId === 'builtin' ||

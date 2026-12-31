@@ -15,7 +15,7 @@ import { openskydiveEn, voiceCompanionEn, voiceLauncherEn } from './openskydive.
 import { BRAND } from '../../../shared/brand.ts';
 export const en = {
   agentNoLongerSelectable: 'This Agent can no longer be selected',
-  chatUnsupported: 'Not yet supported in chat',
+  cannotSetDefaultAgent: 'Cannot be set as the default Agent',
   canvasGroup: {
     selection: (count: number) => `${count} nodes selected`, duplicate: 'Duplicate', runSelected: 'Run Selected',
     search: 'Search groups, nodes, prompts or models…',

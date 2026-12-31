@@ -192,9 +192,9 @@ export function LocalAgentsSection() {
     pushToast(isZh ? '已添加模型' : 'Model added', 'success');
   };
 
-  const canUseInChat = activeAgent?.installed && isChatCliAgent(activeAgent);
+  const canSetDefault = activeAgent?.installed && isChatCliAgent(activeAgent);
   const handleSetDefault = async () => {
-    if (!canUseInChat) return;
+    if (!canSetDefault) return;
     if (getLocalAgentProbeState(activeAgent) === 'unchecked') {
       void inspectLocalAgent(activeAgent.id);
     }
@@ -211,13 +211,9 @@ export function LocalAgentsSection() {
   };
 
   const handleUseInProject = async () => {
-    if (!canUseInChat) return;
+    if (!activeAgent?.installed || !activeProjectId) return;
     if (getLocalAgentProbeState(activeAgent) === 'unchecked') {
       void inspectLocalAgent(activeAgent.id);
-    }
-    if (!activeProjectId) {
-      await handleSetDefault();
-      return;
     }
     await createSession(activeProjectId, {
       title: `${activeAgent.label} Session`,
@@ -321,7 +317,7 @@ export function LocalAgentsSection() {
                 type="button"
                 variant="plain"
                 className="otv-sc-list-item"
-                title={isChatCliAgent(agent) ? undefined : `${agent.label} · ${t.chatUnsupported}`}
+                title={isChatCliAgent(agent) ? undefined : `${agent.label} · ${t.cannotSetDefaultAgent}`}
                 data-testid={`local-agent-item-${agent.id}`}
                 data-probe-state={probeState}
                 data-active={active ? 'true' : 'false'}
@@ -442,7 +438,7 @@ export function LocalAgentsSection() {
                     <div className="otv-sc-detail-title-row">
                       <h2 className="otv-sc-detail-title">{activeAgent.label}</h2>
                       {!isChatCliAgent(activeAgent) && (
-                        <span className="otv-sc-pill">{t.chatUnsupported}</span>
+                        <span className="otv-sc-pill">{t.cannotSetDefaultAgent}</span>
                       )}
                       {isDefaultAgent && (
                         <span className="otv-sc-pill otv-sc-pill--accent">
@@ -752,7 +748,7 @@ export function LocalAgentsSection() {
                     type="button"
                     variant="primary"
                     size="sm"
-                    disabled={!canUseInChat}
+                    disabled={!canSetDefault}
                     onClick={() => void handleSetDefault()}
                   >
                     {isZh ? '设为默认 Agent' : 'Set as default Agent'}
@@ -762,7 +758,7 @@ export function LocalAgentsSection() {
                     variant="secondary"
                     size="sm"
                     icon={<RiFolderOpenLine size={13} aria-hidden="true" />}
-                    disabled={!canUseInChat}
+                    disabled={!activeAgent.installed || !activeProjectId}
                     onClick={() => void handleUseInProject()}
                   >
                     <span>{isZh ? '在当前项目中使用' : 'Use in this project'}</span>

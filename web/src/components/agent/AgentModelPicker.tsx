@@ -112,6 +112,7 @@ export interface AgentModelPickerProps {
   onOpen?: () => void;
   side?: 'top' | 'bottom';
   align?: 'start' | 'end';
+  defaultOnly?: boolean;
   disabled?: boolean;
   pendingLabel?: string;
   compact?: boolean;
@@ -129,6 +130,7 @@ export const AgentModelPicker = React.memo<AgentModelPickerProps>(({
   onOpen,
   side = 'top',
   align = 'start',
+  defaultOnly = false,
   disabled = false,
   pendingLabel,
   compact = false,
@@ -212,20 +214,21 @@ export const AgentModelPicker = React.memo<AgentModelPickerProps>(({
 
   const discoveredCliAgents = allLocalAgents.length > 0 ? allLocalAgents : localAgents;
 
-  const { railAgents, chatAgents } = useMemo(() => {
+  const { railAgents, availableAgents } = useMemo(() => {
     const others = discoveredCliAgents.filter((a) => a.id !== 'opentv-native');
     // Installed and ready first, then installed needing auth, then uninstalled.
     const score = (a: LocalAgentInfo) => a.installed ? (a.auth === 'missing' ? 1 : 2) : 0;
     others.sort((a, b) => score(b) - score(a));
-    return { railAgents: [nativeEntry, ...others], chatAgents: [nativeEntry, ...selectableAgents(others)] };
-  }, [nativeEntry, discoveredCliAgents]);
+    const railAgents = [nativeEntry, ...others];
+    return { railAgents, availableAgents: defaultOnly ? [nativeEntry, ...selectableAgents(others)] : railAgents };
+  }, [nativeEntry, discoveredCliAgents, defaultOnly]);
 
   const visibleAgents = railAgents.filter(a => showAllAgents || a.installed || a.id === canonicalAgentId);
 
   const activeAgent = useMemo<LocalAgentInfo>(() => railAgents.find((a) => a.id === canonicalAgentId) ?? {
     id: canonicalAgentId, label: canonicalAgentId, bin: '', installed: false, supportsMcp: false, models: [],
   }, [railAgents, canonicalAgentId]);
-  const selectable = chatAgents.includes(activeAgent);
+  const selectable = availableAgents.includes(activeAgent);
   const activeAgentModels = useMemo(() => getAgentModelItems(activeAgent), [activeAgent]);
   const selectedModelMeta = useMemo(
     () => activeAgentModels.find((m) => m.id === modelId),
@@ -239,7 +242,7 @@ export const AgentModelPicker = React.memo<AgentModelPickerProps>(({
 
   const isFavoritesTab = activeTab === FAVORITES_TAB_ID;
   const browsingAgent = !isFavoritesTab
-    ? chatAgents.find((a) => a.id === activeTab) ?? nativeEntry
+    ? availableAgents.find((a) => a.id === activeTab) ?? nativeEntry
     : undefined;
 
   // Determine right-hand Thinking column target
@@ -379,7 +382,7 @@ export const AgentModelPicker = React.memo<AgentModelPickerProps>(({
     explicitLevel?: string,
     closeAfter?: boolean,
   ) => {
-    if (disabled || !chatAgents.includes(targetAgent)) return;
+    if (disabled || !availableAgents.includes(targetAgent)) return;
     const nextModelId = targetModel ? targetModel.id : 'default';
     const remembered = memory[targetAgent.id];
     const nextReasoning =
@@ -476,20 +479,20 @@ export const AgentModelPicker = React.memo<AgentModelPickerProps>(({
 
   const toolCapableFallback = useMemo(() => {
     return (
-      chatAgents.find(
+      availableAgents.find(
         (a) => a.id === 'opentv-native' || (a.installed && a.auth !== 'missing' && agentSupportsOpenTvTools(a)),
       ) ?? nativeEntry
     );
-  }, [chatAgents, nativeEntry]);
+  }, [availableAgents, nativeEntry]);
 
   const query = search.trim().toLowerCase();
 
   const favoriteRows = useMemo(() => {
     if (!isFavoritesTab) return [];
-    const byId = new Map(chatAgents.map((a) => [a.id, a]));
+    const byId = new Map(availableAgents.map((a) => [a.id, a]));
     if (query) {
       const matches: Array<{ agent: LocalAgentInfo; model: AgentModelOption }> = [];
-      for (const ag of chatAgents) {
+      for (const ag of availableAgents) {
         if (!ag.installed || ag.auth === 'missing') continue;
         for (const m of getAgentModelItems(ag)) {
           if (
@@ -511,7 +514,7 @@ export const AgentModelPicker = React.memo<AgentModelPickerProps>(({
       if (found) saved.push({ agent: ag, model: found });
     }
     return saved;
-  }, [isFavoritesTab, chatAgents, favorites, query]);
+  }, [isFavoritesTab, availableAgents, favorites, query]);
 
   const isNativeLoadingTrigger =
     activeAgent.id === 'opentv-native' && modelsLoading && !selectedModelMeta &&
@@ -614,10 +617,10 @@ export const AgentModelPicker = React.memo<AgentModelPickerProps>(({
                     const isTabActive = !isFavoritesTab && browsingAgent?.id === ag.id;
                     const isCurrentEngine = canonicalAgentId === ag.id;
                     const probeState = getLocalAgentProbeState(ag);
-                    const supported = chatAgents.includes(ag);
+                    const supported = availableAgents.includes(ag);
                     const isSelectable = supported && ag.installed && probeState !== 'auth_required';
                     const statusHint = !supported
-                      ? `${ag.label} · ${t.chatUnsupported}`
+                      ? `${ag.label} · ${t.cannotSetDefaultAgent}`
                       : probeState === 'ready' ? ag.label : `${ag.label} · ${probeCopy.statusLabel[probeState]}`;
                     return (
                       <Button

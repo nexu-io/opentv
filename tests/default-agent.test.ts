@@ -81,6 +81,8 @@ test('the restored chat picker matches the next turn before and after an explici
   const { store, api, vite } = await loadUi(t);
   const { renderAgentPanel } = await vite.ssrLoadModule('/../tests/fixtures/agent-panel.tsx');
   t.mock.method(React, 'useSyncExternalStore', (_subscribe: unknown, read: () => unknown) => read());
+  const { AgentModelPicker } = await vite.ssrLoadModule('/src/components/agent/AgentModelPicker.tsx');
+  const pickerRender = t.mock.method(AgentModelPicker, 'type');
   const codex = { id: 'codex', label: 'Codex', installed: true, models: ['next'] };
   store.setState({
     locale: 'en-US', modelsLoaded: true, modelsStatus: 'ready', activeProjectId: 'p', activeCanvasId: 'a', localAgents: [codex],
@@ -100,7 +102,7 @@ test('the restored chat picker matches the next turn before and after an explici
     assert.deepEqual(sent, { agentId: agent.id, modelId });
     assert.ok(picker.includes(`data-agent="${agent.id}"`));
     assert.ok(picker.includes(`data-value="${modelId}"`));
-    const notice = agent.id === codex.id ? '' : ' · This Agent can no longer be selected';
+    const notice = agent.id === 'custom-offline' ? ' · This Agent can no longer be selected' : '';
     assert.equal(picker.match(/title="([^"]+)"/)?.[1], agent.label + ' · ' + modelId + notice);
   }
   for (const [id, label] of [['opencode', 'OpenCode'], ['pi', 'Pi'], ['trae-cli', 'Trae CLI'], ['custom-test', 'Custom']]) {
@@ -109,9 +111,14 @@ test('the restored chat picker matches the next turn before and after an explici
       store.setState({
         allLocalAgents: [codex, agent], sessions: { p: [{ ...sessionFixture(), agentId: id, modelId: 'saved' }] },
       });
+      assert.deepEqual(normalizeDefaultAgent({ agentId: id, modelId: 'saved' }), { agentId: 'opentv-native' });
       await check(agent, 'saved');
       await store.getState().updateAgentSession('p', 's', { agentId: 'codex', modelId: 'next' });
       await check(codex, 'next');
+      const [props] = pickerRender.mock.calls.at(-1)!.arguments;
+      await props.onSelect({ agentId: id, modelId: 'saved' });
+      await check(agent, 'saved');
+      assert.equal(store.getState().lastAgentSelection, null);
     });
   }
   await t.test('missing discovery record', async () => {
@@ -121,4 +128,28 @@ test('the restored chat picker matches the next turn before and after an explici
     });
     await check({ id, label: id }, 'saved');
   });
+});
+
+test('Home can launch a discovered Agent without replacing the saved default', async t => {
+  const { store, api } = await loadUi(t);
+  const choice = { agentId: 'opencode', modelId: 'local/model', reasoning: 'high' };
+  const saved = { agentId: 'codex', modelId: 'other' };
+  store.setState({
+    activeProjectId: 'p', activeCanvasId: 'a', canvases: { 'p:a': canvasFixture() },
+    allLocalAgents: [{ id: choice.agentId, installed: true, models: [choice.modelId] }],
+    lastAgentSelection: saved, userSettings: { defaultAgent: saved },
+    refreshProjectAssets: async () => {},
+  });
+  api.createAgentSession = async (_: string, opts: object) => ({ ...sessionFixture(), ...opts });
+  let sent;
+  api.startAgentTurn = async (_: string, _sid: string, { agentId, modelId, reasoning }: typeof choice) => {
+    sent = { agentId, modelId, reasoning };
+    return {};
+  };
+  await store.getState().startAgentTurn('p', undefined, {
+    ...choice, canvasId: 'a', content: 'test',
+  }, { launchAgentId: choice.agentId, implicitModelId: choice.modelId });
+  assert.deepEqual(sent, choice);
+  assert.deepEqual(store.getState().userSettings.defaultAgent, saved);
+  assert.deepEqual(store.getState().lastAgentSelection, saved);
 });
