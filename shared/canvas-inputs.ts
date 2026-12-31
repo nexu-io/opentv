@@ -145,10 +145,7 @@ export function canvasMediaInputs(
   planned?: ReadonlySet<string>,
 ) {
   const imageEntries: Array<{ key: string; role?: AssetRole; targetHandle?: string }> = [];
-  const seenVideoKeys = new Set<string>();
-  const seenAudioKeys = new Set<string>();
-  let directVideoCount = 0;
-  let directAudioCount = 0;
+  const connected = { video: new Set<string>(), audio: new Set<string>() };
 
   for (const { edge, source: up } of incomingEntries) {
     if (!up?.data) continue;
@@ -165,52 +162,21 @@ export function canvasMediaInputs(
         }
       }
     }
-    if (up.type === 'video' || up.type === 'editor') {
-      if (willRunUpstream) {
-        const key = `__planned_video__:${up.id}`;
-        if (!seenVideoKeys.has(key)) {
-          seenVideoKeys.add(key);
-          directVideoCount += 1;
-        }
-      } else {
-        const refs = (
-          up.data.outputAssets?.length
-            ? up.data.outputAssets
-            : up.data.inputAssets ?? []
-        ).filter((r) => r.kind === 'video' && Boolean(assetEntryKey(r)));
-        for (const ref of refs) {
-          const key = `${up.id}:${ref.id}:${ref.relativePath}`;
-          if (!seenVideoKeys.has(key)) {
-            seenVideoKeys.add(key);
-            directVideoCount += 1;
-          }
-        }
-      }
-    }
-    if (up.type === 'audio') {
-      if (willRunUpstream) {
-        const key = `__planned_audio__:${up.id}`;
-        if (!seenAudioKeys.has(key)) {
-          seenAudioKeys.add(key);
-          directAudioCount += 1;
-        }
-      } else {
-        const refs = (
-          up.data.outputAssets?.length
-            ? up.data.outputAssets
-            : up.data.inputAssets ?? []
-        ).filter((r) => r.kind === 'audio' && Boolean(assetEntryKey(r)));
-        for (const ref of refs) {
-          const key = `${up.id}:${ref.id}:${ref.relativePath}`;
-          if (!seenAudioKeys.has(key)) {
-            seenAudioKeys.add(key);
-            directAudioCount += 1;
-          }
-        }
+    const kind = up.type === 'editor' ? 'video' : up.type;
+    if (kind !== 'video' && kind !== 'audio') continue;
+    const keys = connected[kind];
+    if (willRunUpstream) {
+      keys.add(`__planned_${kind}__:${up.id}`);
+    } else {
+      const refs = up.data.outputAssets?.length ? up.data.outputAssets : up.data.inputAssets ?? [];
+      for (const ref of refs) {
+        if (ref.kind === kind && assetEntryKey(ref)) keys.add(`${up.id}:${ref.id}:${ref.relativePath}`);
       }
     }
   }
 
+  let directVideoCount = connected.video.size;
+  let directAudioCount = connected.audio.size;
   for (const ownRef of effectiveNode.data.inputAssets ?? []) {
     const key = assetEntryKey(ownRef);
     if (!key) continue;
