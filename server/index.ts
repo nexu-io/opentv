@@ -131,7 +131,6 @@ import type { ConsumedMediaRef, MediaInputKind } from '../shared/node-validation
 import { hostedApiPrefix, standaloneApiPrefix } from '../shared/api-prefix.ts';
 import { assetResponse, serializeAssets } from './asset-response.ts';
 import { isSafeRelativeAssetPath } from '../shared/asset-urls.ts';
-import { computeUsageAnalytics } from './projects/analytics.ts';
 import { exportProjectZip, importProjectZip, MAX_ARCHIVE_BYTES, streamProjectZip } from './projects/archive.ts';
 import { extractProjectEntities } from './projects/entities.ts';
 import {
@@ -2222,6 +2221,7 @@ export async function createServer(
   });
 
   api.get('/analytics/usage', async (c) => {
+    const { computeUsageAnalytics } = await import('./projects/analytics.ts');
     const summary = await computeUsageAnalytics(store);
     return c.json({ summary });
   });

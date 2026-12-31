@@ -53,7 +53,6 @@ import { publishOrDeferCover, type SaveAssetBufferOptions } from './asset-save.t
 import { removeAssetThumbnails } from '../media/thumbnails.ts';
 import { extractVideoPosterFrame } from '../media/ffmpeg.ts';
 import { probeImageBufferDimensions, probeImageFileDimensions } from '../media/image-dimensions.ts';
-import { takeKey, takeUsage } from './analytics.ts';
 import { imageProvenance, storedAssetIndex, storedCanvas } from './asset-paths.ts';
 import { assetIndexDocument, PROJECT_SCHEMA_VERSION, ProjectSchemaError, readProjectFile } from './schema.ts';
 
@@ -971,6 +970,7 @@ export class ProjectStore {
   // Runs under the project lock. Save only accounting fields before discarding
   // history, so a failed canvas write or an undo can safely replay the same takes.
   private async archiveRemovedTakes(project: ProjectMetadata, before: CanvasNode[], after: CanvasNode[]) {
+    const { takeKey, takeUsage } = await import('./analytics.ts');
     const retained = new Set<string>();
     for (const node of after) {
       for (const take of node.data.takeHistory ?? []) retained.add(takeKey(take));
