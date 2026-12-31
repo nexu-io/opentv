@@ -196,11 +196,11 @@ export function LocalAgentsSection() {
     if (activeAgent.installed && getLocalAgentProbeState(activeAgent) === 'unchecked') {
       void inspectLocalAgent(activeAgent.id);
     }
-    await setDefaultAgent(
+    if (!await setDefaultAgent(
       activeAgent.id,
       activeAgentSelectedModel || undefined,
       activeAgentSelectedReasoning || undefined,
-    );
+    )) return;
     pushToast(
       isZh ? `已设 ${activeAgent.label} 为默认 Agent` : `Set ${activeAgent.label} as default Agent`,
       'success',

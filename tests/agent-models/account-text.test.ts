@@ -252,7 +252,7 @@ test('configured AtlasCloud keeps its presets and explicit account models still 
 test('saved agents drop incompatible models only when falling back to Native', async t => {
   const { providers } = await fixture(t);
   for (const [agentId, expected] of [
-    ['opencode', { agentId: 'opentv-native' }],
+    ['unknown-agent', { agentId: 'opentv-native' }],
     ['builtin', { agentId: 'opentv-native', modelId: 'saved' }],
     ['deepseek-harness', { agentId: 'dsh', modelId: 'saved' }],
   ] as const) {

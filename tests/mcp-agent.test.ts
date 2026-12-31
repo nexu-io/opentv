@@ -2874,13 +2874,13 @@ exec sleep 30
 
 describe('Release agent choices and one-shot CLI execution', () => {
   it('filters installed and missing CLIs, maps legacy choices and selects only catalog models', () => {
-    const ids = ['codex', 'claude', 'agy', 'hermes', 'dsh'];
-    const agents = [...ids, 'opencode', 'cursor-agent', 'deepseek-harness', 'kiro'].map((id, i) => ({
+    const ids = ['codex', 'claude', 'agy', 'hermes', 'dsh', 'opencode', 'cursor-agent', 'grok-build', 'kiro'];
+    const agents = [...ids, 'deepseek-harness'].map((id, i) => ({
       id, label: id, bin: id, installed: i % 2 === 0, models: [id, id + '/second'], supportsMcp: true,
     }));
-    assert.deepEqual(selectableAgents(agents), agents.slice(0, 5));
+    assert.deepEqual(selectableAgents(agents).map(agent => agent.id), ids);
     assert.equal(defaultAgentId('deepseek-harness'), 'dsh');
-    assert.equal(defaultAgentId('opencode'), 'opentv-native');
+    assert.equal(defaultAgentId('grok-build'), 'grok-build');
     const [codex, claude] = agents;
     const chosen = selectCliModels(codex, 'codex/second');
     assert.deepEqual(chosen.textModels.map(m => m.id), codex.models);
