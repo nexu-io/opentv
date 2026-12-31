@@ -123,19 +123,17 @@ async function migrate({ profile, port: target, hadStorage, preferred }: Input) 
   if (!ports.size && !draft) return save('v2:' + target);
   const read = (port: string): Promise<[string, string][]> => request(port, 'Object.entries(localStorage)');
   const values = new Map<string, string>(known ? [] : await read(target));
-  const selectedTime = new Map<string, number>();
   const sources = [];
-  for (const [port, stamp] of ports) {
+  for (const port of ports.keys()) {
     const entries = await read(port);
     if (!entries.length) continue;
     let conflict = false;
     for (const [key, value] of entries) {
       if (!values.has(key)) {
         values.set(key, value);
-        selectedTime.set(key, stamp);
-      } else if (values.get(key) !== value && (!stamp || (selectedTime.get(key) ?? 0) <= stamp)) {
-        // Priority chooses what to display, but only a strictly newer
-        // timestamp permits discarding a different value on another port.
+      } else if (values.get(key) !== value) {
+        // Origin timestamps rank ports, but cannot date individual drafts.
+        // Retire only sources whose entire contents reached the target.
         conflict = true;
       }
     }

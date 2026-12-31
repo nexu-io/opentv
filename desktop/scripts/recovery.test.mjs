@@ -750,7 +750,7 @@ test('legacy renderer discovery degrades safely when storage hints are unavailab
   const root = await mkdtemp(path.join(os.tmpdir(), 'opentv-renderer-'));
   t.after(() => rm(root, { recursive: true, force: true, maxRetries: 5 }));
 
-  for (const scenario of ['directory unavailable', 'one unreadable file', 'compacted', 'preferred hidden', 'dated third port']) {
+  for (const scenario of ['directory unavailable', 'one unreadable file', 'compacted', 'preferred hidden', 'dated third port', 'two dated drafts']) {
     await t.test(scenario, async () => {
       const profile = path.join(root, scenario);
       const dir = path.join(profile, 'Local Storage', 'leveldb');
@@ -763,8 +763,9 @@ test('legacy renderer discovery degrades safely when storage hints are unavailab
         const ports = scenario === 'preferred hidden' ? [41730] : [41730, 49201, 49202];
         // Only origin keys survive in the synthetic table, without WAL timestamps.
         await writeFile(path.join(dir, '000002.ldb'), ports.map(p => '_http://127.0.0.1:' + p + '\0').join(''));
-        if (scenario === 'dated third port') {
-          await writeFile(path.join(dir, '000003.log'), 'META:http://127.0.0.1:49202\x0b\x08\x80\x80\x80\x80\x80\x80\x80\x17', 'latin1');
+        if (scenario === 'dated third port' || scenario === 'two dated drafts') {
+          const earlier = scenario === 'two dated drafts' ? 'META:http://127.0.0.1:49201\x0b\x08\x80\x80\x80\x80\x80\x80\x80\x16' : '';
+          await writeFile(path.join(dir, '000003.log'), earlier + 'META:http://127.0.0.1:49202\x0b\x08\x80\x80\x80\x80\x80\x80\x80\x17', 'latin1');
         }
       }
 
@@ -775,6 +776,11 @@ test('legacy renderer discovery degrades safely when storage hints are unavailab
         36881: {},
       };
       if (scenario === 'dated third port') stores[49202].draft = 'dated';
+      const key = 'od.opentv.v1.homeDraft';
+      if (scenario === 'two dated drafts') {
+        stores[49201][key] = 'first edit';
+        stores[49202][key] = 'second edit';
+      }
       let origin;
       const page = {
         loadURL(_url, options) { origin = new URL(options.baseURLForDataURL); },
@@ -795,6 +801,15 @@ test('legacy renderer discovery degrades safely when storage hints are unavailab
         clearStorageData({ origin }) { stores[new URL(origin).port] = {}; },
       };
       await migrateRendererStorage(session, 'http://127.0.0.1:36881', true, 49201);
+      if (scenario === 'two dated drafts') {
+        assert.equal(stores[36881][key], 'second edit');
+        assert.equal(stores[49201][key], 'first edit');
+        assert.deepEqual(stores[49202], {});
+        stores[36881][key] = 'later edit';
+        await migrateRendererStorage(session, 'http://127.0.0.1:36881', true, 49201);
+        assert.equal(stores[36881][key], 'later edit');
+        assert.equal(stores[49201][key], 'first edit');
+      }
       if (scenario === 'dated third port') {
         assert.equal(stores[36881].draft, 'dated');
         assert.equal(stores[49201].draft, 'new preferred', 'an undated alternative remains available');

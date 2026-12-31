@@ -944,6 +944,61 @@ test('standalone distinguishes automatic, user and hidden catalog refreshes', as
   assert.deepEqual(modes, ['automatic', 'manual', 'background']);
 });
 
+test('a locked keychain keeps startup writing separate from guest and workspace drafts across reopening', async t => {
+  const { store, apiUrl, vite } = await storeFixture(t);
+  const { homePrompt, startupHomePrompt } = await vite.ssrLoadModule('/src/components/home/homePrompt.ts');
+  const { localPreferences } = await vite.ssrLoadModule('/src/store/preferences.ts');
+  const locked: AccountStatus = { ...signedOut, credentialError: 'KEYCHAIN_UNAVAILABLE' };
+  const workspace = { ...signedIn, workspaceId: 'one' };
+  const pending = Promise.withResolvers<void>();
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    if (url === apiUrl('/account/status')) {
+      await pending.promise;
+      return Response.json({ account: locked });
+    }
+    if (url === apiUrl('/account/status?refresh=true')) return Response.json({ account: workspace });
+    return Response.json({ providers: [], projects: [], agents: [], tasks: [], templates: [], models: [] });
+  });
+  const state = store.useAppStore.getState;
+  const reopen = (account: AccountStatus) => homePrompt(localPreferences(), store.agentDraftScope(account), store.homeDraftKey(account));
+  reopen(signedOut).write('saved-guest');
+  reopen(workspace).write('private');
+  const complete = state().bootstrap();
+  await state().bootstrap('local');
+  startupHomePrompt(state().preferences, state().startupHomePrompt).write('unassigned');
+  pending.resolve();
+  await complete;
+  assert.equal(reopen(signedOut).read(), 'saved-guest');
+  const draft = reopen(state().accountStatus);
+  assert.equal(draft.read(), 'unassigned');
+  draft.write('unassigned more');
+  await state().refreshAccount(true);
+  assert.equal(reopen(state().accountStatus).read(), 'private');
+  assert.equal(reopen(signedOut).read(), 'saved-guest');
+  assert.equal(reopen(locked).read(), 'unassigned more');
+});
+
+test('another locked startup preserves unseen writing and isolates failed writes from guests', async t => {
+  const { store, vite } = await storeFixture(t);
+  const { homePrompt, startupHomePrompt } = await vite.ssrLoadModule('/src/components/home/homePrompt.ts');
+  const locked: AccountStatus = { ...signedOut, credentialError: 'KEYCHAIN_UNAVAILABLE' };
+  const { preferences } = store.useAppStore.getState();
+  const recovery = homePrompt(preferences, 'local', store.homeDraftKey(locked));
+  const guest = homePrompt(preferences, 'local', store.homeDraftKey(signedOut));
+  guest.write('guest');
+  recovery.write('previous');
+  for (const value of ['', 'next']) {
+    const startup: { save?: (owner: AccountStatus) => void } = {};
+    startupHomePrompt(preferences, startup).write(value);
+    startup.save?.(locked);
+    assert.equal(recovery.read(), value ? 'previous\n\nnext' : 'previous');
+  }
+  t.mock.method(preferences, 'set', () => { throw new Error('storage full'); });
+  recovery.write('in memory');
+  assert.equal(recovery.read(), 'in memory');
+  assert.equal(guest.read(), 'guest');
+});
+
 test('retry after failed startup saves the latest signed-out Home edit, including a clear', async t => {
   const { store, apiUrl, vite } = await storeFixture(t);
   const { startupHomePrompt } = await vite.ssrLoadModule('/src/components/home/homePrompt.ts');

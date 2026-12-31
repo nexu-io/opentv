@@ -6,9 +6,12 @@ export function agentDraftScope(account: AccountStatus | null) {
   return JSON.stringify([account.userId || account.email || account.accountScope, account.workspaceId]);
 }
 
+// A locked keychain cannot confirm a guest or identify a workspace.
+export const unassignedHomeDraft = 'homeDraft.recovery.unassigned';
+
 // The hosted shell stores these logical draft slots in one session-only record.
 export function homeDraftKey(account: AccountStatus | null) {
   if (!account) return;
-  if (!account.signedIn) return 'homeDraft';
+  if (!account.signedIn) return account.credentialError === 'KEYCHAIN_UNAVAILABLE' ? unassignedHomeDraft : 'homeDraft';
   return account.userId || account.email ? 'homeDraft.' + agentDraftScope(account) : undefined;
 }
