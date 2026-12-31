@@ -4,6 +4,7 @@ import type { AssetRef } from './asset-types.ts';
 import type { EditorSubtitleItem, ShotCaption, SubtitleStyleKind } from './editor-subtitle.ts';
 export type { EditorSubtitleItem, SubtitleStyleKind } from './editor-subtitle.ts';
 import type { TelemetryPreferences } from './telemetry-consent.ts';
+import type { NodeContinuityData, ShotContinuityFields } from './shot-continuity.ts';
 import type {
   AgentApproval, AgentChoiceCard, AgentChoiceCardResponse,
   AgentDiscoveryKind, AgentErrorCode,
@@ -148,9 +149,7 @@ export interface NodeTake {
   outputAssets?: AssetRef[];
 }
 
-export interface ScriptShot extends ShotCaption {
-  handoff?: 'continue' | 'reverse' | 'reset';
-  sceneId?: string;
+export interface ScriptShot extends ShotCaption, ShotContinuityFields {
   lines?: import('./scene-dialogue.ts').SceneLine[];
   id: string;
   index: number;
@@ -346,7 +345,7 @@ export interface AdaptProductionSettings {
   burnSubtitles: boolean;
 }
 
-export interface CanvasNodeData extends Record<string, unknown> {
+export interface CanvasNodeData extends Record<string, unknown>, NodeContinuityData {
   label: string;
   nodeType: NodeType;
   status: NodeStatus;

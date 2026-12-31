@@ -29,6 +29,8 @@ import { type ExpectedVideoSpecs, type VideoSpec, parseWorkflowScope } from '../
 import { editorRenderSettings } from './editor-render.ts';
 import { repairOnce } from '../remake/retake.ts';
 import { captureEnding, filmSequence, noteEnding, priorState, productionSequence, reviewFilm, shootingSchedule } from '../remake/production-review.ts';
+import { applyShotContinuity, directorSeams, seamTransition, SHOT_CONTINUITY_GUIDE } from './shot-continuity.ts';
+import { parseShotsFromLlm } from './director-shots.ts';
 import type { TakeReviewer } from '../remake/take-observer.ts';
 import { reviewKeyframes, type FrameReview } from '../remake/keyframe-review.ts';
 import { ExecutionReceipt, ExecutionRevision, isGuarded, type ExecutionOptions } from './execution-guard.ts';
@@ -256,78 +258,6 @@ function resolveEditorShots(
     }
   }
   return matched.size ? clipNodeIds.map((_, i) => matched.get(i) ?? {}) : [];
-}
-
-function extractJsonObject(raw: string): unknown {
-  const trimmed = raw.trim();
-  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  const candidate = fenced ? fenced[1].trim() : trimmed;
-  try {
-    return JSON.parse(candidate);
-  } catch {
-    const firstBrace = candidate.indexOf('{');
-    const lastBrace = candidate.lastIndexOf('}');
-    if (firstBrace !== -1 && lastBrace > firstBrace) {
-      return JSON.parse(candidate.slice(firstBrace, lastBrace + 1));
-    }
-    const firstBracket = candidate.indexOf('[');
-    const lastBracket = candidate.lastIndexOf(']');
-    if (firstBracket !== -1 && lastBracket > firstBracket) {
-      return JSON.parse(candidate.slice(firstBracket, lastBracket + 1));
-    }
-    throw new Error('Director LLM output did not contain valid JSON');
-  }
-}
-
-function parseShotsFromLlm(raw: string, shot: string): {
-  title?: string;
-  shots: ScriptShot[];
-} {
-  const parsed = extractJsonObject(raw) as
-    | { title?: string; shots?: Array<Record<string, unknown>> }
-    | Array<Record<string, unknown>>;
-
-  const rawShots = Array.isArray(parsed)
-    ? parsed
-    : Array.isArray(parsed?.shots)
-      ? parsed.shots
-      : [];
-
-  const shots: ScriptShot[] = rawShots.map((item, idx) => ({
-    id: String(item.id || `shot-${idx + 1}`),
-    index: Number(item.index ?? idx + 1),
-    title: String(item.title || `${shot} ${idx + 1}`),
-    scene: String(item.scene || item.description || item.visualPrompt || ''),
-    camera: item.camera ? String(item.camera) : undefined,
-    lighting: item.lighting ? String(item.lighting) : undefined,
-    characters: Array.isArray(item.characters)
-      ? item.characters.map(String)
-      : undefined,
-    visualPrompt: String(
-      item.visualPrompt || item.visual_prompt || item.scene || item.prompt || '',
-    ),
-    motionPrompt: item.motionPrompt
-      ? String(item.motionPrompt)
-      : item.motion_prompt
-        ? String(item.motion_prompt)
-        : undefined,
-    dialogue: item.dialogue ? String(item.dialogue) : undefined,
-    sfxPrompt: item.sfxPrompt
-      ? String(item.sfxPrompt)
-      : item.sfx_prompt
-        ? String(item.sfx_prompt)
-        : undefined,
-    durationSec: Math.max(2, Math.min(12, Number(item.durationSec ?? item.duration ?? 5) || 5)),
-  }));
-
-  if (shots.length === 0) {
-    throw new Error('No shots returned in director JSON');
-  }
-
-  return {
-    title: !Array.isArray(parsed) && parsed.title ? String(parsed.title) : undefined,
-    shots,
-  };
 }
 
 export { NodeValidationError };
@@ -1057,7 +987,7 @@ export class WorkflowExecutor {
     directLastFramePath?: string;
     referenceImagePaths: string[];
     videoClipPaths: Array<{ path: string; durationSec?: number; nodeId?: string }>;
-    visualClips: Array<{ path: string; durationSec?: number }>;
+    visualClips: Array<{ path: string; durationSec?: number; transitionIn?: CanvasNodeData['transitionIn']; transitionDurationSec?: number }>;
     audioTracks: Array<{
       path: string;
       role?: 'voiceover' | 'bgm' | 'sfx';
@@ -1270,7 +1200,10 @@ export class WorkflowExecutor {
     const allDirectImages = [...resolvedImages, ...plannedImageEntries].map(item => ({ ...item, key: item.path, role: item.ref.role }));
     const { firstFrame, lastFrame } = resolveFirstLastFrameEntries(allDirectImages);
 
-    const orderedVisualEntries: Array<{ orderIdx: number; path: string; durationSec?: number }> =
+    const orderedVisualEntries: Array<{
+      orderIdx: number; path: string; durationSec?: number;
+      transitionIn?: CanvasNodeData['transitionIn']; transitionDurationSec?: number;
+    }> =
       resolvedImages.map((img) => ({
         orderIdx: img.orderIdx,
         path: img.path,
@@ -1305,6 +1238,8 @@ export class WorkflowExecutor {
           orderIdx: entry.orderIdx,
           path: abs,
           durationSec: clipDuration,
+          ...(entry.node.data.transitionIn ? { transitionIn: entry.node.data.transitionIn } : {}),
+          ...(entry.node.data.transitionDurationSec !== undefined ? { transitionDurationSec: entry.node.data.transitionDurationSec } : {}),
         });
       } catch (error) {
         missingVideos.push({
@@ -1324,9 +1259,11 @@ export class WorkflowExecutor {
       orderedVisualEntries.push(plannedVid);
     }
     orderedVisualEntries.sort((a, b) => a.orderIdx - b.orderIdx);
-    const visualClips = orderedVisualEntries.map(({ path: clipPath, durationSec }) => ({
+    const visualClips = orderedVisualEntries.map(({ path: clipPath, durationSec, transitionIn, transitionDurationSec }) => ({
       path: clipPath,
       durationSec,
+      ...(transitionIn ? { transitionIn } : {}),
+      ...(transitionDurationSec !== undefined ? { transitionDurationSec } : {}),
     }));
 
     const clipsForTiming =
@@ -1477,7 +1414,10 @@ export class WorkflowExecutor {
     canAccessProject?: ProjectAccess,
   ): Promise<{
     editorNode: CanvasNode;
-    clips: Array<{ path: string; durationSec?: number }>;
+    clips: Array<{
+      path: string; durationSec?: number;
+      transitionIn?: CanvasNodeData['transitionIn']; transitionDurationSec?: number;
+    }>;
     audioTracks: Array<{
       path: string;
       role?: 'voiceover' | 'bgm' | 'sfx';
@@ -2198,9 +2138,9 @@ export class WorkflowExecutor {
             model,
             conversationKey: options.conversationKey,
             providerId: effectiveNode.data.providerId,
-            prompt: `请把以下故事或创意拆解为 3-5 个适合竖屏短剧/漫剧制作的分镜 JSON：\n\n${combinedPrompt}\n\n严格返回 JSON 格式：{"title":"剧名","shots":[{"index":1,"title":"镜头标题","scene":"中文场景描述","camera":"运镜","visualPrompt":"detailed English visual prompt for keyframe image generation","motionPrompt":"camera and subject motion prompt for I2V","dialogue":"中文台词","durationSec":5}]}`,
+            prompt: `请把以下故事或创意拆解为 3-5 个适合竖屏短剧/漫剧制作、镜头能前后衔接的分镜 JSON：\n\n${combinedPrompt}\n\n${SHOT_CONTINUITY_GUIDE}\n\n严格返回 JSON 格式：{"title":"剧名","shots":[{"index":1,"title":"镜头标题","scene":"中文场景描述","sceneId":"village-dusk","characters":["主角"],"handoff":"continue","cutToNext":{"kind":"action","leadOut":"visible exit action","nextFrame":"visible opening pose","match":"shared visible detail"},"camera":"运镜","visualPrompt":"detailed English visual prompt for keyframe image generation","motionPrompt":"camera and subject motion prompt for I2V","dialogue":"中文台词","durationSec":5}]}`,
             systemPrompt:
-              '你是专业短剧与漫剧分镜编剧。只输出合法 JSON，不要多余解释。',
+              '你是专业短剧与漫剧分镜编剧。只输出合法 JSON，不要多余解释。每个镜头必须填写 sceneId、characters、handoff 和相邻镜头需要的 cutToNext。',
             responseFormatJson: true,
             signal: controller.signal,
           });
@@ -2209,6 +2149,7 @@ export class WorkflowExecutor {
           costUsd = res.costUsd ?? computeEstimatedCostUsd(res.model);
           trace.move('save');
           const parsed = parseShotsFromLlm(res.text, (await this.store.creationNames(options.locale)).shot);
+          applyShotContinuity(parsed.shots);
           updatePatch.scriptShots = preserveShotNodeBindings(
             effectiveNode.data.scriptShots,
             parsed.shots,
@@ -2253,9 +2194,9 @@ export class WorkflowExecutor {
           model,
           conversationKey: options.conversationKey,
           providerId: effectiveNode.data.providerId,
-          prompt: `请作为 AI 导演把以下剧情拆解为 3 个紧凑、戏剧冲突强烈的分镜，并给出角色一致的英文视觉提示词与中文配音台词：\n\n${combinedPrompt}${refNote}\n\n严格返回 JSON：{"title":"短剧分镜","shots":[{"index":1,"title":"镜头标题","scene":"场景描述","camera":"镜头运动","visualPrompt":"consistent cinematic English prompt","motionPrompt":"dynamic I2V motion prompt","dialogue":"角色台词","durationSec":5}]}`,
+          prompt: `请作为 AI 导演把以下剧情拆解为 3 个紧凑、戏剧冲突强烈、前后镜头衔接连贯的分镜，并给出角色一致的英文视觉提示词与中文配音台词：\n\n${combinedPrompt}${refNote}\n\n${SHOT_CONTINUITY_GUIDE}\n\n严格返回 JSON：{"title":"短剧分镜","shots":[{"index":1,"title":"镜头标题","scene":"场景描述","sceneId":"village-dusk","characters":["主角"],"handoff":"continue","cutToNext":{"kind":"action","leadOut":"visible exit action","nextFrame":"visible opening pose","match":"shared visible detail"},"camera":"镜头运动","visualPrompt":"consistent cinematic English prompt","motionPrompt":"dynamic I2V motion prompt","dialogue":"角色台词","durationSec":5}]}`,
           systemPrompt:
-            `你是 ${BRAND.displayName} AI 导演台。只返回严格合法的 JSON 对象，包含 title 和 shots 数组。`,
+            `你是 ${BRAND.displayName} AI 导演台。只返回严格合法的 JSON 对象，包含 title 和 shots 数组。每个镜头必须填写 sceneId、characters、handoff 和相邻镜头需要的 cutToNext，让同场景相邻镜头画面、人物和动作连续衔接。`,
           responseFormatJson: true,
           signal: controller.signal,
         });
@@ -2265,6 +2206,7 @@ export class WorkflowExecutor {
         trace.move('save');
         const names = await this.store.creationNames(options.locale);
         const parsed = parseShotsFromLlm(res.text, names.shot);
+        applyShotContinuity(parsed.shots);
         const shouldAutoWire =
           options.autoCreateWorkflow ?? effectiveNode.data.autoCreateWorkflow ?? true;
         updatePatch.scriptShots =
@@ -2313,6 +2255,20 @@ export class WorkflowExecutor {
               origin.canvasId === canvas.id) {
             reportDirection('progress.extractFrame');
             const source = await this.store.resolveAssetAbsolutePath(project.id, state.source.relativePath);
+            tail = await captureEnding(source, controller.signal);
+          }
+        }
+        // A director shot marked as a continuous handoff opens on the previous clip's last frame.
+        const seamFrom = !tail && !state && effectiveNode.data.continuityFromNodeId &&
+          !options.overrides && !currentNode.data.outputAssets?.length &&
+          !currentNode.data.takeHistory?.length && !currentNode.data.prompt?.includes('data:')
+          ? canvas.nodes.find(n => n.id === effectiveNode.data.continuityFromNodeId) : undefined;
+        const seamRef = seamFrom?.type === 'video' && seamFrom.data.status === 'completed' &&
+          !seamFrom.data.stale ? seamFrom.data.outputAssets?.find(a => a.kind === 'video' && !a.sourceProjectId) : undefined;
+        if (seamFrom && seamRef) {
+          const source = await this.store.resolveAssetAbsolutePath(project.id, seamRef.relativePath);
+          if (existsSync(source)) {
+            reportDirection('progress.extractFrame');
             tail = await captureEnding(source, controller.signal);
           }
         }
@@ -3249,6 +3205,7 @@ export class WorkflowExecutor {
     const editorId = `editor-${directorNode.id.slice(-6)}-${randomUUID().slice(0, 4)}`;
     const videoNodeIds: string[] = [];
     const audioNodeIds: string[] = [];
+    const seamByRight = new Map(directorSeams(shots).map(seam => [seam.right, seam]));
 
     const aspectRatio = directorNode.data.aspectRatio ?? '9:16';
     const [imgBinding, audBinding, shotVidBindings] = await Promise.all([
@@ -3314,6 +3271,8 @@ export class WorkflowExecutor {
       const y = baseY + i * rowStep;
       const imgId = `shot-img-${i + 1}-${randomUUID().slice(0, 4)}`;
       const vidId = `shot-vid-${i + 1}-${randomUUID().slice(0, 4)}`;
+      const seam = seamByRight.get(i);
+      const priorVidId = seam ? videoNodeIds[seam.left] : undefined;
 
       shot.imageNodeId = imgId;
       shot.videoNodeId = vidId;
@@ -3330,6 +3289,7 @@ export class WorkflowExecutor {
           mode: 'text-to-image',
           ...(imgBinding?.model ? { model: imgBinding.model } : {}),
           ...(imgBinding?.providerId ? { providerId: imgBinding.providerId } : {}),
+          ...(seam?.handoff === 'continue' && priorVidId ? { continuityFromNodeId: priorVidId } : {}),
           aspectRatio,
           ...(imgBinding?.reconciledParams ?? {}),
         },
@@ -3340,6 +3300,15 @@ export class WorkflowExecutor {
         source: directorNode.id,
         target: imgId,
       });
+
+      if (seam?.handoff === 'continue' && priorVidId) {
+        newEdges.push({
+          id: `continuity-${priorVidId}-${imgId}`,
+          source: priorVidId,
+          target: imgId,
+          sourceHandle: 'out_video',
+        });
+      }
 
       for (const refNodeId of upstreamRefImageNodeIds) {
         newEdges.push({
@@ -3364,6 +3333,7 @@ export class WorkflowExecutor {
           ...(vidBinding?.model ? { model: vidBinding.model } : {}),
           ...(vidBinding?.providerId ? { providerId: vidBinding.providerId } : {}),
           durationSec: shot.durationSec || 5,
+          ...(i > 0 ? seamTransition(seam) : {}),
           aspectRatio,
           ...(vidBinding?.reconciledParams ?? {}),
         },
