@@ -267,6 +267,7 @@ function hasDimensions({ width, height }: { width?: number; height?: number }) {
 
 export type { SaveAssetBufferOptions } from './asset-save.ts';
 
+import { settleSettingsWarnings } from '../workflows/node-status.ts';
 import { CANVAS_REVISION_PATTERN, CanvasRevisionConflictError, computeCanvasRevision, type CanvasWriteOptions } from './canvas-revision.ts';
 export { CANVAS_REVISION_PATTERN, CanvasRevisionConflictError, computeCanvasRevision, type CanvasWriteOptions };
 
@@ -1013,8 +1014,6 @@ export class ProjectStore {
       }
     }
 
-    const now = new Date().toISOString();
-
     const input = patch.groups === undefined ? existing.groups : patch.groups;
     if (patch.nodes && patch.groups === undefined && existing.groups?.length) {
       const groupIds = new Set(existing.groups.map(g => g.id));
@@ -1029,11 +1028,12 @@ export class ProjectStore {
     const updated: CanvasDocument = attachCanvasRevision({
       ...existing,
       ...patch,
+      ...(patch.nodes && { nodes: settleSettingsWarnings(patch.nodes, existing.nodes) }),
       ...(groups !== undefined && { groups }),
       schemaVersion: PROJECT_SCHEMA_VERSION,
       id: existing.id,
       projectId: project.id,
-      updatedAt: now,
+      updatedAt: new Date().toISOString(),
     });
     if (patch.edges && !options?.preserveLipsyncConflicts) validateNewLipsyncConnections(updated, existing.edges);
 

@@ -2,7 +2,7 @@ import type { CanvasNode, CanvasNodeData, NodeStatus, WorkflowJob } from '../../
 
 export const transientExecutionKeys = new Set([
   'status', 'lastJobId', 'videoOrderCheck', 'lastDurationMs', 'errorMessage', 'errorCode', 'rejectedImage', 'batchWarning',
-  'stale', 'staleReason', 'staleSince',
+  'stale', 'staleReason', 'staleSince', 'settingsWarning',
 ]);
 
 function sameMediaSelection(previous: CanvasNodeData, incoming: CanvasNodeData) {
@@ -14,7 +14,55 @@ function sameMediaSelection(previous: CanvasNodeData, incoming: CanvasNodeData) 
     outputs.every((asset, index) => asset.id === incoming.outputAssets?.[index]?.id);
 }
 
+function settingsDiffer({ type, data }: CanvasNode) {
+  const take = data.takeHistory?.at(data.activeTakeIndex ?? -1);
+  if (!take || (type !== 'image' && type !== 'video')) return false;
+  const normalize = (value?: string) => typeof value === 'string' && value.trim().toLowerCase();
+  const current = normalize(data.resolution);
+  const recorded = normalize(take.resolution);
+  return Boolean(current && recorded && current !== recorded) ||
+    (type === 'video' && data.mode !== 'upscale' && take.mode !== 'upscale' &&
+      typeof data.durationSec === 'number' && typeof take.durationSec === 'number' && data.durationSec !== take.durationSec);
+}
+
+// A reloaded client echoes the extra warning. Preserve the cleared fields separately from ordinary edits.
+function withoutSettingsWarning(data: CanvasNodeData, previous = data): CanvasNodeData {
+  if (!data.settingsWarning) return data;
+  const { settingsWarning, ...rest } = data;
+  const saved = settingsWarning as Partial<CanvasNodeData>;
+  if (!data.stale || data.staleReason !== previous.staleReason || data.staleSince !== previous.staleSince) return rest;
+  return { ...rest, stale: saved.stale, staleReason: saved.staleReason, staleSince: saved.staleSince };
+}
+
+function sameResult(previous: CanvasNodeData, data: CanvasNodeData) {
+  return sameMediaSelection(previous, data) && previous.takeHistory?.length === data.takeHistory?.length;
+}
+
+// Server-side selection and delivery can bypass client saves.
+export function settleSettingsWarnings(nodes: CanvasNode[], existing: CanvasNode[]) {
+  if (!nodes.some(node => node.data.settingsWarning)) return nodes;
+  const prior = new Map(existing.map(node => [node.id, node.data]));
+  return nodes.map(node => {
+    if (!node.data.settingsWarning) return node;
+    const previous = prior.get(node.id);
+    if (previous && sameResult(previous, node.data) && node.data.stale && settingsDiffer(node)) return node;
+    return { ...node, data: withoutSettingsWarning(node.data) };
+  });
+}
+
 export function retainOrderState(incoming: CanvasNode, previous: CanvasNodeData, mediaBatches: boolean, historyRestore = false) {
+  const { data } = incoming;
+  if (data.settingsWarning) incoming = { ...incoming, data: withoutSettingsWarning(data, historyRestore ? data : previous) };
+  const merged = mergeOrderState(incoming, withoutSettingsWarning(previous), mediaBatches, historyRestore);
+  if (historyRestore || !previous.stale || merged.data.stale ||
+    (previous.status !== 'completed' && previous.status !== 'error') ||
+    !sameResult(previous, merged.data) || !settingsDiffer(merged)) return merged;
+  const { stale, staleReason, staleSince } = merged.data;
+  return { ...merged, data: { ...merged.data, settingsWarning: { stale, staleReason, staleSince },
+    stale: true, staleReason: previous.staleReason, staleSince: previous.staleSince } };
+}
+
+function mergeOrderState(incoming: CanvasNode, previous: CanvasNodeData, mediaBatches: boolean, historyRestore = false) {
   const { batchWarning, videoOrderCheck, status, errorMessage, errorCode } = previous;
   const { data } = incoming;
   const settledMedia = mediaBatches && (incoming.type === 'image' || incoming.type === 'video') &&
