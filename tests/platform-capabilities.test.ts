@@ -987,8 +987,8 @@ test('Home keeps staged files and mentions with locked writing across guest conf
     store.useAppStore.setState({ accountStatus });
     let result!: { scope: string; prompt: string; setPrompt(value: string): void };
     function Probe() {
-      const { drafts, scope, storageKey, startup } = useHomeDraftScope();
-      result = { scope, ...useHomePrompt(drafts, scope, storageKey, startup) };
+      const { drafts, scope, promptScope, storageKey, startup } = useHomeDraftScope();
+      result = { scope, ...useHomePrompt(drafts, promptScope, storageKey, startup) };
       return null;
     }
     renderToStaticMarkup(React.createElement(Probe));
@@ -1012,6 +1012,85 @@ test('Home keeps staged files and mentions with locked writing across guest conf
   assert.equal(restored.prompt, 'locked text');
   assert.equal(files[restored.scope][0], file);
   assert.equal(references[restored.scope][0], mention);
+});
+
+for (const scenario of ['locked', 'attachment only', 'workspace', 'guest']) test(`Home submits startup references with their resolved draft: ${scenario}`, async t => {
+  const { store, vite } = await storeFixture(t);
+  const { useHomeDraftScope } = await vite.ssrLoadModule('/src/components/home/useHomeDraftScope.ts');
+  const { useHomePrompt } = await vite.ssrLoadModule('/src/components/home/homePrompt.ts');
+  const { api } = await vite.ssrLoadModule('/src/api/client.ts');
+  t.mock.method(React, 'useSyncExternalStore', (_subscribe: unknown, read: () => unknown) => read());
+  const state = store.useAppStore.getState;
+  const locked = { ...signedOut, credentialError: 'KEYCHAIN_UNAVAILABLE' };
+  const owner = scenario === 'workspace' ? signedIn : scenario === 'guest' ? signedOut : locked;
+  const text = scenario === 'attachment only' ? '' : 'prompt @model';
+  const file = new File(['fixture'], 'reference.txt');
+  const mentions = text ? [{ kind: 'model', id: 'fixture' }] : [];
+  const files: Record<string, File[]> = {};
+  const references: Record<string, typeof mentions> = {};
+  const statuses = [null, owner, ...[locked, signedIn, signedOut].filter(status => status !== owner), owner];
+  state().preferences.set('homeDraft', 'saved guest');
+  const sent = t.mock.fn();
+  store.useAppStore.setState({ loadSessions: async () => {}, refreshProjectAssets: async () => {}, startAgentTurn: sent });
+  t.mock.method(api, 'createProject', async () => ({ project: { id: 'p' }, canvas: { id: 'c' } }));
+  const asset = { id: 'uploaded' };
+  let fail = !text;
+  t.mock.method(api, 'uploadAsset', async (_id: string, uploaded: File) => {
+    assert.equal(uploaded, file);
+    if (fail) throw new Error('upload failed');
+    return asset;
+  });
+  let failed: Promise<void> | undefined;
+  let submit!: () => Promise<unknown>;
+  let clearPending!: () => boolean;
+  // Render-phase updates keep the same mounted composer through the handoff.
+  function Probe() {
+    const [step, advance] = React.useState(0);
+    const { drafts, scope, promptScope, storageKey, startup } = useHomeDraftScope();
+    const { prompt, setPrompt, stage, captureSubmission } = useHomePrompt(drafts, promptScope, storageKey, startup);
+    submit = () => state().createProject({
+      name: 'fixture', launchAgent: true, agentPrompt: prompt, initialFiles: files[scope], mentions: references[scope],
+    });
+    if (!step) {
+      if (text) setPrompt(text);
+      stage();
+      files[scope] = [file];
+      references[scope] = mentions;
+      clearPending = captureSubmission();
+      if (fail) failed = assert.rejects(submit(), /upload failed/);
+      if (owner.signedIn) startup.save?.(owner);
+    } else if (statuses[step] === owner) {
+      assert.equal(prompt, text);
+      assert.deepEqual(files[scope], [file]);
+      assert.deepEqual(references[scope], mentions);
+      if (step === 1 && !fail) {
+        stage();
+        const extra = new File(['second'], 'second.txt');
+        files[scope] = [file, extra];
+        assert.equal(clearPending(), false, 'an older submission cannot clear a later attachment');
+        stage();
+        files[scope] = [file];
+      }
+    } else {
+      assert.equal(prompt, statuses[step] === signedOut ? 'saved guest' : '');
+      assert.equal(files[scope], undefined);
+      assert.equal(references[scope], undefined);
+    }
+    if (step + 1 < statuses.length) {
+      store.useAppStore.setState({ accountStatus: statuses[step + 1], startupHomePrompt: {} });
+      advance(step + 1);
+    }
+    return null;
+  }
+  renderToStaticMarkup(React.createElement(Probe));
+  await failed;
+  fail = false;
+  await submit();
+  assert.equal(sent.mock.callCount(), 1);
+  const payload = sent.mock.calls[0].arguments[2];
+  assert.equal(payload.content, text);
+  assert.deepEqual(payload.attachments, [asset]);
+  assert.deepEqual(payload.mentions, text ? mentions : undefined);
 });
 
 test('another locked startup preserves unseen writing and isolates failed writes from guests', async t => {

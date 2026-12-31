@@ -102,11 +102,11 @@ export function HomeView() {
   const clearPendingSkills = useSkillsStore((s) => s.clearPendingSkills);
   const trackSkillMarketplaceAction = useSkillsStore((s) => s.trackSkillMarketplaceAction);
 
-  const { drafts, scope, storageKey, startup } = useHomeDraftScope();
+  const { drafts, scope, promptScope, storageKey, startup } = useHomeDraftScope();
   // Show the submitted draft while setup awaits confirmation without copying it to the signed-in account.
   const setupPrompt = useAppStore(s => s.modal?.kind === 'provider-setup' && s.modal.pendingAction?.kind === 'home-launch'
     ? s.modal.pendingAction.draft.content : undefined);
-  const { prompt, setPrompt, captureSubmission } = useHomePrompt(drafts, scope, storageKey, startup);
+  const { prompt, setPrompt, captureSubmission, stage } = useHomePrompt(drafts, promptScope, storageKey, startup);
   const [draftTracking] = useState(createHomeDraftTracking);
   const composingRef = useRef<boolean>(false);
   const example = useExampleReplacement(scope, { title: '', text: prompt }, next => setPrompt(next.text));
@@ -121,8 +121,9 @@ export function HomeView() {
     draftTracking.filesChanged(scope, prompt, stagedFiles.length);
   }, [draftTracking, scope, prompt, stagedFiles.length]);
   const setStagedFiles = useCallback((next: React.SetStateAction<StagedLocalFile[]>) => {
+    stage();
     updateFiles(prev => ({ ...prev, [scope]: typeof next === 'function' ? next(prev[scope] ?? []) : next }));
-  }, [scope]);
+  }, [scope, stage]);
   const [composerDragging, setComposerDragging] = useState(false);
   const [isImportDragOver, setIsImportDragOver] = useState(false);
   const [executionMode, setExecutionMode] = useState<AgentExecutionMode>('auto');
@@ -134,8 +135,9 @@ export function HomeView() {
   const [references, updateReferences] = useState<Record<string, MentionItem[]>>({});
   const mentions = references[scope] ?? [];
   const setMentions = useCallback((next: React.SetStateAction<MentionItem[]>) => {
+    stage();
     updateReferences(prev => ({ ...prev, [scope]: typeof next === 'function' ? next(prev[scope] ?? []) : next }));
-  }, [scope]);
+  }, [scope, stage]);
   const [mentionOpen, setMentionOpen] = useState(false);
   const [mentionTab, setMentionTab] = useState<'model' | 'file'>('model');
   const [slashOpen, setSlashOpen] = useState(false);

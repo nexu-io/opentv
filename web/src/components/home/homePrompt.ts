@@ -32,18 +32,40 @@ export function useHomePrompt(preferences: Preferences, scope: string, key?: str
     const version = editVersion.current;
     return () => {
       // A later edit can have the same text. A different tab can also change storage.
-      if (editVersion.current !== version || draft.read() !== prompt) return false;
+      if (editVersion.current !== version) return false;
       // An untouched startup prompt is only a placeholder. An explicit clear has value ''.
-      if (!startup || startup.value !== undefined) setPrompt('');
+      if (startup && startup.value === undefined) return true;
+      if (draft.read() !== prompt) return false;
+      setPrompt('');
       return true;
     };
   }
-  return { prompt, setPrompt, captureSubmission };
+  const stage = useCallback(() => {
+    editVersion.current++;
+    if ('stage' in draft) draft.stage();
+  }, [draft]);
+  return { prompt, setPrompt, captureSubmission, stage };
 }
 
 // A launch can outlive startup. Its callback must still see the original draft after handoff.
 export function startupHomePrompt(preferences: Preferences, startup: StartupHomePrompt) {
+  // Files and mentions need the same handoff even without a text edit.
+  function stage() {
+    if (startup.resolved) return;
+    startup.save ??= owner => {
+      // After an account change in another tab, only a signed-out result may take this text.
+      if (startup.peerChange && (typeof owner === 'string' ? owner !== 'local' : owner.signedIn)) return;
+      // A later account response must not reassign an edit already bound to a local workspace.
+      startup.save = undefined;
+      const [scope, key] = typeof owner === 'string'
+        ? [owner, owner === 'local' ? 'homeDraft' : 'homeDraft.' + owner]
+        : [agentDraftScope(owner), homeDraftKey(owner)];
+      startup.resolved = homePrompt(preferences, scope, key);
+      if (startup.value !== undefined) startup.resolved.write(withNewerDraft(preferences, startup, startup.value, key));
+    };
+  }
   return {
+    stage,
     read: () => startup.resolved?.read() ?? startup.value ?? '',
     write(value: string) {
       if (startup.resolved) return startup.resolved.write(value);
@@ -52,17 +74,7 @@ export function startupHomePrompt(preferences: Preferences, startup: StartupHome
         catch { /* fail-open: Without a snapshot the draft counts as unchanged. */ }
       }
       startup.value = value;
-      startup.save = owner => {
-        // After an account change in another tab, only a signed-out result may take this text.
-        if (startup.peerChange && (typeof owner === 'string' ? owner !== 'local' : owner.signedIn)) return;
-        // A later account response must not reassign an edit already bound to a local workspace.
-        startup.save = undefined;
-        const [scope, key] = typeof owner === 'string'
-          ? [owner, owner === 'local' ? 'homeDraft' : 'homeDraft.' + owner]
-          : [agentDraftScope(owner), homeDraftKey(owner)];
-        startup.resolved = homePrompt(preferences, scope, key);
-        startup.resolved.write(withNewerDraft(preferences, startup, value, key));
-      };
+      stage();
     },
   };
 }
@@ -83,6 +95,7 @@ function withNewerDraft(preferences: Preferences, { saved }: StartupHomePrompt, 
 export function homePrompt(preferences: Preferences, scope: string, key?: string) {
   const slot = homeDraftSlot(scope, key);
   return {
+    slot,
     read() {
       const value = pending.get(preferences)?.get(slot);
       if (value !== undefined || !key) return value ?? '';

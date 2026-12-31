@@ -750,7 +750,8 @@ test('legacy renderer discovery degrades safely when storage hints are unavailab
   const root = await mkdtemp(path.join(os.tmpdir(), 'opentv-renderer-'));
   t.after(() => rm(root, { recursive: true, force: true, maxRetries: 5 }));
 
-  for (const scenario of ['directory unavailable', 'one unreadable file', 'compacted', 'preferred hidden', 'dated third port', 'two dated drafts']) {
+  const partialDrafts = ['overlapping drafts', 'conflicting drafts', 'unreadable drafts'];
+  for (const scenario of ['directory unavailable', 'one unreadable file', 'compacted', 'preferred hidden', 'dated third port', 'two dated drafts', ...partialDrafts]) {
     await t.test(scenario, async () => {
       const profile = path.join(root, scenario);
       const dir = path.join(profile, 'Local Storage', 'leveldb');
@@ -763,7 +764,7 @@ test('legacy renderer discovery degrades safely when storage hints are unavailab
         const ports = scenario === 'preferred hidden' ? [41730] : [41730, 49201, 49202];
         // Only origin keys survive in the synthetic table, without WAL timestamps.
         await writeFile(path.join(dir, '000002.ldb'), ports.map(p => '_http://127.0.0.1:' + p + '\0').join(''));
-        if (scenario === 'dated third port' || scenario === 'two dated drafts') {
+        if (scenario === 'dated third port' || scenario === 'two dated drafts' || partialDrafts.includes(scenario)) {
           const earlier = scenario === 'two dated drafts' ? 'META:http://127.0.0.1:49201\x0b\x08\x80\x80\x80\x80\x80\x80\x80\x16' : '';
           await writeFile(path.join(dir, '000003.log'), earlier + 'META:http://127.0.0.1:49202\x0b\x08\x80\x80\x80\x80\x80\x80\x80\x17', 'latin1');
         }
@@ -778,11 +779,19 @@ test('legacy renderer discovery degrades safely when storage hints are unavailab
       if (scenario === 'dated third port') stores[49202].draft = 'dated';
       const key = 'od.opentv.v1.homeDraft';
       const workspaces = key + 's';
-      const saved = JSON.stringify([['homeDraft.["fixture","one"]', 'workspace text']]);
+      const workspace = ['homeDraft.["fixture","one"]', 'workspace text'];
+      const saved = JSON.stringify([workspace]);
       if (scenario === 'two dated drafts') {
         stores[49201][workspaces] = saved;
         stores[49201][key] = 'first edit';
         stores[49202][key] = 'second edit';
+      }
+      const recovery = 'homeDraft.recovery.unassigned';
+      const conflict = [recovery, 'older recovery'];
+      if (partialDrafts.includes(scenario)) {
+        stores[49202][workspaces] = JSON.stringify([workspace, [recovery, 'new recovery']]);
+        stores[49201][workspaces] = scenario === 'unreadable drafts' ? '{broken'
+          : scenario === 'conflicting drafts' ? JSON.stringify([workspace, conflict]) : saved;
       }
       let origin;
       const page = {
@@ -829,6 +838,14 @@ test('legacy renderer discovery degrades safely when storage hints are unavailab
         assert.equal(stores[49201][key], 'later edit');
         assert.equal(stores[49201][workspaces], undefined, 'a cleared workspace draft stays cleared on port reuse');
       }
+      if (scenario === 'overlapping drafts') {
+        assert.deepEqual(JSON.parse(stores[36881][workspaces]), [workspace, [recovery, 'new recovery']]);
+        delete stores[36881][workspaces];
+        await migrateRendererStorage(session, 'http://127.0.0.1:49201', true, 49201);
+        assert.equal(stores[49201][workspaces], undefined, 'cleared text must not return from a subset');
+      }
+      if (scenario === 'conflicting drafts') assert.equal(stores[49201][workspaces], JSON.stringify([conflict]));
+      if (scenario === 'unreadable drafts') assert.equal(stores[49201][workspaces], '{broken');
       if (scenario === 'one unreadable file') assert.equal(stores[36881].extra, 'other readable file');
     });
   }

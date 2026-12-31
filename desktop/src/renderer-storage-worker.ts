@@ -69,6 +69,25 @@ async function request(port: string, script?: string, flush = false) {
 
 const homeDraft = 'od.opentv.v1.homeDraft';
 
+// Only rewrite records in the format written by localPreferences. Ambiguous
+// or unreadable entries must remain recoverable on their original port.
+function readDrafts(value: string) {
+  try {
+    const entries = JSON.parse(value);
+    if (!Array.isArray(entries)) return;
+    const drafts = new Map<string, string>();
+    for (const entry of entries) {
+      if (!Array.isArray(entry) || entry.length !== 2) return;
+      const [key, text] = entry;
+      if (typeof key !== 'string' || !key.startsWith('homeDraft.') || typeof text !== 'string' || drafts.has(key)) return;
+      drafts.set(key, text);
+    }
+    return drafts;
+  } catch {
+    return undefined;
+  }
+}
+
 // 0.1.3 never touched renderer-port. Its version-specific compile cache is
 // recreated on downgrade (old versions are pruned after a successful launch).
 // Use it only to gate discovery. Require a subsequent Chromium write too.
@@ -173,11 +192,25 @@ async function migrate({ profile, port: target, hadStorage, preferred }: Input) 
   if (partial.size) {
     const saved = new Map(await read(target));
     for (const [port, entries] of partial) {
-      const copied = entries.filter(([key, value]) => saved.get(key) === value);
-      if (!copied.length) continue;
+      const cleanup: [string, string, string | null][] = [];
+      for (const [key, value] of entries) {
+        const targetValue = saved.get(key);
+        if (targetValue === value) {
+          cleanup.push([key, value, null]);
+        } else if (key === homeDraft + 's' && targetValue) {
+          const source = readDrafts(value);
+          const destination = readDrafts(targetValue);
+          if (!source || !destination) continue;
+          const remaining = [...source].filter(([slot, text]) => destination.get(slot) !== text);
+          if (remaining.length < source.size) cleanup.push([key, value, remaining.length ? JSON.stringify(remaining) : null]);
+        }
+      }
+      if (!cleanup.length) continue;
       await request(port, `{
-        for (const [key, value] of ${JSON.stringify(copied)}) {
-          if (localStorage.getItem(key) === value) localStorage.removeItem(key);
+        for (const [key, value, remaining] of ${JSON.stringify(cleanup)}) {
+          if (localStorage.getItem(key) !== value) continue;
+          if (remaining === null) localStorage.removeItem(key);
+          else localStorage.setItem(key, remaining);
         }
       }`, true);
     }
