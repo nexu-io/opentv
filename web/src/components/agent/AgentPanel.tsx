@@ -254,10 +254,10 @@ export const AgentPanel: React.FC<{ dock: 'sidebar' | 'floating' }> = ({ dock })
   // Draft agent/model/reasoning before a session exists
   const persistedDefault = lastAgentSelection ?? userSettings.defaultAgent;
   const defaultAgentId = canonicalAgentId(persistedDefault?.agentId);
-  const defaultReasoning = persistedDefault?.reasoning;
 
   const currentAgentId = canonicalAgentId(activeSession?.agentId ?? (blocked ? 'opentv-native' : defaultAgentId));
-  const sessionModelId = activeSession?.modelId && activeSession.modelId !== 'default' ? activeSession.modelId : undefined;
+  const sessionModelId = currentAgentId === 'opentv-native' && activeSession?.modelId === 'default'
+    ? undefined : activeSession?.modelId;
   const selection = useAgentTextModels(
     currentAgentId,
     sessionModelId ?? blocked?.modelId ?? (activeSession ? undefined : persistedDefault?.modelId),
@@ -286,7 +286,8 @@ export const AgentPanel: React.FC<{ dock: 'sidebar' | 'floating' }> = ({ dock })
           (m) => m.id === activeSession?.modelId && m.providerKind === 'atlascloud',
         )?.id
       : undefined;
-  const currentReasoning = activeSession?.reasoning ?? defaultReasoning;
+  const currentReasoning = activeSession?.reasoning ??
+    (currentAgentId === defaultAgentId ? persistedDefault?.reasoning : undefined);
   const currentMode: AgentExecutionMode = activeSession?.mode ?? draftMode;
   const currentPermissionMode: AgentPermissionMode =
     (activeSession ? activeSession.permissionMode : userSettings.permissionMode) ?? 'auto';
@@ -319,7 +320,7 @@ export const AgentPanel: React.FC<{ dock: 'sidebar' | 'floating' }> = ({ dock })
         label: isZh ? `${BRAND.displayName} 智能导演` : `${BRAND.displayName} Native`,
       });
     }
-    for (const ag of localAgents) {
+    for (const ag of discoveredAgents) {
       if (ag.id !== currentAgentId && ag.installed && ag.auth !== 'missing') {
         alts.push({ id: ag.id, label: ag.label });
       }
@@ -340,7 +341,7 @@ export const AgentPanel: React.FC<{ dock: 'sidebar' | 'floating' }> = ({ dock })
       loginHint: activeAgentInfo?.loginHint,
       alternatives: alts,
     };
-  }, [currentAgentId, localAgents, engineLabel, activeAgentInfo, isZh]);
+  }, [currentAgentId, discoveredAgents, engineLabel, activeAgentInfo, isZh]);
 
   useEffect(() => {
     if (activeProjectId && activeCanvasId) {
@@ -1050,7 +1051,7 @@ export const AgentPanel: React.FC<{ dock: 'sidebar' | 'floating' }> = ({ dock })
             choiceCardResponse: finalChoiceResponse,
             canvasId: ctx.activeCanvasId,
           },
-          { retryOf: rejected, launchAgentId: blocked ? ctx.currentAgentId : undefined, implicitModelId: ctx.currentModelId, onSetupAccepted: clearDraft, resumeRevision: ctx.task?.filled ? ctx.task.revision : undefined },
+          { retryOf: rejected, launchAgentId: ctx.currentAgentId, implicitModelId: ctx.currentModelId, onSetupAccepted: clearDraft, resumeRevision: ctx.task?.filled ? ctx.task.revision : undefined },
         );
         if (accepted) clearDraft();
         return accepted;
@@ -1059,7 +1060,7 @@ export const AgentPanel: React.FC<{ dock: 'sidebar' | 'floating' }> = ({ dock })
         setSending(false);
       }
     },
-    [startAgentTurn, scheduleScrollToBottom, setTask, blocked, rejected],
+    [startAgentTurn, scheduleScrollToBottom, setTask, rejected],
   );
 
   const handleCopyText = useCallback(

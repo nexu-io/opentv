@@ -1524,7 +1524,8 @@ function createAppStore(
   // Settings responses are full snapshots. A concurrent refresh or unrelated
   // PATCH must not undo a permission toggle while it saves or after it settles.
   let permissionVersion = 0;
-  let defaultAgentVersion = 0;
+  let settingsRequest = 0;
+  let lastAppliedAgentRequest = 0;
   function settingsSnapshot(settings: UserSettingsConfig, version: number) {
     const state = store.getState();
     return state.savingPermission || version !== permissionVersion
@@ -3874,12 +3875,17 @@ function createAppStore(
       set({ savingPermission: true, userSettings: { ...get().userSettings, permissionMode: patch.permissionMode } });
     }
     const version = permissionVersion;
-    const agentVersion = defaultAgentVersion;
+    const requested = patch.defaultAgent;
+    const request = ++settingsRequest;
     try {
       const saved = await api.updateSettings(patch);
-      if (patch.defaultAgent && agentVersion !== defaultAgentVersion) return false;
+      // A newer failed save must not invalidate an earlier success.
+      if (requested && request <= lastAppliedAgentRequest) return false;
+      if (requested) lastAppliedAgentRequest = request;
+      const confirmed = requested && saved.defaultAgent && writeLastAgentSelection(saved.defaultAgent);
       const userSettings = toggling ? saved : settingsSnapshot(saved, version);
       set({
+        lastAgentSelection: confirmed ?? get().lastAgentSelection,
         userSettings,
         modelDefaults: !mountedBuild && get().standalone ? modelDefaults(get().models, userSettings.defaultModels) : get().modelDefaults,
         defaultAspectRatio: userSettings.defaultAspectRatio ?? get().defaultAspectRatio,
@@ -3888,7 +3894,8 @@ function createAppStore(
       if (!host && (patch.telemetryEnabled !== undefined || userSettings.telemetryEnabled === false)) {
         syncTrackingConsent(Boolean(userSettings.telemetryEnabled));
       }
-      return true;
+      return !requested || (confirmed?.agentId === requested.agentId &&
+        confirmed.modelId === requested.modelId && confirmed.reasoning === requested.reasoning);
     } catch (err) {
       if (toggling) set({ userSettings: { ...get().userSettings, permissionMode: previous } });
       get().pushToast(err instanceof Error ? err.message : 'Failed to save settings', 'error');
@@ -3924,35 +3931,15 @@ function createAppStore(
     }
   },
 
-  setDefaultAgent: async (agentId, modelId, reasoning) => {
-    const requested = agentId === 'native' ? 'opentv-native' : normalizeAgentId(agentId);
-    const version = ++defaultAgentVersion;
-    const updated = await get().updateUserSettings({
-      defaultAgent: {
-        agentId: requested,
-        ...(modelId ? { modelId } : {}),
-        ...(reasoning ? { reasoning } : {}),
-      },
-    });
-    if (!updated || version !== defaultAgentVersion) return false;
-    const confirmed = get().userSettings.defaultAgent;
-    if (!confirmed) return false;
-    const saved = writeLastAgentSelection(confirmed);
-    set({ lastAgentSelection: saved });
-    return saved?.agentId === requested && saved.modelId === modelId && saved.reasoning === reasoning;
-  },
+  setDefaultAgent: (agentId, modelId, reasoning) => get().updateUserSettings({
+    defaultAgent: { agentId: agentId === 'native' ? 'opentv-native' : normalizeAgentId(agentId), modelId, reasoning },
+  }),
 
   rememberAgentSelection: async (next) => {
-    const trimmed = next.agentId?.trim();
-    const canonical =
-      !trimmed || trimmed === 'native' ? 'opentv-native' : normalizeAgentId(trimmed);
-    const saved = writeLastAgentSelection({
-      agentId: canonical,
-      modelId: next.modelId,
-      reasoning: next.reasoning,
-    });
+    const saved = writeLastAgentSelection(next);
     if (!saved) return;
-    defaultAgentVersion++;
+    // Home changes the visible choice immediately, superseding outstanding saves.
+    lastAppliedAgentRequest = settingsRequest;
     set({ lastAgentSelection: saved });
     await get().updateUserSettings({ defaultAgent: saved });
   },

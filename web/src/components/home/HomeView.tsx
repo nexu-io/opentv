@@ -534,7 +534,6 @@ export function HomeView() {
     const { userSettings } = useAppStore.getState();
     const effectivePermissionMode =
       localPermissionMode ?? userSettings.permissionMode ?? 'auto';
-    const effectiveReasoning = draftAgent ? selectedReasoning : selectedReasoning ?? userSettings.defaultAgent?.reasoning;
     if (needsProviderSetupForAgent(selectedAgentId, accountStatus, providers, bootstrapped)) {
       useAppStore.setState({
         modal: {
@@ -546,14 +545,14 @@ export function HomeView() {
               content: trimmedPrompt,
               mode: executionMode,
               permissionMode: effectivePermissionMode,
-              reasoning: effectiveReasoning,
+              reasoning: selectedReasoning,
               mentions: activeMentions,
               explicitSettings,
             },
             files: filesToUpload.length ? filesToUpload : undefined,
             agentId: selectedAgentId,
             modelId: selectedModelId || undefined,
-            reasoning: effectiveReasoning,
+            reasoning: selectedReasoning,
             mode: executionMode,
             permissionMode: effectivePermissionMode,
             aspectRatio,
@@ -593,7 +592,7 @@ export function HomeView() {
         agentId: selectedAgentId,
         modelId: selectedModelId || 'default',
         explicitSettings,
-        reasoning: effectiveReasoning,
+        reasoning: selectedReasoning,
         mode: executionMode,
         permissionMode: effectivePermissionMode,
         mentions: activeMentions,

@@ -10,7 +10,7 @@ export function useAgentTextModels(agentId: "opentv-native", selected?: string, 
 export function useAgentTextModels(agentId: string, selected?: string, choice?: string, scope?: 'session'): { textModels: (Pick<ModelDescriptor, 'id' | 'displayName'> & Partial<ModelDescriptor>)[]; defaultId: string; selectedKey: string; selectedModelId: string; canUseModel: () => boolean };
 export function useAgentTextModels(agentId: string, selected?: string, choice?: string, scope?: 'session') {
   const agent = useAppStore(s => (s.allLocalAgents.length ? s.allLocalAgents : s.localAgents).find(a => a.id === agentId));
-  const defaultAgent = useAppStore(s => s.userSettings.defaultAgent);
+  const defaultAgent = useAppStore(s => s.lastAgentSelection ?? s.userSettings.defaultAgent);
   const useSaved = useAppStore(s => s.restoringAgents || s.runtimeConfig.killSwitches?.localAgentsAutoDetect === false);
   const models = useAppStore((s) => s.models);
   const providers = useAppStore((s) => s.providers);
@@ -66,7 +66,7 @@ export function useAgentTextModels(agentId: string, selected?: string, choice?: 
   }
   if (!native) {
     const saved = defaultAgent?.agentId === agentId ? defaultAgent.modelId : undefined;
-    const bound = scope === 'session' && selected && selected !== 'default' ? selected : undefined;
+    const bound = scope === 'session' ? selected : undefined;
     const fallback = useSaved ? bound ?? saved : undefined;
     const cli = selectCliModels(agent, choice ?? selected, saved, fallback);
     const defaultId = choice ? selectCliModels(agent, selected, saved, fallback).selectedModelId : cli.selectedModelId;
