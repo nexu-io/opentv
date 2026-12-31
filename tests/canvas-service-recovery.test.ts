@@ -10,8 +10,13 @@ import { loadCanvasStore } from './helpers/canvas-store.ts';
 async function stalledCanvas(t: TestContext, attempts = 4) {
   const { useAppStore, api, canvasSaves, ApiError } = await loadCanvasStore(t);
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const node = { id: 'n', type: 'text', data: { prompt: 'original' }, position: { x: 0, y: 0 } };
-  const base = { projectId: 'p', id: 'a', name: 'Scene', revision: 'one', nodes: [node], edges: [] };
+  const base: CanvasDocument = {
+    projectId: 'p', id: 'a', name: 'Scene', revision: 'one', createdAt: '', updatedAt: '', edges: [],
+    nodes: [{
+      id: 'n', type: 'text', position: { x: 0, y: 0 },
+      data: { label: 'Text', nodeType: 'text', status: 'idle', prompt: 'original' },
+    }],
+  };
   useAppStore.setState({
     activeProjectId: 'p', activeCanvasId: 'a', canvases: { 'p:a': base },
     loadSessions: async () => {}, refreshCanvasMediaHealth: async () => {},
@@ -21,7 +26,7 @@ async function stalledCanvas(t: TestContext, attempts = 4) {
   state.updateNode('n', { prompt: 'edited' });
   for (let i = 0; i < attempts; i++) await canvasSaves.flush('p:a');
   assert.equal(canvasSaves.statusFor('p:a'), 'error');
-  return { state, api, canvasSaves, ApiError, base };
+  return { state, api, canvasSaves, ApiError, base, useAppStore };
 }
 
 test('service recovery saves the stalled prompt once and reopening reads it from disk', async t => {
@@ -55,6 +60,49 @@ test('a newer prompt supersedes the stalled save before recovery', async t => {
   assert.deepEqual(prompts, []);
   t.mock.timers.tick(250);
   assert.deepEqual(prompts, ['latest']);
+});
+
+for (const discard of [true, false]) {
+  test('recovery during in-app navigation waits for ' + (discard ? 'Discard' : 'Cancel'), async t => {
+    const { state, api, canvasSaves, base, useAppStore } = await stalledCanvas(t);
+    const opened = Promise.withResolvers<void>();
+    const choice = Promise.withResolvers<boolean>();
+    useAppStore.setState({ requestConfirmation: () => { opened.resolve(); return choice.promise; } });
+    const leaving = state.confirmCanvasLeave();
+    await opened.promise;
+
+    let disk: CanvasDocument = base;
+    api.updateProject = async () => {};
+    api.getCanvas = async () => structuredClone(disk);
+    api.saveCanvas = t.mock.fn(async (_: string, doc: CanvasDocument) => {
+      disk = { ...structuredClone(doc), revision: 'two' };
+      return structuredClone(disk);
+    });
+    await canvasSaves.resumeAfterRecovery();
+    const writesDuringPrompt = api.saveCanvas.mock.callCount();
+    choice.resolve(discard);
+    assert.equal(await leaving, discard);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(canvasSaves.status(), 'synced');
+    assert.ok((await state.openCanvas('p', 'a')).ok);
+    assert.equal(state.getActiveCanvas().nodes[0].data.prompt, discard ? 'original' : 'edited');
+    assert.equal(writesDuringPrompt, 0);
+    assert.equal(api.saveCanvas.mock.callCount(), discard ? 0 : 1);
+  });
+}
+
+test('cancelling navigation cannot release a native discard with a missing signal', async t => {
+  const { api, canvasSaves } = await stalledCanvas(t);
+  const save = t.mock.fn(async (_: string, doc: CanvasDocument) => doc);
+  const leaving = await canvasSaves.canLeave(async () => {
+    assert.equal(await canvasSaves.flushForNativeLeave(), false);
+    api.saveCanvas = save;
+    await canvasSaves.resumeAfterRecovery();
+    return false;
+  });
+  assert.equal(leaving, false);
+  await canvasSaves.resumeAfterRecovery();
+  assert.equal(save.mock.callCount(), 0);
 });
 
 for (const native of [false, true]) {
