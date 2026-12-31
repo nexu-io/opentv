@@ -32,7 +32,7 @@ import type { AgentExecutionMode, AspectRatio, MentionItem } from '@shared/types
 import { publicSkillTrackingId } from '@shared/skill-catalog';
 import { buildWorkspacePath } from '../../router/paths';
 import { homeFilePrompt } from '../../i18n/home-files';
-import { useAgentTextModels } from '../../store/useAgentTextModels';
+import { canonicalAgentId, useAgentTextModels } from '../../store/useAgentTextModels';
 import { useAppStore } from '../../store/useAppStore';
 import { useHomeDraftScope } from './useHomeDraftScope';
 import { useSkillsStore } from '../../store/useSkillsStore';
@@ -66,11 +66,6 @@ import { RecentProjects } from './RecentProjects';
 
 interface StagedLocalFile extends ComposerAttachmentItem {
   file: File;
-}
-
-function canonicalAgentId(raw?: string): string {
-  if (!raw || raw === 'builtin' || raw === 'native') return 'opentv-native';
-  return raw;
 }
 
 export function HomeView() {

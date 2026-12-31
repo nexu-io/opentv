@@ -138,3 +138,49 @@ test('Claude authentication recovery offers ready chat Agents', async t => {
   assert.ok(html.includes('Use OpenCode'));
   assert.ok(!html.includes('Use Codex'));
 });
+
+test('an empty refreshed CLI catalog clears the picker and blocks the stale turn', async t => {
+  const { store, sent, renderAgentPanel } = await composer(t);
+  store.setState({
+    allLocalAgents: [{ id: 'codex', label: 'Codex', installed: true, models: [] }],
+    sessions: { p: [sessionFixture('s', 'a', 'quick')] },
+  });
+  const html: string = renderAgentPanel();
+  const picker = html.match(/<button[^>]+data-testid="agent-composer-model-picker"[^>]*>/)?.[0];
+  assert.ok(picker?.includes('data-value=""'));
+  await store.getState().startAgentTurn('p', 's', { canvasId: 'a', content: 'test' });
+  assert.deepEqual(sent, []);
+});
+
+test('a cold CLI session resolves Default to the saved model for display and send', async t => {
+  const { store, sent, clickSend } = await composer(t);
+  store.setState({
+    allLocalAgents: [], localAgents: [],
+    runtimeConfig: { ...store.getState().runtimeConfig, killSwitches: { localAgentsAutoDetect: false } },
+    sessions: { p: [{ ...sessionFixture(), agentId: 'claude', modelId: 'default' }] },
+  });
+  assert.deepEqual(await clickSend(), ['claude', 'sonnet']);
+  assert.deepEqual(sent.map(turn => turn.modelId), ['sonnet']);
+});
+
+for (const fallback of ['saved', 'first listed']) {
+  test(`a refreshed CLI catalog cannot replace the chat model with the ${fallback} model`, async t => {
+    const { store, created, sent, clickSend } = await composer(t);
+    store.setState({
+      lastAgentSelection: fallback === 'saved' ? { agentId: 'codex', modelId: 'other' } : claude,
+      sessions: { p: [sessionFixture('s', 'a', 'quick')] },
+    });
+    const screen = await clickSend();
+    assert.deepEqual({ screen, created, sent: sent.map(r => [r.agentId, r.modelId]) }, {
+      screen: ['codex', 'quick'], created: [], sent: [['codex', 'quick']],
+    });
+  });
+}
+
+test('a new chat does not treat a stale saved model as a session binding', async t => {
+  const { store, created, sent, clickSend } = await composer(t);
+  store.setState({ lastAgentSelection: { agentId: 'codex', modelId: 'quick' } });
+  const screen = await clickSend();
+  assert.deepEqual(screen, ['codex', 'next']);
+  assert.deepEqual([...created, ...sent].map(r => [r.agentId, r.modelId]), [screen, screen]);
+});

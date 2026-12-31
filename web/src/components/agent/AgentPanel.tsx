@@ -66,7 +66,7 @@ import { publicSkillTrackingId } from '@shared/skill-catalog';
 import { api } from '@/api/client';
 import { GenerationModelMentions } from './GenerationModelMentions';
 import { ComposerAttachmentTray, FileKindIcon } from '@/components/common/ComposerAttachmentTray';
-import { useAgentTextModels } from '../../store/useAgentTextModels';
+import { canonicalAgentId, useAgentTextModels } from '../../store/useAgentTextModels';
 import { agentDraftKey, agentDraftScope, canvasKey, useAppStore } from '@/store/useAppStore';
 import { useSkillsStore } from '@/store/useSkillsStore';
 import { hasPendingSelection, saveAgentSelection } from '@/store/agentSend';
@@ -105,11 +105,6 @@ import slashSkillsCss from '../home/slash-skills.css?inline';
 type MentionTab = 'node' | 'entity' | 'model' | 'file';
 
 const EMPTY_SESSIONS: AgentSession[] = [];
-
-function canonicalAgentId(raw?: string): string {
-  if (!raw || raw === 'builtin' || raw === 'native') return 'opentv-native';
-  return raw;
-}
 
 export const AgentPanel: React.FC<{ dock: 'sidebar' | 'floating' }> = ({ dock }) => {
   const t = useI18n();
@@ -262,12 +257,9 @@ export const AgentPanel: React.FC<{ dock: 'sidebar' | 'floating' }> = ({ dock })
     currentAgentId,
     sessionModelId ?? blocked?.modelId ?? (activeSession ? undefined : persistedDefault?.modelId),
     undefined,
-    'session',
+    activeSession || currentAgentId === 'opentv-native' ? 'session' : undefined,
   );
-  // CLI turns keep their session model even when discovery no longer lists it.
-  const currentModelId = currentAgentId !== 'opentv-native' && sessionModelId
-    ? sessionModelId
-    : selection.selectedModelId;
+  const currentModelId = selection.selectedModelId;
   const [serviceChoice, setServiceChoice] = useState<{ sessionId: string; modelId: string }>();
   const setActiveSession = useAppStore(s => s.setActiveSession);
   const bound = currentAgentId === 'opentv-native' ? activeSession?.textTarget : undefined;

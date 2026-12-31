@@ -1,5 +1,6 @@
 import type { StoreApi } from 'zustand';
-import { defaultAgentId, selectCliModels } from '@shared/agent-selection';
+import { selectChatCliModels } from './useAgentTextModels';
+import { defaultAgentId } from '@shared/agent-selection';
 import { resolveLegacyCanvasId, sessionBelongsToCanvas, summarizeAgentSession } from '@shared/agent-utils';
 import { isModelAvailable } from '@shared/model-capabilities';
 import type { AgentSession } from '@shared/types';
@@ -41,8 +42,8 @@ function agentDestination(state: AppState, session?: AgentSession, implicitModel
     const cli = agents.find(agent => agent.id === agentId);
     const saved = defaults?.agentId === agentId ? defaults.modelId : undefined;
     const useSaved = state.restoringAgents || state.runtimeConfig.killSwitches?.localAgentsAutoDetect === false;
-    const modelId = selectCliModels(cli, selected, saved, useSaved ? saved : undefined).selectedModelId;
-    return { agentId, modelId: bound ?? modelId };
+    const modelId = selectChatCliModels(cli, selected, saved, useSaved, bound).selectedModelId;
+    return { agentId, modelId };
   }
   const selection = selectTextModels(
     state.models.filter(isModelAvailable), providers, accountStatus?.signedIn, userSettings.defaultModels?.text,

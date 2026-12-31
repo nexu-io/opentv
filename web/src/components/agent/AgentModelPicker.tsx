@@ -32,7 +32,7 @@ import {
   resolveReasoningForModel,
 } from '@shared/agent-utils';
 import type { AgentModelOption, LocalAgentInfo } from '@shared/types';
-import { useAgentTextModels } from '../../store/useAgentTextModels';
+import { canonicalAgentId as canonicalizeAgentId, useAgentTextModels } from '../../store/useAgentTextModels';
 import { useAppStore } from '@/store/useAppStore';
 import { AgentAvatar, ModelAvatar } from '@/components/common/BrandIcons';
 import { getLocalAgentProbeCopy } from '@/i18n/local-agents';
@@ -85,11 +85,6 @@ function readAgentMemory(preferences: Preferences): Record<string, AgentMemory> 
   } catch {
     return {};
   }
-}
-
-function canonicalizeAgentId(raw?: string): string {
-  if (!raw || raw === 'builtin' || raw === 'native') return 'opentv-native';
-  return raw;
 }
 
 function agentShortBadge(agent: LocalAgentInfo, isZh: boolean): string {
@@ -229,12 +224,7 @@ export const AgentModelPicker = React.memo<AgentModelPickerProps>(({
     id: canonicalAgentId, label: canonicalAgentId, bin: '', installed: false, supportsMcp: false, models: [],
   }, [railAgents, canonicalAgentId]);
   const selectable = availableAgents.includes(activeAgent);
-  const activeAgentModels = useMemo(() => getAgentModelItems(activeAgent), [activeAgent]);
-  const selectedModelMeta = useMemo(
-    () => activeAgentModels.find((m) => m.id === modelId),
-    [activeAgentModels, modelId],
-  );
-
+  const selectedModelMeta = getAgentModelItems(activeAgent).find((m) => m.id === modelId);
   const explicitReasoning = reasoning && reasoning !== 'default' ? reasoning : null;
   const activeReasoningMatched = selectedModelMeta
     ? matchSupportedReasoning(selectedModelMeta.reasoning, reasoning)
@@ -391,8 +381,8 @@ export const AgentModelPicker = React.memo<AgentModelPickerProps>(({
         : targetModel
           ? resolveReasoningForModel(
               targetModel,
-              reasoning,
-              remembered?.modelId === targetModel.id ? remembered.reasoning : remembered?.reasoning,
+              targetAgent.id === canonicalAgentId ? reasoning : undefined,
+              remembered?.reasoning,
             )
           : 'default';
 

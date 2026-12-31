@@ -784,13 +784,7 @@ export function SettingsCenter() {
                 </div>
                 <AgentModelPicker
                   defaultOnly
-                  agentId={
-                    !userSettings.defaultAgent?.agentId ||
-                    userSettings.defaultAgent.agentId === 'builtin' ||
-                    userSettings.defaultAgent.agentId === 'native'
-                      ? 'opentv-native'
-                      : userSettings.defaultAgent.agentId
-                  }
+                  agentId={userSettings.defaultAgent?.agentId || 'opentv-native'}
                   modelId={userSettings.defaultAgent?.modelId || 'default'}
                   reasoning={userSettings.defaultAgent?.reasoning}
                   side="bottom"
