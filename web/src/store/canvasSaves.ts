@@ -10,6 +10,7 @@ type Save = {
   timer?: ReturnType<typeof setTimeout>;
   inFlight?: Promise<void>;
   failures: number;
+  resumeOnRecovery?: boolean;
 };
 
 const backoff = [1000, 2000, 4000];
@@ -64,12 +65,25 @@ export function createCanvasSaves() {
   function enqueue(key: string, write: Save['write'], retireDraft?: Save['retireDraft'], finished?: () => void) {
     const save = pending.get(key) ?? { write, failures: 0 };
     save.write = write;
+    save.resumeOnRecovery = true;
     if (!mounted && retireDraft) save.retireDraft = retireDraft;
     save.finished = finished;
     save.failures = 0;
     pending.set(key, save);
     if (!save.inFlight) schedule(key, save, 250);
     notify();
+  }
+
+  async function resumeAfterRecovery() {
+    const retries = [];
+    // Leave debounced edits and scheduled retries alone. One more flush
+    // without resetting failures keeps a second outage on manual Retry.
+    for (const [key, save] of pending) {
+      if (!save.resumeOnRecovery || save.inFlight || save.failures <= backoff.length) continue;
+      save.resumeOnRecovery = false;
+      retries.push(flush(key));
+    }
+    await Promise.all(retries);
   }
 
   async function flushAll() {
@@ -131,7 +145,9 @@ export function createCanvasSaves() {
     if (mounted) return;
     const removals: unknown[] = [];
     for (const [key, save] of pending) {
-      if (nativeLeave.get(key) === save.write) removals.push(save.retireDraft?.(true));
+      if (nativeLeave.get(key) !== save.write) continue;
+      save.resumeOnRecovery = false;
+      removals.push(save.retireDraft?.(true));
     }
     nativeLeave.clear();
     return !(await Promise.all(removals)).includes(false);
@@ -149,7 +165,7 @@ export function createCanvasSaves() {
   }
 
   return {
-    enqueue, flush, flushAll, canLeave, beforeUnload, flushForNativeLeave, nativePageHide,
+    enqueue, flush, flushAll, resumeAfterRecovery, canLeave, beforeUnload, flushForNativeLeave, nativePageHide,
     async dispose() {
       // The shell awaits unmount. Drain the final edits before disconnecting
       // the transport, and never let a retry reach a later mount.

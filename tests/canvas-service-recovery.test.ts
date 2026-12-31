@@ -1,0 +1,96 @@
+import assert from 'node:assert/strict';
+import { test, type TestContext } from 'node:test';
+import type { CanvasDocument } from '../shared/types.ts';
+import { loadCanvasStore } from './helpers/canvas-store.ts';
+
+async function stalledCanvas(t: TestContext) {
+  const { useAppStore, api, canvasSaves, ApiError } = await loadCanvasStore(t);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const node = { id: 'n', type: 'text', data: { prompt: 'original' }, position: { x: 0, y: 0 } };
+  const base = { projectId: 'p', id: 'a', name: 'Scene', revision: 'one', nodes: [node], edges: [] };
+  useAppStore.setState({
+    activeProjectId: 'p', activeCanvasId: 'a', canvases: { 'p:a': base },
+    loadSessions: async () => {}, refreshCanvasMediaHealth: async () => {},
+  });
+  const state = useAppStore.getState();
+  api.saveCanvas = async () => { throw new TypeError('offline'); };
+  state.updateNode('n', { prompt: 'edited' });
+  for (let i = 0; i < 4; i++) await canvasSaves.flush('p:a');
+  assert.equal(canvasSaves.statusFor('p:a'), 'error');
+  return { state, api, canvasSaves, ApiError, base };
+}
+
+test('service recovery saves the stalled prompt once and reopening reads it from disk', async t => {
+  const { state, api, canvasSaves } = await stalledCanvas(t);
+  let disk: CanvasDocument | undefined;
+  api.updateProject = async () => {};
+  api.saveCanvas = async (_: string, doc: CanvasDocument) => {
+    disk = { ...structuredClone(doc), revision: 'two' };
+    return structuredClone(disk);
+  };
+  await canvasSaves.resumeAfterRecovery();
+  assert.equal(disk?.nodes[0].data.prompt, 'edited');
+  let reads = 0;
+  api.getCanvas = async () => { reads++; return structuredClone(disk); };
+  assert.equal(canvasSaves.status(), 'synced');
+  assert.ok((await state.openCanvas('p', 'a')).ok);
+  assert.equal(reads, 1);
+  assert.equal(state.getActiveCanvas().revision, 'two');
+  assert.equal(state.getActiveCanvas().nodes[0].data.prompt, 'edited');
+});
+
+test('a newer prompt supersedes the stalled save before recovery', async t => {
+  const { state, api, canvasSaves } = await stalledCanvas(t);
+  const prompts: unknown[] = [];
+  api.saveCanvas = async (_: string, doc: CanvasDocument) => {
+    prompts.push(doc.nodes[0].data.prompt);
+    return doc;
+  };
+  state.updateNode('n', { prompt: 'latest' });
+  await canvasSaves.resumeAfterRecovery();
+  assert.deepEqual(prompts, []);
+  t.mock.timers.tick(250);
+  assert.deepEqual(prompts, ['latest']);
+});
+
+for (const native of [false, true]) {
+  test('recovery respects ' + (native ? 'native' : 'navigation') + ' discard', async t => {
+    const { api, canvasSaves } = await stalledCanvas(t);
+    if (native) {
+      assert.equal(await canvasSaves.flushForNativeLeave(), false);
+      await canvasSaves.nativePageHide();
+    } else assert.ok(await canvasSaves.canLeave(() => true));
+    const save = t.mock.fn(async (_: string, doc: CanvasDocument) => doc);
+    api.saveCanvas = save;
+    await canvasSaves.resumeAfterRecovery();
+    t.mock.timers.tick(60_000);
+    assert.equal(save.mock.callCount(), 0);
+  });
+}
+
+test('recovery keeps revision checks and reports a repeated conflict', async t => {
+  const { api, canvasSaves, ApiError, base } = await stalledCanvas(t);
+  const revisions: unknown[] = [];
+  api.getCanvas = async () => ({ ...base, revision: 'two', name: 'Remote' });
+  api.saveCanvas = async (_: string, doc: CanvasDocument) => {
+    revisions.push(doc.revision);
+    throw new ApiError('conflict', 409);
+  };
+  await canvasSaves.resumeAfterRecovery();
+  assert.deepEqual(revisions, ['one', 'two']);
+  assert.equal(canvasSaves.statusFor('p:a'), 'error');
+  assert.ok(await canvasSaves.canLeave(() => true));
+});
+
+test('failed recovery leaves manual Retry available without restarting backoff', async t => {
+  const { api, canvasSaves } = await stalledCanvas(t);
+  const save = t.mock.fn(api.saveCanvas);
+  api.saveCanvas = save;
+  await canvasSaves.resumeAfterRecovery();
+  await canvasSaves.resumeAfterRecovery();
+  t.mock.timers.tick(60_000);
+  assert.equal(save.mock.callCount(), 1);
+  assert.equal(canvasSaves.statusFor('p:a'), 'error');
+  api.saveCanvas = async (_: string, doc: CanvasDocument) => doc;
+  assert.ok(await canvasSaves.flushAll());
+});
