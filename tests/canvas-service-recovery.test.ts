@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+import ts from 'typescript';
 import { test, type TestContext } from 'node:test';
 import type { CanvasDocument } from '../shared/types.ts';
+import type { createCanvasSaves } from '../web/src/store/canvasSaves.ts';
 import { loadCanvasStore } from './helpers/canvas-store.ts';
 
-async function stalledCanvas(t: TestContext) {
+async function stalledCanvas(t: TestContext, attempts = 4) {
   const { useAppStore, api, canvasSaves, ApiError } = await loadCanvasStore(t);
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const node = { id: 'n', type: 'text', data: { prompt: 'original' }, position: { x: 0, y: 0 } };
@@ -15,7 +19,7 @@ async function stalledCanvas(t: TestContext) {
   const state = useAppStore.getState();
   api.saveCanvas = async () => { throw new TypeError('offline'); };
   state.updateNode('n', { prompt: 'edited' });
-  for (let i = 0; i < 4; i++) await canvasSaves.flush('p:a');
+  for (let i = 0; i < attempts; i++) await canvasSaves.flush('p:a');
   assert.equal(canvasSaves.statusFor('p:a'), 'error');
   return { state, api, canvasSaves, ApiError, base };
 }
@@ -94,3 +98,43 @@ test('failed recovery leaves manual Retry available without restarting backoff',
   api.saveCanvas = async (_: string, doc: CanvasDocument) => doc;
   assert.ok(await canvasSaves.flushAll());
 });
+
+// Run the renderer entry point with only the UI and startup dependencies stubbed.
+function rendererEvents(canvasSaves: ReturnType<typeof createCanvasSaves>) {
+  const window = new EventTarget();
+  const noop = () => {};
+  const entry = readFileSync(new URL('../web/src/main.tsx', import.meta.url), 'utf8');
+  const { outputText } = ts.transpileModule(entry, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
+  });
+  runInNewContext(outputText, {
+    window, document: { getElementById: noop }, exports: {},
+    require: () => ({
+      jsx: noop, jsxs: noop, createRoot: () => ({ render: noop }),
+      installVitePreloadErrorHandler: noop, installGlobalClientDiagnostics: noop,
+      initializeStore: noop, localPreferences: noop, useServiceOffline: { setState: noop },
+      useAppStore: { getState: () => ({ canvasSaves, refreshMcpConfig: noop, pushToast: noop }) },
+    }),
+  });
+  return window;
+}
+
+for (const inFlight of [false, true]) {
+  test('renderer recovery retries once ' + (inFlight ? 'during the final PUT' : 'after exhaustion'), async t => {
+    const { api, canvasSaves } = await stalledCanvas(t, inFlight ? 3 : 4);
+    const window = rendererEvents(canvasSaves);
+    const last = Promise.withResolvers<void>();
+    if (inFlight) {
+      api.saveCanvas = () => last.promise;
+      t.mock.timers.tick(4000);
+      assert.equal(canvasSaves.statusFor('p:a'), 'syncing');
+    }
+    const save = t.mock.fn(async (_: string, doc: CanvasDocument) => doc);
+    api.saveCanvas = save;
+    window.dispatchEvent(new Event('opentv:service-recovered'));
+    if (inFlight) last.reject(new Error('offline'));
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(save.mock.callCount(), 1);
+    assert.equal(canvasSaves.status(), 'synced');
+  });
+}

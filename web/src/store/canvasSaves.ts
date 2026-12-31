@@ -10,7 +10,7 @@ type Save = {
   timer?: ReturnType<typeof setTimeout>;
   inFlight?: Promise<void>;
   failures: number;
-  resumeOnRecovery?: boolean;
+  recovery?: 'ready' | 'deferred';
 };
 
 const backoff = [1000, 2000, 4000];
@@ -65,7 +65,7 @@ export function createCanvasSaves() {
   function enqueue(key: string, write: Save['write'], retireDraft?: Save['retireDraft'], finished?: () => void) {
     const save = pending.get(key) ?? { write, failures: 0 };
     save.write = write;
-    save.resumeOnRecovery = true;
+    if (!mounted) save.recovery = 'ready';
     if (!mounted && retireDraft) save.retireDraft = retireDraft;
     save.finished = finished;
     save.failures = 0;
@@ -74,14 +74,25 @@ export function createCanvasSaves() {
     notify();
   }
 
+  async function resume(key: string, save: Save) {
+    // Recovery can precede the final PUT's failure. Recheck the same edit
+    // after it settles, including any native decision made in the meantime.
+    if (save.inFlight) await save.inFlight;
+    if (pending.get(key) !== save || save.recovery !== 'deferred' || save.failures <= backoff.length) return;
+    if (nativeLeave?.get(key) === save.write) return;
+    save.recovery = undefined;
+    await flush(key);
+  }
+
   async function resumeAfterRecovery() {
+    if (mounted) return; // Only the standalone renderer receives sidecar events.
     const retries = [];
-    // Leave debounced edits and scheduled retries alone. One more flush
-    // without resetting failures keeps a second outage on manual Retry.
     for (const [key, save] of pending) {
-      if (!save.resumeOnRecovery || save.inFlight || save.failures <= backoff.length) continue;
-      save.resumeOnRecovery = false;
-      retries.push(flush(key));
+      if (save.recovery !== 'ready') continue;
+      const finalAttempt = save.inFlight && save.failures === backoff.length;
+      if (!finalAttempt && save.failures <= backoff.length) continue;
+      save.recovery = 'deferred';
+      retries.push(resume(key, save));
     }
     await Promise.all(retries);
   }
@@ -126,30 +137,36 @@ export function createCanvasSaves() {
 
   // Only the main process can confirm a native discard. A later flush
   // supersedes this snapshot. Edits after the prompt stay protected.
-  const nativeLeave = new Map<string, Save['write']>();
-  async function flushForNativeLeave() {
-    if (mounted) return flushAll();
-    function snapshot() {
-      nativeLeave.clear();
-      for (const [key, save] of pending) nativeLeave.set(key, save.write);
-    }
+  let nativeLeave: Map<string, Save['write']> | undefined;
+  async function flushForNativeLeave(prompt = true) {
+    if (mounted || !prompt) return flushAll();
+    const snapshot = () => new Map(Array.from(pending, ([key, save]) => [key, save.write] as const));
     // Keep the initial snapshot for a timeout, then include edits drained
     // during a slow flush before the main process shows its discard dialog.
-    snapshot();
+    const initial = snapshot();
+    nativeLeave = initial;
     const saved = await flushAll();
-    if (!saved) snapshot();
+    if (nativeLeave === initial) nativeLeave = saved ? undefined : snapshot();
     return saved;
+  }
+
+  function cancelNativeLeave() {
+    if (mounted) return;
+    nativeLeave = undefined;
+    for (const [key, save] of pending) {
+      if (save.recovery === 'deferred') void resume(key, save);
+    }
   }
 
   async function nativePageHide() {
     if (mounted) return;
     const removals: unknown[] = [];
     for (const [key, save] of pending) {
-      if (nativeLeave.get(key) !== save.write) continue;
-      save.resumeOnRecovery = false;
+      if (nativeLeave?.get(key) !== save.write) continue;
+      save.recovery = undefined;
       removals.push(save.retireDraft?.(true));
     }
-    nativeLeave.clear();
+    nativeLeave = undefined;
     return !(await Promise.all(removals)).includes(false);
   }
 
@@ -165,7 +182,7 @@ export function createCanvasSaves() {
   }
 
   return {
-    enqueue, flush, flushAll, resumeAfterRecovery, canLeave, beforeUnload, flushForNativeLeave, nativePageHide,
+    enqueue, flush, flushAll, resumeAfterRecovery, canLeave, beforeUnload, flushForNativeLeave, cancelNativeLeave, nativePageHide,
     async dispose() {
       // The shell awaits unmount. Drain the final edits before disconnecting
       // the transport, and never let a retry reach a later mount.
