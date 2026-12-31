@@ -146,7 +146,7 @@ export function createReporter(options: {
     sync,
     end() { if (enabled()) session.end(); else sync(); },
     flush: () => sending,
-    capture(role: Role, reason: string, fault: Fault, incidentId: string, fatal: boolean, localOnly = false) {
+    capture(role: Role, reason: string, fault: Fault, incidentId: string, fatal: boolean, localOnly = false, facts?: Record<string, string>) {
       sync();
       if (!active) return;
       session.error(fatal);
@@ -167,7 +167,7 @@ export function createReporter(options: {
         event_id, timestamp, release, environment: channel, platform: 'javascript', level: fatal ? 'fatal' : 'error',
         fingerprint: !fatal && reason === 'unresponsive' ? [role, reason] : undefined,
         tags: { ...desktopTags, process_role: role, incident_id: incidentId, release_channel: channel,
-          host_platform: process.platform, host_arch: process.arch, shell_version: options.version },
+          host_platform: process.platform, host_arch: process.arch, shell_version: options.version, ...facts },
         contexts: {
           runtime: { name: 'Electron', version: process.versions.electron },
           os: osContext(), gpu: options.gpu?.(),

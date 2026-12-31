@@ -1,4 +1,5 @@
 import { rm } from '../projects/project-files.ts';
+import { hasRemoteSubmission, UserJobCancellation } from '../job-cancellation.ts';
 import { expiredVideoSubmission } from '../../shared/video-order-inputs.ts';
 import { refreshVideoRetry, restoreOrderFailure } from './restore-order-failure.ts';
 import { CanvasTransitionLedger, computeProtectedNodeIds, type CanvasTransitionKind } from './canvas-transitions.ts';
@@ -14,7 +15,7 @@ import { imageOrigin, plannedInputPaths, resolveEditInputs, type ImageEditInputs
 import { toAssetRef } from '../projects/asset-paths.ts';
 import { GenerationTrace, generationStep } from '../generation-tracking.ts';
 import { markAssetAccessFailure } from '../media/asset-access.ts';
-import { isJobDispatched, isLocalOnlyDispatch, recordCancelledDispatched, summarizeWorkflowCancellation } from './cancellation.ts';
+import { isJobDispatched, isLocalOnlyDispatch, prepareJobCancellation } from './cancellation.ts';
 import { localizeTemplateInputs } from './template-inputs.ts';
 import { isOpenDesignVideoTake } from '../../shared/video-take.ts';
 import { BRAND } from '../../shared/brand.ts';
@@ -331,7 +332,7 @@ function parseShotsFromLlm(raw: string, shot: string): {
 
 export { NodeValidationError };
 export class CancelledNodeRun extends Error {}
-const cancellationMessage = (job?: WorkflowJob) => isJobDispatched(job) ? '仅停止本地等待，仍可能扣费 / Stopped locally. Charges may still apply.' : '已取消';
+const cancellationMessage = (job?: WorkflowJob, submitted = false) => submitted || isJobDispatched(job) ? '仅停止本地等待，仍可能扣费 / Stopped locally. Charges may still apply.' : '已取消';
 
 export interface JobRetention { ttlMs?: number; maxFinished?: number }
 
@@ -456,37 +457,17 @@ export class WorkflowExecutor {
     if (!job || job.cancellable === false || (job.status !== 'queued' && job.status !== 'running')) {
       return false;
     }
-    const workflowChildren = job.kind === 'workflow' ? [...this.jobs.values()].filter(child => child.workflowJobId === jobId) : [];
-    const summary = summarizeWorkflowCancellation(workflowChildren, this.cancelledDispatchedChildren.get(jobId));
-    const { activeChildren } = summary;
-    const video = job.kind === 'workflow' ? summary.video : job;
-    recordCancelledDispatched(this.cancelledDispatchedChildren, job);
+    const { activeChildren, updated } = prepareJobCancellation(
+      job, this.jobs.values(), this.abortControllers, this.cancelledDispatchedChildren, ++this.jobSeq, cancellationMessage,
+    );
     this.cancelledJobs.add(jobId);
-    const controller = this.abortControllers.get(jobId);
-    if (controller && !controller.signal.aborted) {
-      controller.abort(new Error('Job cancelled by user'));
-    }
+    this.abortControllers.get(jobId)?.abort(new UserJobCancellation('Job cancelled by user'));
     if (job.kind === 'workflow') {
       for (const child of activeChildren) {
         this.cancelledJobs.add(child.id);
-        const childCtrl = this.abortControllers.get(child.id);
-        if (childCtrl && !childCtrl.signal.aborted) {
-          childCtrl.abort(new Error('Workflow cancelled by user'));
-        }
+        this.abortControllers.get(child.id)?.abort(new UserJobCancellation('Workflow cancelled by user'));
       }
     }
-    const updated: WorkflowJob = {
-      ...job,
-      seq: ++this.jobSeq,
-      status: 'cancelled',
-      finishedAt: new Date().toISOString(),
-      queueAhead: undefined,
-      queueReason: undefined,
-      videoTask: video?.videoTask,
-      videoDispatch: video?.videoDispatch && { ...video.videoDispatch, status: 'stopped' },
-      ...(job.kind === 'workflow' ? { dispatched: summary.stoppedDispatched > 0 || undefined, cancelledSummary: { cancelledQueued: summary.cancelledQueued, stoppedDispatched: summary.stoppedDispatched } } : {}),
-      message: job.kind === 'workflow' ? cancellationMessage(summary.stoppedDispatched > 0 ? { ...job, dispatched: true } : undefined) : cancellationMessage(job),
-    };
     this.jobs.set(jobId, updated);
     emitEvent({
       type: 'job:progress',
@@ -3027,7 +3008,7 @@ export class WorkflowExecutor {
         job = this.upsertJob({ ...job, videoDispatch: isCancelled ? { ...job.videoDispatch, status: 'stopped' } : undefined });
       }
       const msg = isCancelled
-        ? cancellationMessage(job)
+        ? cancellationMessage(job, hasRemoteSubmission(controller.signal))
         : error instanceof Error
           ? error.message
           : String(error);
@@ -3088,6 +3069,7 @@ export class WorkflowExecutor {
       }
       this.upsertJob({
         ...job,
+        ...(isCancelled && hasRemoteSubmission(controller.signal) ? { dispatched: true } : {}),
         status: isCancelled ? 'cancelled' : error instanceof VideoPendingError ? 'waiting' : 'error',
         progress: 100,
         queueAhead: undefined, queueReason: undefined,

@@ -230,6 +230,8 @@ export class DesktopSidecarManager {
 
   get intentionalStop() { return this.stopping; }
 
+  reportReady() { this.diagnostics?.ready(); }
+
   async healthy() {
     if (!this.isRunning()) return false;
     const { origin, child } = this;
@@ -263,6 +265,10 @@ export class DesktopSidecarManager {
     }
 
     const compiled = path.join(this.appRoot, 'server', 'index.mjs');
+    // Once the service has run, missing files mean damage, not an install in progress.
+    if (this.packaged && process.platform === 'win32' && !this.lastPort && !existsSync(compiled)) {
+      await (await loadSidecarTools())?.waitForInstall(process.execPath, signal);
+    }
     const serverEntry = existsSync(compiled) ? compiled : path.join(this.appRoot, 'server', 'index.ts');
     if (!existsSync(serverEntry)) {
       throw sidecarFailure('entry', new Error(`${BRAND.displayName} server entry not found at ${serverEntry}`));
@@ -429,7 +435,6 @@ export class DesktopSidecarManager {
       this.sessionToken = result.apiToken;
       this.lastPort = Number(new URL(result.url).port);
       ready = true;
-      this.diagnostics?.ready();
     } catch (error) {
       // A later IPC error or shutdown deadline must not replace the first failure.
       try {

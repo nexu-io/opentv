@@ -187,6 +187,68 @@ export function testShutdownHealth(desktopFixture) {
     });
   }
 
+  test('process exits explain themselves, but Windows ending them at sign-out is not a crash', async t => {
+    const events = [];
+    const f = await diagnosticsFixture(t, async (_, init) => {
+      const item = JSON.parse(init.body.split('\n')[2]);
+      if (item.level === 'fatal') events.push(item);
+      return new Response(null);
+    });
+    f.window.emit('ready-to-show');
+    const exit = (type, extra) => f.app.emit('child-process-gone', {}, { type, reason: 'crashed', exitCode: -1073741819, ...extra });
+    exit('Utility', { serviceName: 'network.mojom.NetworkService', name: 'private' });
+    exit('GPU', { serviceName: 'C:/private' });
+    await f.reporter.flush();
+    assert.deepEqual(events.map(({ tags }) => [tags.process_role, tags.process_type, tags.service_name, tags.exit_code]), [
+      ['child', 'Utility', 'network.mojom.NetworkService', '0xc0000005'],
+      ['gpu', 'GPU', undefined, '0xc0000005'],
+    ]);
+    assert.doesNotMatch(JSON.stringify(events), /private/);
+    const marker = readFileSync(path.join(f.logs, 'crash-marker.json'), 'utf8');
+    f.window.emit('session-end');
+    exit('Utility', { reason: 'abnormal-exit' });
+    f.sidecarDiagnostics.exited(1, null);
+    await f.reporter.flush();
+    assert.equal(events.length, 2);
+    assert.equal(readFileSync(path.join(f.logs, 'crash-marker.json'), 'utf8'), marker);
+    assert.match(readFileSync(path.join(f.logs, 'sidecar.log'), 'utf8'), /exit_after_session_end/);
+    f.sidecarDiagnostics.message({ type: 'fault', reason: 'uncaught_exception', fault: null });
+    await f.reporter.flush();
+    assert.equal(events.at(-1).exception.values[0].value, 'uncaught_exception');
+  });
+
+  test('a startup fault sent by the service keeps its bounded errno in the single report', async t => {
+    const events = [];
+    const f = await diagnosticsFixture(t, async (_, init) => {
+      const item = JSON.parse(init.body.split('\n')[2]);
+      if (item.level === 'fatal') events.push(item);
+      return new Response(null);
+    });
+    f.sidecarDiagnostics.message({ type: 'fault', reason: 'startup_failed', fault: null, errno: 'EADDRINUSE' });
+    f.sidecarDiagnostics.exited(1, null);
+    await f.reporter.flush();
+    assert.deepEqual(events.map(({ tags }) => [tags.process_role, tags.sidecar_errno]), [['sidecar', 'EADDRINUSE']]);
+  });
+
+  test('a failed service start reports its cause without the error text', async t => {
+    const { sidecarFailure } = await import('../src/sidecar-failure.ts');
+    const events = [];
+    const sidecar = Promise.withResolvers();
+    const f = await diagnosticsFixture(t, async (_, init) => {
+      const item = JSON.parse(init.body.split('\n')[2]);
+      if (item.level === 'fatal') events.push(item);
+      return new Response(null);
+    }, { sidecar });
+    sidecar.reject(sidecarFailure('spawn', Object.assign(new Error('private'), { code: 'EPERM' })));
+    await new Promise(resolve => setImmediate(resolve));
+    await f.reporter.flush();
+    assert.equal(events.length, 1);
+    assert.equal(events[0].exception.values[0].value, 'startup_failed');
+    assert.equal(events[0].tags.sidecar_failure, 'spawn');
+    assert.equal(events[0].tags.sidecar_errno, 'EPERM');
+    assert.doesNotMatch(JSON.stringify(events), /private/);
+  });
+
   test('only confirmed Windows shutdown settles a session with a surviving auxiliary window', async t => {
     const f = await desktopFixture(t, 'win32', false, 'silent');
     f.window.emit('ready-to-show');
