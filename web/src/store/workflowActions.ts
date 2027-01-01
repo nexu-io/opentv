@@ -13,11 +13,27 @@ import { selectTextModels } from '../platform/models';
 import { trackUiClick } from '../tracking/tracert';
 import { runInputTarget } from './runInputTarget';
 import type { WorkflowErrors } from './runPreflight';
+import { accountAccessChanged } from './account-update';
 import { canvasKey, linkBilling, type AppState } from './useAppStore';
 import { formatUserError } from '../utils/errorDisplay';
 
 export const runAccountScope = (accountStatus: AppState['accountStatus']): string | null =>
   accountStatus?.accountScope ?? (accountStatus?.signedIn ? null : 'local');
+
+function stopIfUnscopedAccountChanged(
+  get: () => AppState,
+  workspaceFailure: WorkflowActionContext['workspaceFailure'],
+  initial: AppState['accountStatus'],
+  scope: string | null,
+  locale: AppState['locale'],
+): boolean {
+  if (scope !== null) return false;
+  const current = get().accountStatus;
+  if (current ? !accountAccessChanged(initial, current) : initial === null) return false;
+  const fallback = getTranslations(locale).mediaRetry.accountChanged;
+  get().pushToast(workspaceFailure('account_changed', fallback) ?? fallback, 'warning');
+  return true;
+}
 
 export interface WorkflowActionContext {
   store: StoreApi<AppState>;
@@ -56,6 +72,7 @@ export async function runNode(
 
   const { activeProjectId, activeCanvasId, canvases, locale, accountStatus, providers, models, modelsLoaded, modelsStatus, modelWarnings, bootstrapped } = get();
   if (!activeProjectId || !activeCanvasId) return;
+  const accountScope = runAccountScope(accountStatus);
   const isCompleteCatalog = modelsStatus === 'ready' && modelsLoaded && !modelWarnings.some(w => !w.modality || w.modality === 'video');
   const currentCanvas = canvases[canvasKey(activeProjectId, activeCanvasId)];
   const {
@@ -195,7 +212,8 @@ export async function runNode(
   if (!stillOnCanvas(currentCanvas)) return;
   // Flush pending canvas edits BEFORE setting optimistic running status so debounced PUT cannot clobber terminal state
   const revision = await prepareCanvas(activeProjectId, activeCanvasId, 'run');
-  if (!revision || (!mediaChoice && !needsReview && !supersede && !checkOnly && targetNode && !await confirmVideoRegeneration(activeCanvasId, [targetNode]))) return;
+  if (!revision || stopIfUnscopedAccountChanged(get, workspaceFailure, accountStatus, accountScope, locale) ||
+      (!mediaChoice && !needsReview && !supersede && !checkOnly && targetNode && !await confirmVideoRegeneration(activeCanvasId, [targetNode]))) return;
   const confirmation = needsReview && currentCanvas
     ? await reviewBeforeRun(
         { reviewRun: api.reviewRun, store, signal, stillOnCanvas, regenerationWarning },
@@ -222,7 +240,7 @@ export async function runNode(
     if (!await confirmNewOrder(lastOrder.taskId, lastOrder.status === 'saved')) return;
     confirmations[1] = lastOrder.id;
   }
-  if (!stillOnCanvas(currentCanvas)) return;
+  if (!stillOnCanvas(currentCanvas) || stopIfUnscopedAccountChanged(get, workspaceFailure, accountStatus, accountScope, locale)) return;
   const onTarget = () => get().activeProjectId === activeProjectId && get().activeCanvasId === activeCanvasId;
   const hasOtherActiveVideo =
     requestedNode?.type === 'video' &&
@@ -260,7 +278,7 @@ export async function runNode(
     false,
   );
   try {
-    const res = await api.runNode(activeProjectId, activeCanvasId, nodeId, overrides, revision, runAccountScope(accountStatus), expectedVideoSpecs, confirmations[0], confirmations[1], locale, ...(mediaChoice ? [mediaChoice] as const : []));
+    const res = await api.runNode(activeProjectId, activeCanvasId, nodeId, overrides, revision, accountScope, expectedVideoSpecs, confirmations[0], confirmations[1], locale, ...(mediaChoice ? [mediaChoice] as const : []));
     if (res.canvas) {
       applyRemoteCanvas(activeProjectId, activeCanvasId, res.canvas);
       const result = res.canvas.nodes.find(node => node.id === nodeId);
@@ -382,6 +400,7 @@ export async function runWorkflow(
 
   const { activeProjectId, activeCanvasId, locale, accountStatus, providers, models, bootstrapped } = get();
   if (!activeProjectId || !activeCanvasId) return;
+  const accountScope = runAccountScope(accountStatus);
   get().dismissWorkflowErrors();
   const canvas = get().getActiveCanvas();
   const {
@@ -456,7 +475,8 @@ export async function runWorkflow(
   }
   if (!stillOnCanvas(canvas) || (!needsReview && !await confirmVideoSettings(targetNodes, expectedVideoSpecs, locale === 'zh-CN', get().requestConfirmation, { models, providers }))) return;
   const revision = await prepareCanvas(activeProjectId, activeCanvasId, 'run');
-  if (!revision || (!needsReview && !await confirmVideoRegeneration(activeCanvasId, targetNodes))) return;
+  if (!revision || stopIfUnscopedAccountChanged(get, workspaceFailure, accountStatus, accountScope, locale) ||
+      (!needsReview && !await confirmVideoRegeneration(activeCanvasId, targetNodes))) return;
   if (!stillOnCanvas(canvas)) return;
   const confirmation = needsReview
     ? await reviewBeforeRun(
@@ -466,6 +486,7 @@ export async function runWorkflow(
   if (!await confirmLipSync(get(), targetNodes, expectedVideoSpecs) || !stillOnCanvas(canvas)) return;
   if (targetNodes.some(n => n.data.imageMask) &&
       (!await confirmImageMasks(get(), canvas, targetNodes, true) || !stillOnCanvas(canvas))) return;
+  if (stopIfUnscopedAccountChanged(get, workspaceFailure, accountStatus, accountScope, locale)) return;
   const onTarget = () => get().activeProjectId === activeProjectId && get().activeCanvasId === activeCanvasId;
   const targetKey = canvasKey(activeProjectId, activeCanvasId);
   const clearedErrorSnapshots = new Map<
@@ -551,7 +572,7 @@ export async function runWorkflow(
     });
   };
   try {
-    const res = await api.runWorkflow(activeProjectId, activeCanvasId, scope, revision, runAccountScope(accountStatus), expectedVideoSpecs, confirmation, locale);
+    const res = await api.runWorkflow(activeProjectId, activeCanvasId, scope, revision, accountScope, expectedVideoSpecs, confirmation, locale);
     if (res.canvas) {
       applyRemoteCanvas(activeProjectId, activeCanvasId, res.canvas);
       if (res.job?.status === 'completed' && get().activeProjectId === activeProjectId &&

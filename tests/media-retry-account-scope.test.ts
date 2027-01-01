@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createQuotaFixture } from './fixtures/opendesign-quota.ts';
-import { loadUi } from './helpers/agent-context-fixture.ts';
+import { canvasFixture, loadUi } from './helpers/agent-context-fixture.ts';
 import type { MediaRetry } from '../shared/media-retry.ts';
 
 async function pollJob(url: string, jobId: string, projectId: string) {
@@ -182,4 +182,142 @@ test('mounted media batch fill and recovery succeed without accountScope and sto
   assert.equal(blockedBody.result?.code, 'media_node_busy');
   assert.equal(state.requests.length, beforeBlockedCount);
   assert.equal((await store.getProject(project.id)).videoOrders!.some(o => o.id === order2Id), true);
+});
+
+for (const action of ['node', 'workflow'] as const) {
+  test(`unscoped signed-in ${action} run stops before submission when account or workspace switches during saveActiveCanvas`, async t => {
+    const { store, api } = await loadUi(t);
+    const canvas = {
+      ...canvasFixture('a', 'r0'),
+      nodes: [{ id: 'shot', type: 'image' as const, position: { x: 0, y: 0 }, data: { prompt: 'Rain', status: 'error' as const, errorMessage: 'old' } }],
+    };
+    const submitted: string[] = [];
+    const toasts: Array<{ message: string; level: string }> = [];
+    let refreshed = 0;
+
+    api.saveCanvas = async (_projectId: string, doc: typeof canvas) => ({ ...doc, revision: 'r1' });
+    api.runNode = async () => {
+      submitted.push('node');
+      return {};
+    };
+    api.runWorkflow = async () => {
+      submitted.push('workflow');
+      return {};
+    };
+
+    const initialAccount = {
+      signedIn: true,
+      userId: 'user-1',
+      workspaceId: 'ws-1',
+      mode: 'opendesign' as const,
+      connectorInstalled: false,
+      checkedAt: '2026-01-01T00:00:00Z',
+    };
+    const { saveActiveCanvas, runNode, runWorkflow } = store.getState();
+    store.setState({
+      activeProjectId: 'p',
+      activeCanvasId: 'a',
+      locale: 'en-US',
+      accountStatus: initialAccount,
+      bootstrapped: true,
+      providers: [{ id: 'opendesign-account', kind: 'opendesign-account', name: 'OpenDesign', configured: true, enabled: true }],
+      models: [{
+        id: 'opendesign:img',
+        providerId: 'opendesign-account',
+        providerKind: 'opendesign-account',
+        name: 'Image',
+        displayName: 'Image',
+        modality: 'image',
+        categories: [],
+        costTier: 'standard',
+        isDefault: true,
+      }],
+      modelsLoaded: true,
+      modelsStatus: 'ready',
+      modelWarnings: [],
+      canvases: { 'p:a': canvas },
+      refreshProjects: async () => {},
+      refreshProjectAssets: async () => {},
+      refreshAccount: async () => { refreshed += 1; },
+      pushToast: (message: string, level = 'info') => { toasts.push({ message, level }); },
+      saveActiveCanvas: async (immediate = false) => {
+        await saveActiveCanvas(immediate);
+        store.setState({
+          accountStatus: { ...initialAccount, workspaceId: 'ws-2' },
+        });
+      },
+    });
+
+    if (action === 'node') {
+      await runNode('shot');
+    } else {
+      await runWorkflow({ all: true });
+    }
+
+    assert.deepEqual(submitted, []);
+    assert.equal(refreshed, 1);
+    assert.equal(toasts.length, 1);
+    assert.equal(toasts[0].level, 'warning');
+    assert.match(toasts[0].message, /account or workspace changed/i);
+    assert.equal(store.getState().canvases['p:a'].nodes[0].data.status, 'error');
+    assert.equal(store.getState().canvases['p:a'].nodes[0].data.errorMessage, 'old');
+  });
+}
+
+test('unscoped signed-in node and workflow runs submit without scope header when account stays unchanged', async t => {
+  const { store, api } = await loadUi(t);
+  const canvas = {
+    ...canvasFixture('a', 'r0'),
+    nodes: [{ id: 'shot', type: 'image' as const, position: { x: 0, y: 0 }, data: { prompt: 'Rain' } }],
+  };
+  const scopes: Array<string | null | undefined> = [];
+
+  api.saveCanvas = async (_projectId: string, doc: typeof canvas) => ({ ...doc, revision: 'r1' });
+  api.runNode = async (_p: string, _c: string, _n: string, _o: unknown, _r: string, scope?: string | null) => {
+    scopes.push(scope);
+    return {};
+  };
+  api.runWorkflow = async (_p: string, _c: string, _s: unknown, _r: string, scope?: string | null) => {
+    scopes.push(scope);
+    return {};
+  };
+
+  store.setState({
+    activeProjectId: 'p',
+    activeCanvasId: 'a',
+    locale: 'en-US',
+    accountStatus: {
+      signedIn: true,
+      userId: 'user-1',
+      workspaceId: 'ws-1',
+      mode: 'opendesign' as const,
+      connectorInstalled: false,
+      checkedAt: '2026-01-01T00:00:00Z',
+    },
+    bootstrapped: true,
+    providers: [{ id: 'opendesign-account', kind: 'opendesign-account', name: 'OpenDesign', configured: true, enabled: true }],
+    models: [{
+      id: 'opendesign:img',
+      providerId: 'opendesign-account',
+      providerKind: 'opendesign-account',
+      name: 'Image',
+      displayName: 'Image',
+      modality: 'image',
+      categories: [],
+      costTier: 'standard',
+      isDefault: true,
+    }],
+    modelsLoaded: true,
+    modelsStatus: 'ready',
+    modelWarnings: [],
+    canvases: { 'p:a': canvas },
+    refreshProjects: async () => {},
+    refreshProjectAssets: async () => {},
+    refreshAccount: async () => {},
+    pushToast: () => {},
+  });
+
+  await store.getState().runNode('shot');
+  await store.getState().runWorkflow({ all: true });
+  assert.deepEqual(scopes, [null, null]);
 });

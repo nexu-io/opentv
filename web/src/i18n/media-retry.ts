@@ -14,6 +14,7 @@ export const mediaRetryCopy = {
     recover: '查询原订单', replay: '重试原订单', refresh: '刷新状态',
     stale: '订单状态已变化，本次未提交。请查看节点上的最新状态。',
     hint: '请在节点上核对已完成的结果和费用后再生成。',
+    accountChanged: '账号或工作区已变更，请重新启动此次运行。',
   },
   'en-US': {
     unconfirmed: 'Result unconfirmed. Check the order first.',
@@ -30,6 +31,7 @@ export const mediaRetryCopy = {
     recover: 'Check original order', replay: 'Retry original order', refresh: 'Refresh status',
     stale: 'Order changed. Nothing was submitted. Check the latest status on the node.',
     hint: 'Check completed items and costs on the node before generating again.',
+    accountChanged: 'Account or workspace changed. Review your account and start the run again.',
   },
   'ja-JP': {
     unconfirmed: '結果は未確認です。先に注文を確認してください。',
@@ -46,6 +48,7 @@ export const mediaRetryCopy = {
     recover: '元の注文を確認', replay: '元の注文を再試行', refresh: '状態を更新',
     stale: '注文の状態が変わり、送信しませんでした。ノードで最新の状態を確認してください。',
     hint: '再生成する前にノードで完了済みの結果と料金を確認してください。',
+    accountChanged: 'アカウントまたはワークスペースが変更されました。確認してからもう一度実行してください。',
   },
   'ko-KR': {
     unconfirmed: '결과가 확인되지 않았습니다. 먼저 주문을 확인하세요.',
@@ -62,5 +65,6 @@ export const mediaRetryCopy = {
     recover: '기존 주문 조회', replay: '기존 주문 재시도', refresh: '상태 새로고침',
     stale: '주문 상태가 변경되어 제출하지 않았습니다. 노드에서 최신 상태를 확인하세요.',
     hint: '다시 생성하기 전에 노드에서 완료된 결과와 요금을 확인하세요.',
+    accountChanged: '계정 또는 워크스페이스가 변경되었습니다. 확인한 뒤 다시 실행해 주세요.',
   },
 };
