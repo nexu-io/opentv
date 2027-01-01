@@ -1,4 +1,5 @@
 import * as z from 'zod';
+import { imageAspectRatio } from './image-ratios.ts';
 import { canonicalizeVideoMode } from './model-capabilities.ts';
 import { isLiteModelId } from './model-presets.ts';
 import {
@@ -9,7 +10,7 @@ import {
 } from './node-validation.ts';
 import { confirmedWaiver } from './tv-membership.ts';
 import { resolveFirstLastFrameEntries } from './video-frames.ts';
-import type { AssetRef, AssetRole, CanvasDocument, CanvasNode, ModelDescriptor } from './types.ts';
+import type { AspectRatio, AssetRef, AssetRole, CanvasDocument, CanvasNode, ModelDescriptor } from './types.ts';
 
 export const CREDITS_PER_USD = 10_000;
 export const MAX_ESTIMATE_INPUT_IMAGES = 32;
@@ -174,7 +175,7 @@ export function buildMediaEstimateRequest(
     const hasMedia = inputAssets?.length || canvas?.edges.some(edge => edge.target === node.id &&
       canvas.nodes.some(source => source.id === edge.source && ['image', 'video', 'stage3d', 'editor'].includes(source.type)));
     if (hasMedia || normalizeImageMode(mode, model.id) !== 'text-to-image') return;
-    return spec;
+    return { ...spec, aspectRatio: imageAspectRatio(aspectRatio, projectRatio as AspectRatio | undefined) };
   }
 
   if (node.type !== 'video' || !durationSec || !Number.isSafeInteger(durationSec) || durationSec <= 0) return;
