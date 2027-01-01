@@ -292,6 +292,27 @@ for (const [raw, expected] of [['0.125', 0.125], ['0', 0], ['-1', undefined], ['
   });
 }
 
+test('openai-videos saves both clips and keeps the previous project total on overflow', async t => {
+  const { responses, executor, store, project, canvas, node } = await fixture(t);
+  const workflow = executor();
+  for (const id of ['first', 'second']) {
+    responses.push(Response.json({ id, status: 'completed', usage: { cost_usd: 1e308 } }), new Response(mp4));
+    const { job } = await workflow.runNode(project.id, canvas.id, node.id, { requiredProviderId: providerId, idempotencyKey: id });
+    assert.equal(job.status, 'completed');
+  }
+
+  const fresh = new ProjectStore(store.projectsRoot);
+  assert.deepEqual((await fresh.listProjects()).map(p => [p.id, p.totalCostUsd]), [[project.id, 1e308]]);
+  const reopened = await fresh.getProject(project.id);
+  assert.equal(reopened.totalCostUsd, 1e308);
+  assert.deepEqual(reopened.videoOrders?.map(o => [o.taskId, o.status, o.actualCostUsd]), [
+    ['first', 'saved', 1e308], ['second', 'saved', 1e308],
+  ]);
+  const saved = await fresh.getCanvas(project.id, canvas.id);
+  const takes = saved.nodes.find(n => n.id === node.id)?.data.takeHistory;
+  assert.deepEqual(takes?.map(take => take.outputAssets?.length), [1, 1]);
+});
+
 test('openai-videos ignores usage on terminal failure', async t => {
   const { responses, run, order, current, recover, calls } = await fixture(t);
   responses.push(Response.json({ id: 'job', status: 'failed', usage: { cost_usd: 1 } }));

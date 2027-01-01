@@ -653,12 +653,12 @@ export class ProjectStore {
     if (!order && (!Number.isFinite(deltaUsd) || deltaUsd <= 0)) return this.getProject(projectId);
     return this.withProjectLock(projectId, async () => {
       const project = await this.getProject(projectId);
-      if (order) {
-        const cost = settleVideoOrder(project, order, deltaUsd, 'Video order already recorded / 视频订单已记录');
-        if (cost === undefined) return project;
-        deltaUsd = cost;
-      }
-      project.totalCostUsd = Number(((project.totalCostUsd ?? 0) + deltaUsd).toFixed(6));
+      const cost = order
+        ? settleVideoOrder(project, order, deltaUsd, 'Video order already recorded / 视频订单已记录')
+        : deltaUsd;
+      if (cost === undefined) return project;
+      const nextTotal = (project.totalCostUsd ?? 0) + cost;
+      if (Number.isFinite(nextTotal)) project.totalCostUsd = Number(nextTotal.toFixed(6));
       project.updatedAt = new Date().toISOString();
       this.notifyWrite(project.id);
       await this.files.writeJsonAtomic(path.join(project.rootDir, 'project.json'), project);
