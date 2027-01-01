@@ -25,6 +25,32 @@ export function isArkProvider(providerId: string, baseUrl: string): boolean {
     Boolean(endpoint && /^ark\.[\w-]+\.(?:volces|bytepluses)\.com$/i.test(endpoint.hostname));
 }
 
+// The Ark Agent Plan exposes TTS on openspeech.bytedance.com, so only the
+// official Ark Plan endpoint may ever receive its provider key and speech text.
+export function isArkPlanEndpoint(baseUrl: string): boolean {
+  const url = URL.parse(baseUrl.trim());
+  return Boolean(url && url.protocol === 'https:' && !url.username && !url.password && !url.search && !url.hash &&
+    /^ark\.[\w-]+\.(?:volces|bytepluses)\.com$/i.test(url.hostname) && /^\/api\/plan(?:\/|$)/.test(url.pathname));
+}
+
+const QWEN_MAAS_HOST = /^(?:[a-z0-9-]+\.)+maas\.qianwenaiapi\.com$/i;
+const QWEN_DASHSCOPE_HOST = /^dashscope(?:-intl)?\.aliyuncs\.com$/i;
+
+// Verified Qwen endpoints may inherit DASHSCOPE_API_KEY and select the native
+// SpeechSynthesizer API; generic gateways keep the OpenAI speech route.
+export function qwenEndpointUrl(baseUrl?: string): URL | undefined {
+  const url = URL.parse((baseUrl ?? '').trim());
+  return url && url.protocol === 'https:' && !url.username && !url.password && !url.search && !url.hash &&
+    (QWEN_MAAS_HOST.test(url.hostname) || QWEN_DASHSCOPE_HOST.test(url.hostname)) ? url : undefined;
+}
+
+export function isQwenNativeEndpoint(baseUrl?: string): boolean {
+  const url = qwenEndpointUrl(baseUrl);
+  if (!url) return false;
+  if (QWEN_MAAS_HOST.test(url.hostname)) return true;
+  return /^\/api\/v1$/.test(url.pathname.replace(/\/+$/, ''));
+}
+
 export function requiresCompatibleKey(id: string, baseUrl = ''): boolean {
   return KEY_REQUIRED_PRESETS.has(id) || isArkProvider(id, baseUrl) || isAgnesEndpoint(baseUrl) || isRunwayEndpoint(baseUrl) || isSyncHost(baseUrl);
 }
@@ -122,6 +148,19 @@ export function compatibleVideoProtocol(providerId: string, baseUrl: string, mod
 export function isArkMediaModel(type: string, model: string): boolean {
   return (type === 'video' && /^(?:doubao|dreamina)-seedance-/i.test(model)) ||
     (type === 'image' && /^doubao-seedream-/i.test(model));
+}
+
+// Pinned catalog entries stay authoritative when another provider's catalog is
+// incomplete. Qwen speech is recognized separately from Ark credentials.
+export function isKnownPinnedMediaModel(
+  ark: readonly ProviderConfig[], type: string, model: string | undefined, models: readonly ModelDescriptor[],
+): boolean {
+  const id = model?.trim() ?? '';
+  if (!id) return false;
+  if (ark.length === 1 && isArkMediaModel(type, id) &&
+      models.some(entry => entry.providerId === ark[0].id && entry.modality === type && entry.id === id)) return true;
+  return type === 'audio' && /^qwen-audio-[\d.]+-tts-(?:flash|plus)$/i.test(id) &&
+    models.some(entry => entry.providerId === 'qwen-ai' && entry.modality === 'audio' && entry.id === id);
 }
 
 export function missingArkKey(

@@ -83,7 +83,7 @@ test('workflow preflight checks the resolved reference channel without limiting 
     await check('first-last-frame', ['a.png', 'b.png']);
     await check('reference-to-video', ['a.png']);
     const two = check('reference-to-video', ['a.png', 'b.png']);
-    if (engine === 'tela') await two;
+    if (engine === 'tela' || engine === 'freevideo') await two;
     else await assert.rejects(two, { code: 'video_ref_single_image' });
   }
   assert.equal(fetch.mock.callCount(), 0);
@@ -92,7 +92,8 @@ test('workflow preflight checks the resolved reference channel without limiting 
 test('single-image video channels reject extra references as input errors before dispatch', async t => {
   const fetch = t.mock.method(globalThis, 'fetch', async () => { throw new Error('unexpected request'); });
   const dispatch = t.mock.fn(async () => {});
-  for (const engine of ['comfyui', 'freevideo', 'sglang']) {
+  // FreeVideo supports chained multi-reference images; other engines keep the single-image guard.
+  for (const engine of ['comfyui', 'sglang']) {
     const { service, provider } = await fixture(t, engine);
     await assert.rejects(service.generateVideo({
       providerId: provider.id, model: 'local/minimax-h3-ref2va', mode: 'reference-to-video', prompt: 'test',

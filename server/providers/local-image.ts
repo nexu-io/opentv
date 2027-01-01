@@ -87,6 +87,11 @@ export async function checkLocalImageEndpoint(
   // Older servers may omit discovery or reject OPTIONS even when POST works.
   if (comfy) {
     const info = await probeMetadata(response);
+    // Standalone FreeVideo serves images from /freevideo/image-gen; a missing ComfyUI
+    // catalog must not fall through to POST /prompt with a node-less graph.
+    if (engine === 'freevideo' && (!info || typeof info !== 'object' || Array.isArray(info))) {
+      throw new LocalImageError('endpoint_unsupported', response.ok ? undefined : response.status);
+    }
     if (info && typeof info === 'object' && !Array.isArray(info) && !info.error && !info.MiniMaxH3ImageGenerate) {
       throw new LocalImageError('endpoint_unsupported');
     }

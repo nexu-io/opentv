@@ -81,7 +81,7 @@ export async function preflightVideoReferenceCount(model: ModelDescriptor, provi
   if (engine === 'comfyui' || engine === 'freevideo') {
     // Dispatch checks the graph it actually uses in case the file changes after preflight.
     const { prepareLocalVideoWorkflow } = await import('./local-video.ts');
-    await prepareLocalVideoWorkflow(count);
+    await prepareLocalVideoWorkflow(count, undefined, undefined, { notes: provider.notes, baseUrl: provider.baseUrl });
   } else {
     assertVideoReferenceCount(provider, 'reference-to-video', count);
   }

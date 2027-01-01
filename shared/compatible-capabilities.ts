@@ -2,7 +2,7 @@ import { isSyncHost } from './sync-lipsync.ts';
 import { videoUpscaleCapabilities, videoUpscaleProtocol } from './video-upscale.ts';
 import { referenceProtocol } from './video-references.ts';
 import { arkImageFeatures, relaySizeProfile, standardImageFeatures } from './ark-image.ts';
-import { agnesVideoFeatures, arkVideoModes, compatibleVideoProtocol, isArkProvider, isManualCompatibleModel, permitsOpenAIVideo, runwayFrameCapabilities } from './compatible-provider.ts';
+import { agnesVideoFeatures, arkVideoModes, compatibleVideoProtocol, isArkPlanEndpoint, isArkProvider, isManualCompatibleModel, permitsOpenAIVideo, runwayFrameCapabilities } from './compatible-provider.ts';
 import { canonicalizeImageMode, canonicalizeVideoMode } from './model-capabilities.ts';
 import { customGptSize, relaySizeCapabilities } from './image-ratios.ts';
 import { compatibleProtocols } from './model-types.ts';
@@ -491,7 +491,9 @@ function resolveModel(
       (!claim?.protocol || claim.protocol === 'openai-speech' || claim.protocol === 'speech') &&
       (!claim?.audioTask || claim.audioTask === 'speech') &&
       (!claim?.supportedModes?.length || claim.supportedModes.some(mode => audioTask(mode) === 'speech'));
-    if (!ark && !incompatible && (voices || speech) && declared.supportsAudioOutput !== false &&
+    // Ark Agent Plan exposes doubao-seed-tts-2.0 only on its verified Plan endpoint.
+    const arkPlanSpeech = ark && isArkPlanEndpoint(baseUrl) && /^(?:doubao-seed-tts-2\.0|seed-tts-2\.0)$/i.test(id) && speech;
+    if ((!ark || arkPlanSpeech) && !incompatible && (voices || speech) && declared.supportsAudioOutput !== false &&
         permitsSpeech(declared) && permitsSpeech(row)) {
       info.protocol = 'openai-speech';
       model.supportedModes = ['text-to-speech'];

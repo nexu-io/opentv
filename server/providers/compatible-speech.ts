@@ -4,7 +4,7 @@ import { validateProviderMediaInput } from '../media/validate-media.ts';
 import { readBoundedResponse } from '../projects/prism-templates.ts';
 
 // Allow long, uncompressed WAV responses while bounding both memory and temporary storage.
-const MAX_SPEECH_BYTES = 64 * 1024 * 1024;
+export const MAX_SPEECH_BYTES = 64 * 1024 * 1024;
 
 export function isSpeechRequest(mode?: string, track?: string): boolean {
   return (!track || track === 'voiceover') &&
@@ -26,17 +26,13 @@ export function validateSpeechInput(model: ModelDescriptor, input: string): void
   }
 }
 
-export async function readSpeechResponse(response: Response, format: string, signal: AbortSignal) {
-  signal.throwIfAborted();
-  const failure = `Compatible TTS failed (HTTP ${response.status}). Expected binary audio.`;
-  const type = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
-  if (response.status !== 200 || (type && !type.startsWith('audio/') && type !== 'application/octet-stream')) {
-    // Gateway errors can echo the request body and credentials, even on HTTP 200.
-    await response.body?.cancel().catch(() => undefined);
-    signal.throwIfAborted();
-    throw new Error(failure);
-  }
-  const buffer = await readBoundedResponse(response, MAX_SPEECH_BYTES);
+export async function validateSpeechAudio(
+  buffer: Buffer,
+  format: string,
+  signal: AbortSignal,
+  type?: string,
+  failure = 'Compatible TTS failed. Expected binary audio.',
+): Promise<{ buffer: Buffer; mimeType: string }> {
   signal.throwIfAborted();
   try {
     await validateProviderMediaInput(buffer, 'audio', { signal, label: 'TTS', selfContained: true });
@@ -49,4 +45,19 @@ export async function readSpeechResponse(response: Response, format: string, sig
   signal.throwIfAborted();
   const mimeType = type?.startsWith('audio/') ? type : format === 'wav' ? 'audio/wav' : 'audio/mpeg';
   return { buffer, mimeType };
+}
+
+export async function readSpeechResponse(response: Response, format: string, signal: AbortSignal) {
+  signal.throwIfAborted();
+  const failure = `Compatible TTS failed (HTTP ${response.status}). Expected binary audio.`;
+  const type = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+  if (response.status !== 200 || (type && !type.startsWith('audio/') && type !== 'application/octet-stream')) {
+    // Gateway errors can echo the request body and credentials, even on HTTP 200.
+    await response.body?.cancel().catch(() => undefined);
+    signal.throwIfAborted();
+    throw new Error(failure);
+  }
+  const buffer = await readBoundedResponse(response, MAX_SPEECH_BYTES);
+  signal.throwIfAborted();
+  return validateSpeechAudio(buffer, format, signal, type, failure);
 }

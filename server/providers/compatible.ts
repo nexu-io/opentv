@@ -2,8 +2,6 @@ import { knownFailure } from './errors.ts';
 import { runwayUrl } from '../../shared/runway.ts';
 import { readBoundedResponse } from '../projects/prism-templates.ts';
 import { isSyncHost, syncModelRows, syncModels } from './sync-catalog.ts';
-import { readSpeechResponse, validateSpeechInput } from './compatible-speech.ts';
-import { speechVoiceState } from '../../shared/speech-voices.ts';
 import { acceptedVideo, type VideoLookup, isSubmissionRejected, submitVideoOnce, type VideoSubmissions } from './video-submission.ts';
 import { currentGeneration, generationStep } from '../generation-tracking.ts';
 import { dispatcher, initializeCompatibleProxy, proxyOptions } from './compatible-proxy.ts';
@@ -31,7 +29,7 @@ import { sendCompatibleMusic } from './compatible-music.ts';
 import { sendCompatibleSfx } from './compatible-sfx.ts';
 import type { AudioGenerationRequest, ImageGenerationRequest, VideoGenerationRequest } from './store.ts';
 
-function cleanBaseUrl(baseUrl: string): string {
+export function cleanBaseUrl(baseUrl: string): string {
   const trimmed = compatibleApiBase(baseUrl).trim().replace(/\/+$/, '');
   if (!trimmed) throw new Error('OpenAI-compatible baseUrl is required');
   return trimmed;
@@ -759,41 +757,4 @@ export function generateCompatibleSfx(baseUrl: string, apiKey: string | undefine
   return sendCompatibleSfx(compatibleFetch, cleanBaseUrl(baseUrl), apiKey, model, req);
 }
 
-export async function generateCompatibleSpeech(opts: {
-  baseUrl: string;
-  apiKey?: string;
-  model: ModelDescriptor;
-  input: string;
-  voice?: string;
-  responseFormat?: string;
-  beforeDispatch?: () => Promise<void>;
-  signal?: AbortSignal;
-}): Promise<{ buffer: Buffer; mimeType: string }> {
-  const baseUrl = cleanBaseUrl(opts.baseUrl);
-  const { model } = opts;
-  if (isArkProvider(model.providerId, baseUrl)) {
-    throw new Error(`Provider "${model.providerId}" does not support compatible TTS for "${model.id}".`);
-  }
-  validateSpeechInput(model, opts.input);
-  const { voice, blocked } = speechVoiceState(model, { voiceId: opts.voice });
-  if (blocked) throw new Error(`Invalid TTS voice for ${model.id}.`);
-  opts.signal?.throwIfAborted();
-  await opts.beforeDispatch?.();
-  opts.signal?.throwIfAborted();
-  const timeout = AbortSignal.timeout(120_000);
-  const signal = opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout;
-  const format = opts.responseFormat?.trim() || 'mp3';
-  const res = await compatibleFetch(`${baseUrl}/audio/speech`, {
-    method: 'POST',
-    headers: compatHeaders(opts.apiKey, { 'Content-Type': 'application/json' }),
-    body: JSON.stringify({
-      model: model.id,
-      input: opts.input,
-      voice,
-      response_format: format,
-    }),
-    redirect: 'error',
-    signal,
-  });
-  return readSpeechResponse(res, format, signal);
-}
+export { generateCompatibleSpeech } from './compatible-tts.ts';

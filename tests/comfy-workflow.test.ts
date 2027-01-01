@@ -39,6 +39,7 @@ function backend(t: TestContext, video = false, keepUploadName = false) {
     const route = new URL(url).pathname;
     requests.push(route);
     if (route === '/system_stats' || route === '/health') return Response.json({ ready: true });
+    if (route === '/freevideo/image-gen') return new Response(null, { status: 404 });
     if (route === '/object_info/MiniMaxH3ImageGenerate') return Response.json({ MiniMaxH3ImageGenerate: {} });
     if (init.method === 'OPTIONS') return new Response(null, { headers: { Allow: 'POST' } });
     if (route === '/upload/image') {
@@ -461,7 +462,7 @@ test('the image dispatch guard runs before any upload or generation request', as
     { OPENTV_LOCAL_H3_IMAGE_EDIT_WORKFLOW: JSON.stringify(edit) }), err => err === stopped);
   assert.deepEqual(requests, [
     '/system_stats', '/object_info/MiniMaxH3ImageGenerate',
-    '/system_stats', '/object_info/MiniMaxH3ImageGenerate',
+    '/freevideo/image-gen', '/system_stats', '/object_info/MiniMaxH3ImageGenerate',
     '/health', '/v1/images/generations', '/health', '/v1/images/generations', '/system_stats',
   ]);
 });

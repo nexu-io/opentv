@@ -126,25 +126,41 @@ export async function comfyVideoPlan(base: string, headers: Record<string, strin
   const keys = Object.keys(catalog);
   const known = keys.some(key => /^(?:MiniMaxH3|FreeVideo|LoadImage$|SaveVideo$|VHS_|KSampler$)/i.test(key)
     || (record(catalog[key]) && record(catalog[key].input)));
+  // The standalone FreeVideo engine exposes /freevideo/capabilities instead of ComfyUI /object_info.
+  const capabilities = known ? null : await discover(base + '/freevideo/capabilities', headers, signal);
+  const standalone = record(capabilities) && (capabilities.status === 'ready' || !!capabilities.machine);
   const freeVideoNode = keys.find(key => /^(FreeVideoMiniMaxH3|FreeVideoGenerate|MiniMaxH3Generate)$/i.test(key));
+  const nativeNode = freeVideoNode ? catalog[freeVideoNode] : undefined;
+  const nativeRequired = record(nativeNode) && record(nativeNode.input) && record(nativeNode.input.required)
+    ? nativeNode.input.required : undefined;
+  const nativeFreeVideo = !!nativeRequired && 'text' in nativeRequired && 'seconds' in nativeRequired;
   const loader = freeVideoNode ?? 'MiniMaxH3Loader';
   const complete = record(info) && known && !('error' in info) && Object.values(info).every(record);
   const output = prepareComfyVideoOutput(complete ? catalog as ComfyObjectInfo : {}, freeVideoNode ?? 'MiniMaxH3Sampler');
+  if (standalone) {
+    return {
+      freeVideoNode: 'FreeVideoGenerate',
+      nativeFreeVideo: true,
+      standaloneFreeVideo: true,
+      output: { ...output, image: -1, video: 0, audio: -1, native: true },
+      checkpoint: model,
+    };
+  }
   if (output.image < 0 && output.video < 0) throw new LocalVideoError('invalid_request');
   if (complete) {
-    const required = freeVideoNode ? [loader] : [loader, 'MiniMaxH3Sampler'];
-    required.push(keys.includes('SaveVideo') || output.image < 0 ? 'SaveVideo' : 'VHS_VideoCombine');
+    const required = nativeFreeVideo ? [freeVideoNode!] : freeVideoNode ? [loader] : [loader, 'MiniMaxH3Sampler'];
+    if (!nativeFreeVideo) required.push(keys.includes('SaveVideo') || output.image < 0 ? 'SaveVideo' : 'VHS_VideoCombine');
     if (images) required.push('LoadImage');
     const missing = required.filter(key => !keys.includes(key));
     if (missing.length) throw new LocalVideoError('node', undefined, missing.join(', '));
   }
-  if (output.image < 0 && !output.native) throw new LocalVideoError('node', undefined, 'SaveVideo');
-  if (output.native && output.video < 0 && !catalog.CreateVideo && !catalog.VHS_VideoCombine) {
+  if (!nativeFreeVideo && output.image < 0 && !output.native) throw new LocalVideoError('node', undefined, 'SaveVideo');
+  if (!nativeFreeVideo && output.native && output.video < 0 && !catalog.CreateVideo && !catalog.VHS_VideoCombine) {
     throw new LocalVideoError('node', undefined, 'CreateVideo');
   }
-  const options = complete ? modelOptions(catalog[loader], freeVideoNode ? 'model' : 'model_name') : undefined;
+  const options = complete && !nativeFreeVideo ? modelOptions(catalog[loader], freeVideoNode ? 'model' : 'model_name') : undefined;
   const fallback = freeVideoNode ? model : model.includes('ref2va') ? 'minimax-h3-ref2va' : 'minimax-h3-fl2va';
-  return { freeVideoNode, output, checkpoint: (options && resolveVideoModel(options, model, true)) ?? fallback };
+  return { freeVideoNode, nativeFreeVideo, output, checkpoint: (options && resolveVideoModel(options, model, true)) ?? fallback };
 }
 
 export async function probeVideoNodes(base: string, headers: Record<string, string>, signal: AbortSignal) {
@@ -156,4 +172,10 @@ export async function probeVideoNodes(base: string, headers: Record<string, stri
     const missingVideoNodes = error.missingVideoNodes;
     return { missingVideoNodes, message: missingVideoNodes.join(', ') + ' · ' + videoWarning['en-US'] };
   }
+}
+
+export async function probeStandaloneFreeVideo(baseUrl: string, headers: Record<string, string>, signal?: AbortSignal) {
+  const info = await discover(baseUrl + '/freevideo/capabilities', headers, signal);
+  if (!record(info) || (info.status !== 'ready' && !info.machine)) return;
+  return info as { status?: string; machine?: { gpu_name?: string } };
 }

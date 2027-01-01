@@ -1251,8 +1251,8 @@ test('OPEND-7114 / OPEND-7117: video roles from canvas through OpenDesign HTTP',
       assert.equal(bodies.length, 1);
       context.mock.restoreAll();
     }
-    for (const engine of ['comfyui', 'freevideo']) {
-      const provider = { kind: 'local-video', notes: `engine=${engine}` };
+    {
+      const provider = { kind: 'local-video', notes: 'engine=comfyui' };
       context.mock.method(providers, 'resolveModel', async () => ({ provider, model: { id: 'local/minimax-h3-ref2va' } }));
       context.mock.method(globalThis, 'fetch', () => assert.fail('must reject before uploading'));
       await assert.rejects(() => providers.generateVideo({
