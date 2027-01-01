@@ -13,7 +13,8 @@ const builtIn = 'local/minimax-h3-ref2va';
 const aliases = ['local-h3-ref', 'local/h3-ref2va'];
 const generator = (required: object) => ({ output: ['VIDEO'], input: { required } });
 
-async function fixture(t: TestContext, engine: string, nodes: object, customIds: string[] = []) {
+async function fixture(t: TestContext, engine: string, nodes: object, customIds: string[] = [],
+  rejectGenerator?: string) {
   isolateLocalWorkflows(t);
   const dir = await mkdtemp(join(tmpdir(), 'shared-ref2va-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -35,7 +36,12 @@ async function fixture(t: TestContext, engine: string, nodes: object, customIds:
     if (route === '/object_info') return Response.json({ LoadImage: {}, SaveVideo, ...nodes });
     if (route === '/upload/image') return Response.json({ name: 'frame.png' });
     if (route === '/prompt') {
-      prompts.push(JSON.parse(String(init.body)).prompt);
+      const prompt = JSON.parse(String(init.body)).prompt as typeof prompts[number];
+      prompts.push(prompt);
+      if (Object.values(prompt).some(node => node.class_type === rejectGenerator &&
+        ('first_frame' in node.inputs || 'reference_image' in node.inputs))) {
+        return Response.json({ error: { message: 'Undeclared image input' } }, { status: 400 });
+      }
       return Response.json({ prompt_id: 'job' });
     }
     if (route === '/history/job') return Response.json({ job: { outputs: { save: { videos: [{ filename: 'clip.mp4' }] } } } });
@@ -86,6 +92,65 @@ for (const engine of ['comfyui', 'freevideo']) {
       }, [id]);
       await assert.rejects(run(id), /reference_image/);
       assert.deepEqual(calls, ['/object_info']);
+    });
+  }
+}
+
+for (const engine of ['comfyui', 'freevideo']) {
+  const checkpoint = 'MiniMax-H3-Ref2VA';
+  const model = [[checkpoint]];
+  const promptOnly = generator({ model, prompt: ['STRING'] });
+
+  for (const sampler of [false, true]) {
+    const name = sampler ? 'MiniMaxH3Sampler' : 'FreeVideoGenerate';
+    test(engine + ' rejects a matching prompt-only ' + name + ' before upload', async t => {
+      const nodes = sampler ? {
+        MiniMaxH3Loader: { input: { required: { model_name: model } } },
+        MiniMaxH3Sampler: generator({ model: ['H3_MODEL'], prompt: ['STRING'] }),
+      } : { FreeVideoGenerate: promptOnly };
+      const { run, calls } = await fixture(t, engine, nodes, [], name);
+      await assert.rejects(run(builtIn), { code: 'local_video_invalid_request' });
+      assert.deepEqual(calls, ['/object_info']);
+    });
+  }
+
+  test(engine + ' rejects a matching generator with an optional prompt before upload', async t => {
+    const { run, calls } = await fixture(t, engine, {
+      FreeVideoGenerate: { output: ['VIDEO'], input: { required: { model }, optional: { prompt: ['STRING'] } } },
+    }, [], 'FreeVideoGenerate');
+    await assert.rejects(run(builtIn), { code: 'local_video_invalid_request' });
+    assert.deepEqual(calls, ['/object_info']);
+  });
+
+  for (const reversed of [false, true]) {
+    test(engine + ' selects an image-capable alternative to a matching prompt-only generator' +
+      (reversed ? ' (reversed)' : ''), async t => {
+      const incompatible = { FreeVideoGenerate: promptOnly };
+      const compatible = { FreeVideoMiniMaxH3: generator({ first_frame: ['IMAGE'], model: ['STRING'] }) };
+      const nodes = reversed ? { ...compatible, ...incompatible } : { ...incompatible, ...compatible };
+      const { run, calls, prompts } = await fixture(t, engine, nodes, [], 'FreeVideoGenerate');
+      assert.equal((await run(builtIn)).modelId, builtIn);
+      assert.deepEqual(calls, ['/object_info', 'dispatch', '/upload/image', '/prompt', '/history/job', '/view']);
+      const node = Object.values(prompts[0]).find(n => n.class_type === 'FreeVideoMiniMaxH3');
+      assert.ok(node);
+      assert.equal(node.inputs.model, builtIn);
+      assert.deepEqual(node.inputs.first_frame, ['1', 0]);
+      assert.equal(Object.hasOwn(node.inputs, 'reference_image'), false);
+    });
+  }
+
+  for (const input of [undefined, { required: { model } }]) {
+    test(engine + ' preserves a legacy catalog ' + (input ? 'with only a checkpoint' : 'without inputs'), async t => {
+      const { run, calls, prompts } = await fixture(t, engine, {
+        FreeVideoGenerate: { output: ['VIDEO'], input },
+      });
+      assert.equal((await run(builtIn)).modelId, builtIn);
+      assert.deepEqual(calls, ['/object_info', 'dispatch', '/upload/image', '/prompt', '/history/job', '/view']);
+      const node = Object.values(prompts[0]).find(n => n.class_type === 'FreeVideoGenerate');
+      assert.ok(node);
+      assert.equal(node.inputs.model, input ? checkpoint : builtIn);
+      assert.deepEqual(node.inputs.first_frame, ['1', 0]);
+      assert.deepEqual(node.inputs.reference_image, ['1', 0]);
     });
   }
 }
