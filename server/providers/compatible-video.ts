@@ -21,7 +21,7 @@ import { readErrorBody } from './error-body.ts';
 import type { VideoGenerationRequest } from './video-request.ts';
 
 type Options = VideoGenerationRequest & { channel?: ProviderConfig; baseUrl: string; model: string; apiKey?: string; descriptor?: ModelDescriptor };
-type Job = { id?: string; status?: string; progress?: number; error?: unknown };
+type Job = { id?: string; status?: string; progress?: number; error?: unknown; usage?: { cost_usd?: unknown } };
 
 function videoSize(ratio = '16:9', resolution = '720p') {
   const side = /^(480|720|1080|1440|2160)p$/i.exec(resolution)?.[1];
@@ -415,7 +415,9 @@ async function lookupOpenAIVideo(opts: VideoLookup, id: string, ffmpeg: string, 
     }
     job = await lookupVideoJob(statusUrl, opts.apiKey, signal, 3000, 60_000, response => readJob(response, opts), opts.once);
   }
-  await opts.update('succeeded');
+  // Gateways may also report a cost in local currency. Only settle an explicit USD amount.
+  const cost = job.usage?.cost_usd;
+  await opts.update('succeeded', typeof cost === 'number' && Number.isFinite(cost) && cost >= 0 ? cost : undefined);
   const buffer = await download(statusUrl + '/content', opts.apiKey, signal);
   await validateMp4Buffer(buffer, ffmpeg, signal, false, { selfContained: edit });
   return buffer;

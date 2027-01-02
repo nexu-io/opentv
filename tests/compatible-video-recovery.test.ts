@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { resolveMediaBinaries } from '../server/media/ffmpeg.ts';
+import { computeUsageAnalytics } from '../server/projects/analytics.ts';
 import { clientProject, ProjectStore } from '../server/projects/store.ts';
 import { VideoPendingError, VideoRecoveryAccessError } from '../server/providers/errors.ts';
 import { createWorkflowProviderAdapter, ProviderService } from '../server/providers/store.ts';
@@ -238,3 +239,86 @@ for (const locked of [true, false]) {
     assert.equal((await order()).status, 'pending');
   });
 }
+
+test('openai-videos settles explicit USD usage once across a poll timeout and download retry', async t => {
+  const { calls, responses, run, recover, order, current, store } = await fixture(t);
+  const id = 'job/1';
+  const controller = new AbortController();
+  responses.push(() => {
+    controller.abort();
+    return Response.json({ id, status: 'queued', usage: { cost_usd: 9 } });
+  });
+  await assert.rejects(run(controller.signal));
+  assert.equal((await order()).taskId, id);
+  responses.push(new DOMException('poll timed out', 'TimeoutError'),
+    Response.json({ id, status: 'in_progress', usage: { cost_usd: 8 } }),
+    Response.json({ id, status: 'completed', usage: { cost: 3, currency: 'CNY', cost_usd: 0.375 } }),
+    new Response(null, { status: 503 }), new Response(mp4));
+  await assert.rejects(recover(), { name: 'TimeoutError' });
+  assert.equal((await recover()).status, 'pending');
+  assert.equal((await order()).actualCostUsd, undefined);
+  assert.equal((await current()).totalCostUsd, 0);
+  await assert.rejects(recover(), /download failed/);
+  assert.equal((await order()).status, 'succeeded');
+  assert.equal((await order()).actualCostUsd, 0.375);
+  assert.equal((await current()).totalCostUsd, 0.375);
+  assert.equal((await recover()).status, 'saved');
+  assert.equal((await recover()).status, 'saved');
+  assert.equal((await order()).take.costUsd, 0.375);
+  assert.equal((await current()).totalCostUsd, 0.375);
+  const usage = await computeUsageAnalytics(store);
+  assert.equal(usage.totalGenerations, 1);
+  assert.equal(usage.settledCostUsd, 0.375);
+  const status = 'GET ' + generic.baseUrl + '/videos/job%2F1';
+  assert.deepEqual(calls, ['POST ' + generic.baseUrl + '/videos', status, status, status, status + '/content', status + '/content']);
+});
+
+test('openai-videos returns the reported USD amount to callers without a receipt callback', async t => {
+  const { service, responses } = await fixture(t);
+  responses.push(Response.json({ id: 'job', status: 'completed', usage: { cost_usd: 0.25 } }), new Response(mp4));
+  const result = await service.generateVideo({ model: generic.model, providerId, prompt: 'Sea' });
+  assert.equal(result.estimatedCostUsd, 0.25);
+});
+
+for (const [raw, expected] of [['0.125', 0.125], ['0', 0], ['-1', undefined], ['"1"', undefined], ['1e400', undefined]] as const) {
+  test('openai-videos validates completed submission usage.cost_usd = ' + raw, async t => {
+    const { responses, run, order, current } = await fixture(t);
+    responses.push(new Response(`{"id":"job","status":"completed","usage":{"cost":2,"cost_usd":${raw}}}`), new Response(mp4));
+    const { job } = await run();
+    assert.equal(job.videoTask?.actualCostUsd, expected);
+    assert.equal(job.totalCostUsd, expected ?? 0);
+    assert.equal((await order()).actualCostUsd, expected);
+    assert.equal((await current()).totalCostUsd, expected ?? 0);
+  });
+}
+
+test('openai-videos saves both clips and keeps the previous project total on overflow', async t => {
+  const { responses, executor, store, project, canvas, node } = await fixture(t);
+  const workflow = executor();
+  for (const id of ['first', 'second']) {
+    responses.push(Response.json({ id, status: 'completed', usage: { cost_usd: 1e308 } }), new Response(mp4));
+    const { job } = await workflow.runNode(project.id, canvas.id, node.id, { requiredProviderId: providerId, idempotencyKey: id });
+    assert.equal(job.status, 'completed');
+  }
+
+  const fresh = new ProjectStore(store.projectsRoot);
+  assert.deepEqual((await fresh.listProjects()).map(p => [p.id, p.totalCostUsd]), [[project.id, 1e308]]);
+  const reopened = await fresh.getProject(project.id);
+  assert.equal(reopened.totalCostUsd, 1e308);
+  assert.deepEqual(reopened.videoOrders?.map(o => [o.taskId, o.status, o.actualCostUsd]), [
+    ['first', 'saved', 1e308], ['second', 'saved', 1e308],
+  ]);
+  const saved = await fresh.getCanvas(project.id, canvas.id);
+  const takes = saved.nodes.find(n => n.id === node.id)?.data.takeHistory;
+  assert.deepEqual(takes?.map(take => take.outputAssets?.length), [1, 1]);
+});
+
+test('openai-videos ignores usage on terminal failure', async t => {
+  const { responses, run, order, current, recover, calls } = await fixture(t);
+  responses.push(Response.json({ id: 'job', status: 'failed', usage: { cost_usd: 1 } }));
+  await assert.rejects(run(), /Compatible video failed/);
+  assert.equal((await recover()).status, 'failed');
+  assert.equal((await order()).actualCostUsd, undefined);
+  assert.equal((await current()).totalCostUsd, 0);
+  assert.deepEqual(calls, ['POST ' + generic.baseUrl + '/videos']);
+});

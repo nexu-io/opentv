@@ -2922,7 +2922,7 @@ export class ProviderService {
         ...req, beforeDispatch, channel: provider, providerId: provider.id, baseUrl: provider.baseUrl, apiKey: provider.apiKey, model: model.id, descriptor: model,
       }, this.compatibleVideoTasks);
       const outputs = await saveOutputIfRequested(result.outputs, req.saveToPath);
-      return { modelId: model.id, providerId: provider.id, predictionId: result.predictionId, estimatedCostUsd: 0, outputs };
+      return { modelId: model.id, providerId: provider.id, predictionId: result.predictionId, estimatedCostUsd: result.actualCostUsd ?? 0, outputs };
     }
 
     if (provider.kind !== 'opendesign-account') {
