@@ -1,3 +1,4 @@
+import { isRunpodQueue, runpodEndpoint, runpodModel, runpodSize } from './runpod.ts';
 import { isArkProvider } from './compatible-provider.ts';
 import { canonicalizeImageMode } from './model-capabilities.ts';
 import type { CompatibleModelDeclaration, ModelDescriptor } from './types.ts';
@@ -107,6 +108,14 @@ export function compatibleImageSpec(
     if (descriptor && (descriptor.available === false || descriptor.modality !== 'image' ||
         descriptor.providerKind !== 'openai-compatible' || descriptor.providerId !== providerId)) {
       return { error: 'Image model unavailable on this endpoint.' };
+    }
+    if (isRunpodQueue(baseUrl) || descriptor?.compatible?.protocol === 'runpod-comfyui') {
+      const size = runpodSize(ratio, params.resolution);
+      if (!runpodEndpoint(baseUrl) || model !== runpodModel || required !== 'text-to-image' || !size ||
+          background === 'transparent' || (descriptor && descriptor.compatible?.protocol !== 'runpod-comfyui')) {
+        return { error: 'Select the configured RunPod text-to-image workflow and a supported 1K ratio.' };
+      }
+      return { size };
     }
     const fallback = standardImageFeatures(model);
     const modes = descriptor?.supportedModes ?? fallback.supportedModes;
