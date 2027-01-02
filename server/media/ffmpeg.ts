@@ -195,18 +195,14 @@ function clipSpan(
   let v = Math.min(Math.max(0, pic + (p.videoStartSec ?? 0) - t0) / s, req ?? Infinity), a = v, n: number | undefined;
   const ad = streamEnd(p.audioDurationSec, p.audioStartSec, p.durationSec);
   const kt = keep && p.hasAudio && c.muted !== true && !hasTr && (tr !== undefined || nonFinal);
-  if (kt && ad > 0) {
-    a = Math.max(v, Math.min(Math.max(0, ad - t0) / s, req ?? Infinity));
-    if (tr !== undefined) v = a;
-  }
+  if (kt && ad > 0) a = Math.max(v, Math.min(Math.max(0, ad - t0) / s, req ?? Infinity));
   // Round cumulative cuts so fractional holds carry over instead of drifting.
   if (st && a > 0 && (tr !== undefined || (kt && a > v + 0.002))) {
     const f0 = Math.round(st.t * st.f);
     st.t += a;
     a = (n = Math.max(1, Math.round(st.t * st.f) - f0)) / st.f;
-    if (tr !== undefined) v = a;
   }
-  return [v, a, n];
+  return [tr !== undefined ? a : v, a, n];
 }
 
 export async function buildEditorSrt(
@@ -231,7 +227,7 @@ export async function buildEditorSrt(
     const d = p && clipSpan(c, p, options?.keepClipAudio === true, hasTr, i + 1 < clips.length, st);
     if (p && d && d[1] > 0) { sourceProbes.set(f, p); durs.push(d[1]); }
     else {
-      const fb = c.durationSec && c.durationSec > 0 ? c.durationSec : shots[i]?.durationSec;
+      const fb = c.durationSec && c.durationSec > 0 ? Math.max(c.durationSec, 1 / st.f) : shots[i]?.durationSec;
       if (!fb || fb <= 0) throw new Error(`Cannot determine duration for subtitle clip ${i + 1}`);
       durs.push(fb);
     }
@@ -487,7 +483,7 @@ function resolveFilterPreset(preset?: string): string | null {
 function clipVf(clip: StitchClipInput, w: number, h: number, fps: number, spd: number, fr?: number): string {
   const parts = [
     ...(spd !== 1 ? [`setpts=PTS/${spd.toFixed(4)}`] : []),
-    `fps=${fps}${fr ? ':start_time=0' : ''}`,
+    `fps=${fps}${fr ? ':start_time=0:eof_action=pass' : ''}`,
     ...(fr ? ['tpad=stop_mode=clone:stop=-1', `trim=end_frame=${fr}`] : []),
     `scale=${w}:${h}:force_original_aspect_ratio=decrease,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1`,
   ];
@@ -524,28 +520,31 @@ export async function stitchClips(options: StitchOptions): Promise<StitchResult>
   const staged = path.join(tmp, 'final.mp4'), srtPath = path.join(tmp, 'subtitles.srt');
   let keepBk = false;
   try {
-    const segs: string[] = [], st = { f: fps, t: 0 };
+    const segs: string[] = [], st = { f: fps, t: 0 }, segmentArgs = ['-y', '-abort_on', 'empty_output_stream'];
     for (let i = 0; i < options.clips.length; i++) {
       options.signal?.throwIfAborted();
       options.onProgress?.(30 + Math.floor(45 * i / options.clips.length));
       const clip = options.clips[i], abs = path.resolve(clip.path), seg = path.join(tmp, `seg-${String(i).padStart(3, '0')}.mp4`);
       if (IMAGE_EXTENSIONS.has(path.extname(abs).toLowerCase())) {
         const d = String(Math.max(0.5, clip.durationSec ?? 3));
-        await enc(['-y', '-loop', '1', '-t', d, '-i', abs, '-f', 'lavfi', '-t', d, '-i', 'anullsrc=channel_layout=stereo:sample_rate=44100',
+        await enc([...segmentArgs, '-loop', '1', '-t', d, '-i', abs, '-f', 'lavfi', '-t', d, '-i', 'anullsrc=channel_layout=stereo:sample_rate=44100',
           '-vf', clipVf(clip, w, h, fps, 1), ...vArgs, '-pix_fmt', 'yuv420p', ...aacArgs, '-shortest', seg]);
         segs.push(seg); continue;
       }
       const p = options.sourceProbes?.get(abs) ?? await probeMedia(abs, options.signal);
       if (!p.hasVideo) throw new Error(`Input clip has no video stream: ${abs}`);
       const spd = clip.speed !== undefined && Number.isFinite(clip.speed) ? Math.max(0.5, Math.min(2, clip.speed)) : 1;
-      const args = ['-y'];
-      if (clip.trimStartSec && clip.trimStartSec > 0) args.push('-ss', String(clip.trimStartSec));
+      const [, sec, fr] = clipSpan(clip, p, keepA, hasTr, i + 1 < options.clips.length, st) ?? [0, 0, undefined];
+      const args = [...segmentArgs], start = clip.trimStartSec ?? 0;
+      // A seek inside the final frame would discard it. Never rewind a seek past EOF.
+      const end = streamEnd(p.videoDurationSec, p.videoStartSec);
+      const seek = fr === 1 && p.fps && start < end ? Math.min(start, end - 1 / p.fps) : start;
+      if (seek > 0) args.push('-ss', String(seek));
       const trimSrc = clip.trimEndSec !== undefined && clip.trimEndSec > 0 ? Math.max(0.2, clip.trimEndSec - (clip.trimStartSec ?? 0)) : undefined;
       if (trimSrc !== undefined) args.push('-t', String(trimSrc));
       args.push('-i', abs);
       const req = trimSrc !== undefined ? trimSrc / spd : clip.durationSec && clip.durationSec > 0 ? clip.durationSec : undefined;
       const useOrig = keepA && p.hasAudio && clip.muted !== true;
-      const [, sec, fr] = clipSpan(clip, p, keepA, hasTr, i + 1 < options.clips.length, st) ?? [0, 0, undefined];
       if (!useOrig) args.push('-f', 'lavfi', '-t', String(fr ? sec : Math.max(0.5, req ?? (p.durationSec || 5) / spd)), '-i', 'anullsrc=channel_layout=stereo:sample_rate=44100');
       if (trimSrc === undefined && !fr && req !== undefined) args.push('-t', String(req));
       args.push('-vf', clipVf(clip, w, h, fps, spd, fr));
@@ -645,6 +644,7 @@ export async function stitchClips(options: StitchOptions): Promise<StitchResult>
     options.onProgress?.(95);
     await enc(['-y', '-i', cur, '-map', '0', '-c', 'copy', ...await sidecarMetadata(srtOut ? srtPath : undefined), staged]);
     const fp = await probeMedia(staged, options.signal);
+    if (!fp.hasVideo) throw new Error('Stitched output has no video stream');
     keepBk = await publishStitch(staged, options.outputPath, srtOut ? srtPath : undefined, ffprobe, options.signal, ffmpeg, s => { fp.sizeBytes = s; }) === 'keep-staging';
     return { outputPath: options.outputPath, ...(srtOut ? { srtPath: srtOut } : {}), durationSec: fp.durationSec, width: fp.width || w, height: fp.height || h, sizeBytes: fp.sizeBytes ?? 0, hasAudio: fp.hasAudio };
   } catch (e) {
