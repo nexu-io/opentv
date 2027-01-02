@@ -72,7 +72,7 @@ export function executionEntries(canvas: CanvasDocument, node: CanvasNode) {
 // connections or the selected upstream take must invalidate the previous result.
 export async function captureRunInputs(store: ProjectStore, project: ProjectMetadata, canvas: CanvasDocument, node: CanvasNode,
   canAccessProject: ProjectAccess | undefined, plannedUpstreamNodeIds?: ReadonlySet<string>,
-  model?: ModelDescriptor) {
+  model?: ModelDescriptor, cacheOnly = false) {
   const { takeHistory, activeTakeIndex, lastCostUsd, outputAssets, outputText, ...inputs } = node.data;
   for (const key of transientExecutionKeys) delete inputs[key];
   const incoming = canvas.edges.filter(edge => edge.target === node.id).map(edge => {
@@ -85,7 +85,7 @@ export async function captureRunInputs(store: ProjectStore, project: ProjectMeta
   const text = upstreamTextParts(entries, plannedUpstreamNodeIds, node.type, canvas);
   const instructions = text.length > 1 || entries.some(({ source }) => node.type === 'image' && source.type === 'script')
     ? text : undefined;
-  canvas = await localizeTemplateInputs(store, project, canvas, node, plannedUpstreamNodeIds, canAccessProject, undefined, model);
+  canvas = await localizeTemplateInputs(store, project, canvas, node, plannedUpstreamNodeIds, canAccessProject, undefined, model, cacheOnly);
   const files: string[] = [];
   const images = new Set<string>();
   for (const ref of collectConsumedNodeMediaRefs(canvas, node, { entities: project.entities, plannedUpstreamNodeIds, model })) {

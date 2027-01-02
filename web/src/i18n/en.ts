@@ -14,6 +14,18 @@ import { enStageActors, enStageRecording } from './stage3d.ts';
 import { openskydiveEn, voiceCompanionEn, voiceLauncherEn } from './openskydive.ts';
 import { BRAND } from '../../../shared/brand.ts';
 export const en = {
+  falOrder: {
+    history: 'Recovered to history. Your current video is unchanged.',
+    needsReview: 'Check the original Fal task. Starting another generation may incur a second charge.',
+    unknown: 'Fal submission unconfirmed. Check your Fal history before starting another generation.',
+    pending: 'A Fal generation is still pending. Check it before ordering another video.',
+    ready: 'Fal finished generating the video. Retrieve it to finish saving.',
+    replace: 'Create a new video',
+    confirm: 'The original Fal task may still be billable. Submit one new generation with the current settings?',
+    release: 'Unlink task',
+    releaseWarning: 'This will not cancel or resubmit the original task. Future runs can create a paid order. You can still check a task with an ID in Jobs.',
+    released: 'Task unlinked. No new request was sent.',
+  },
   agentNoLongerSelectable: 'This Agent can no longer be selected',
   cannotSetDefaultAgent: 'Cannot be set as the default Agent',
   canvasGroup: {
