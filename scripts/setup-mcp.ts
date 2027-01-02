@@ -234,6 +234,7 @@ async function main(): Promise<void> {
       home: opts.home,
       projectsDir: opts.projectsDir,
       session, endpoint: opts.endpoint ?? session?.endpoint,
+      explicitEndpoint: Boolean(opts.endpoint?.trim()),
       installSkills: opts.installSkills,
       dryRun: opts.dryRun,
     });
