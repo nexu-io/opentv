@@ -7,7 +7,7 @@ import { isVideoEditOrder, workflowEditOrders } from '../../shared/video-order-i
 import { fluxVideo, type VideoUpscaleReview } from '../../shared/video-upscale.ts';
 import { referencePlan, upstreamTextParts, withReferenceDependencies } from '../../shared/canvas-inputs.ts';
 import { referenceProtocol, unsupportedReferenceOptions, type ReferenceReview } from '../../shared/video-references.ts';
-import { openDesignImageRequest } from '../providers/opendesign.ts';
+import { prepareOpenDesignImageRequest } from '../providers/opendesign.ts';
 import type { ProviderService } from '../providers/store.ts';
 import type { UpscaleReview } from '../../shared/runway.ts';
 import { isTemplateMedia } from '../../shared/media-refs.ts';
@@ -139,11 +139,12 @@ export async function verifiedLegacyFingerprint(store: ProjectStore, project: Pr
   const recovered = submitted.length > 0 && item.status === 'saved';
   if (item.status !== 'unknown' && item.status !== 'submitted' && !rejected && !recovered) return;
   const { data } = node;
-  const { endpoint, payload } = await openDesignImageRequest({
+  const requestFor = await prepareOpenDesignImageRequest({
     model: batch.model, prompt: imageRequestPrompt(data, prompt, mode),
     aspectRatio: imageAspectRatio(data.aspectRatio, project.aspectRatio),
     resolution: data.resolution, background: data.imageBackground,
-  }, item.uploaded, { workspaceId: batch.workspaceId });
+  }, { workspaceId: batch.workspaceId });
+  const { endpoint, payload } = requestFor(item.uploaded);
   if (item.endpoint === endpoint && digest(payload) === item.requestFingerprint) return { key, prompt };
 }
 

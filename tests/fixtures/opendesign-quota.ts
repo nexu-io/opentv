@@ -48,6 +48,7 @@ export async function createQuotaFixture(t: TestContext, opts: QuotaFixtureOptio
   let taskSeq = 0;
 
   const state = {
+    imageEdits: false,
     workspace: 'ws_team',
     videoQuota: opts.videoQuota ?? 1,
     activeVideoTasks: new Set<string>(),
@@ -189,7 +190,7 @@ export async function createQuotaFixture(t: TestContext, opts: QuotaFixtureOptio
             model: 'nano-banana-3',
             kind: 'image',
             display_name: 'Nano Banana 3',
-            capabilities: { edits: true },
+            capabilities: { edits: true, ...(state.imageEdits && { max_input_images: 2 }) },
             enabled: true,
           },
         ],

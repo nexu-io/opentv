@@ -1857,6 +1857,7 @@ export class WorkflowExecutor {
     const account = images && (!!pending || await images.accountImage(this.providers, effectiveNode,
       requiredProviderId, options.signal, validationContext).catch(preflightFailure));
     const imageFingerprint = account && reviewInputs ? reviewFingerprint(reviewInputs) : '';
+    const storyboard = account && images ? images.storyboardFingerprint(canvas, effectiveNode) : undefined;
     let changedImage = false;
     let imageInputs = !pending && !accepted && (effectiveNode.type === 'video' || effectiveNode.type === 'image')
       ? imageInputSnapshot(canvas, effectiveNode, project.entities, reviewInputs?.imageDigest) : undefined;
@@ -2064,10 +2065,11 @@ export class WorkflowExecutor {
         if (account) {
           if (guarded && !pending) await images.settleImageReceipt(file, current, receipt);
           const batchKey = verified?.batchKey ?? imageFingerprint;
-          changedImage = !!pending && pending.inputFingerprint !== batchKey;
+          changedImage = !!pending && (pending.inputFingerprint !== batchKey ||
+            (pending.storyboardFingerprint !== undefined && pending.storyboardFingerprint !== storyboard));
           if (pending && !changedImage && verified?.submittedPrompt !== undefined) combinedPrompt = verified.submittedPrompt;
           batch = new images.ImageBatch(file, current, requestedCount, batchKey,
-            manualMedia, jobId, guarded ? receipt.completionDigest : undefined, pending, choice?.action === 'all');
+            manualMedia, jobId, guarded ? receipt.completionDigest : undefined, pending, choice?.action === 'all', storyboard);
           if (!pending) batch.rememberExpand(validationContext.expandInput?.expand);
           else validationContext.expandInput = await submittedExpand(this.store, project.id, pending.expand, options.canAccessProject);
         } else if ((choice && choice.action !== 'all') || images.imageState(project.rootDir, canvas.id, current)?.unknown) {
@@ -2267,10 +2269,7 @@ export class WorkflowExecutor {
           updatePatch.scriptShots = parsed.shots;
         }
       } else if (effectiveNode.type === 'image') {
-        const imageMode = normalizeImageMode(
-          effectiveNode.data.mode,
-          effectiveNode.data.model,
-        );
+        const imageMode = normalizeImageMode(effectiveNode.data.mode, effectiveNode.data.model);
         const requestedModel = effectiveNode.data.model?.trim() || undefined;
         usedModel = requestedModel;
         const aspectRatio = validationContext.aspectRatio;

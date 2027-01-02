@@ -235,9 +235,15 @@ async function useMainFingerprint({ args, store, project }: Awaited<ReturnType<t
     return [edge, data.activeTakeIndex, data.outputText, data.outputAssets, data.prompt];
   });
   const legacy = createHash('sha256').update(JSON.stringify([...args, inputs, wires, aspectRatio, entities, lock, files])).digest('hex');
-  const db = new DatabaseSync(imageLedger(project.rootDir, args[1], args[2]));
+  const file = imageLedger(project.rootDir, args[1], args[2]);
+  const [batch] = readImageBatches(file);
+  batch.inputFingerprint = legacy;
+  // Legacy ledgers had only the batch fingerprint.
+  delete batch.storyboardFingerprint;
+  for (const item of batch.items) delete item.inputFingerprint;
+  const db = new DatabaseSync(file);
   try {
-    db.prepare("UPDATE batches SET data=json_set(data,'$.inputFingerprint',?)").run(legacy);
+    db.prepare('UPDATE batches SET data=? WHERE id=?').run(JSON.stringify(batch), batch.id);
   } finally { db.close(); }
   return legacy;
 }

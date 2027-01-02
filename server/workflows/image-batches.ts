@@ -18,6 +18,7 @@ type Attempt = {
   status: 'unsubmitted' | 'unknown' | 'submitted' | 'saved' | 'failed';
   endpoint?: string;
   requestFingerprint?: string;
+  inputFingerprint?: string;
   uploaded?: string[];
   firstSubmittedAt?: number;
   taskId?: string;
@@ -29,6 +30,8 @@ type Batch = Scope & {
   warnedFor?: string; jobId: string; operation?: string;
   operations?: string[];
   staleRecoveryTake?: string;
+  mismatchedRecovery?: true;
+  storyboardFingerprint?: string;
   expand?: ImageExpand;
 };
 export type { Batch as ImageOrder };
@@ -105,6 +108,9 @@ export function reconcile(file: string, node: CanvasNode, locked = false) {
   const [raw] = readRows(file, true);
   if (raw === undefined) return;
   const last: Batch = JSON.parse(raw);
+  // Earlier writers set the flag as soon as polling began, even if no take was saved.
+  if (last.mismatchedRecovery && last.items.some(item =>
+    item.status !== 'saved' && last.staleRecoveryTake === 'take-' + item.key)) delete last.mismatchedRecovery;
   for (const item of last.items) {
     if (!unresolved(item)) continue;
     const assets = attached(node, item);
@@ -136,7 +142,16 @@ function markSaved(batch: Batch, item: Item, assets: AssetRef[]) {
   if (outputs.length) {
     item.status = 'saved';
     item.outputs = outputs;
+    if (item.inputFingerprint !== undefined && item.inputFingerprint !== batch.inputFingerprint) {
+      batch.mismatchedRecovery = true;
+    }
   }
+}
+
+export function mismatchedRecovery(batch: Batch) {
+  return batch.mismatchedRecovery || batch.items.some(item => item.status === 'saved' && (item.inputFingerprint !== undefined
+    ? item.inputFingerprint !== batch.inputFingerprint
+    : batch.staleRecoveryTake === 'take-' + item.key));
 }
 
 export function imageState(root: string, canvasId: string, node: CanvasNode) {
@@ -216,6 +231,8 @@ export class ImageBatch {
   private readonly file: string;
   private readonly node: CanvasNode;
   private readonly batch: Batch;
+  private readonly inputFingerprint: string;
+  private readonly legacyStoryboard?: boolean;
   private receiptPending = false;
   readonly start: number;
   readonly historyOnly: boolean;
@@ -223,10 +240,11 @@ export class ImageBatch {
   private current?: Item;
 
   constructor(file: string, node: CanvasNode, total: number, inputFingerprint: string, manual: boolean,
-    jobId: string, operation?: string, expected?: Batch, restart = false) {
+    jobId: string, operation?: string, expected?: Batch, restart = false, storyboardFingerprint?: string) {
     if (!Number.isInteger(total) || total < 1 || total > 4) throw new Error('Invalid image count.');
     this.file = file;
     this.node = node;
+    this.inputFingerprint = inputFingerprint;
     const previous = reconcile(file, node, true);
     const last = previous?.batch;
     const pending = last?.items.find(unresolved);
@@ -235,7 +253,8 @@ export class ImageBatch {
     const lookup = pending?.status === 'submitted';
     if ((lookup ? last?.id : undefined) !== expected?.id) throw new Error('Image order changed. Check the latest result.');
     if (!lookup && !inputFingerprint) throw new Error('Cannot verify the image inputs.');
-    const same = last && last.inputFingerprint === inputFingerprint && last.total === total;
+    const sameStoryboard = !last?.storyboardFingerprint || last.storyboardFingerprint === storyboardFingerprint;
+    const same = last && sameStoryboard && last.inputFingerprint === inputFingerprint && last.total === total;
     if (pending?.status === 'unknown' && last) {
       if (!manual) throw unknownImageOrder();
       if (!same && last.warnedFor !== inputFingerprint) {
@@ -260,21 +279,29 @@ export class ImageBatch {
       if (!lookup && this.missingPrior) {
         throw new Error('An earlier image is missing from the canvas. Check its version or change the prompt to start over.');
       }
+      if (!lookup && mismatchedRecovery(last)) {
+        throw new Error('A recovered image does not match the current instructions. Keep the recovered images or change the prompt to start a new order.');
+      }
       // The pending receipt has one owner, but every caller that continued this batch must remain deduplicated.
       const operations = new Set(last.operations);
       if (last.operation) operations.add(last.operation);
       if (same && operation) operations.add(operation);
       last.operations = [...operations];
       if (!lookup) {
+        this.legacyStoryboard = !!storyboardFingerprint && !last.storyboardFingerprint && next.index > 0;
         last.jobId = jobId;
         last.operation = operation;
+      } else {
+        // prepare() persists this lookup for crash reconciliation. Only a saved take counts.
+        next.inputFingerprint = sameStoryboard ? inputFingerprint : digest(JSON.stringify([inputFingerprint, storyboardFingerprint]));
       }
       last.staleRecoveryTake = lookup && (!same || this.missingPrior) ? 'take-' + next.key : undefined;
       return;
     }
     const id = randomUUID();
     this.start = 0;
-    this.batch = { id, jobId, operation, operations: operation ? [operation] : [], total, inputFingerprint, accountHash: '', model: '',
+    this.batch = { id, jobId, operation, operations: operation ? [operation] : [], total,
+      inputFingerprint, storyboardFingerprint, accountHash: '', model: '',
       items: Array.from({ length: total }, (_, i) => fresh(id, i)) };
   }
 
@@ -342,6 +369,15 @@ export class ImageBatch {
     };
     return {
       model: batch.model, taskId: item.taskId, uploaded: replay ? item.uploaded : undefined,
+      // Legacy lookup takes can have an empty prompt even for a nonempty request.
+      // Rebuild the original bytes with the saved reference IDs before uploading anything.
+      verifyLegacy: !replay && this.legacyStoryboard && index === this.start ? (body: (uploaded: string[]) => string) => {
+        for (const prior of batch.items.slice(0, index)) {
+          if (!prior.uploaded || prior.requestFingerprint !== digest(body(prior.uploaded))) {
+            throw new Error('The saved image request does not match the current storyboard. Start a new order.');
+          }
+        }
+      } : undefined,
       prepare: (scope: Scope, model: string) => {
         if (!scope.accountHash || (batch.accountHash && (batch.accountHash !== scope.accountHash ||
             batch.workspaceId !== scope.workspaceId || batch.model !== model))) {
@@ -362,7 +398,14 @@ export class ImageBatch {
           return;
         }
         if (item.status !== 'unsubmitted') throw new Error('Image already submitted.');
-        persist({ endpoint, uploaded, requestFingerprint, firstSubmittedAt: Date.now(), status: 'unknown' });
+        persist({
+          endpoint,
+          uploaded,
+          requestFingerprint,
+          inputFingerprint: this.inputFingerprint,
+          firstSubmittedAt: Date.now(),
+          status: 'unknown',
+        });
       },
       accepted: (taskId: string) => {
         if (typeof taskId !== 'string' || !taskId.trim()) throw unknownImageOrder();
@@ -378,7 +421,8 @@ export class ImageBatch {
           return;
         }
         if (cost || (replay && !item.taskId)) throw unknownImageOrder();
-        persist({ status: 'failed' });
+        batch.staleRecoveryTake = undefined;
+        persist({ status: 'failed', inputFingerprint: batch.inputFingerprint });
       },
     };
   }
