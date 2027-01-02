@@ -117,8 +117,12 @@ function modelOptions(node: unknown, key: string) {
   if (!Array.isArray(field)) return;
   const choices = field[0] === 'COMBO' ? field[1]?.options : field[0];
   if (field[0] === 'STRING') return { freeText: true };
-  if (Array.isArray(choices) && choices.every(value => typeof value === 'string' && value.trim())) {
-    return { choices: choices as string[] };
+  if (Array.isArray(choices) && choices.every(value => typeof value === 'string')) {
+    // ComfyUI and FreeVideo dropdowns often include a blank placeholder.
+    // That entry is not a checkpoint, and it should not hide the rest of the list.
+    const listed = choices.filter(value => value.trim());
+    // An empty list still means the loader advertised no checkpoints.
+    if (listed.length || !choices.length) return { choices: listed };
   }
 }
 
@@ -212,7 +216,7 @@ export async function comfyVideoPlan(base: string, headers: Record<string, strin
       const candidate = planGenerator(nodes, freeVideoNode, model, images);
       if (!model || (candidate.listed && candidate.inputsKnown)) return candidate.plan;
       if (!candidate.listed && (best || firstError)) {
-        // A single-socket node's checkpoint list says nothing about another
+        // An excluded node's checkpoint list says nothing about another
         // generator that can accept the shared image with a STRING or default model.
         if (candidate.choices || (firstError?.code === 'local_video_engine_not_ready' && !images?.sharedFirst)) continue;
         // ComfyUI drops undeclared literals. Only a FreeVideo STRING field gets
@@ -225,7 +229,7 @@ export async function comfyVideoPlan(base: string, headers: Record<string, strin
       firstError ??= error;
     }
   }
-  if (best) return best.plan;
+  if (best && !(images?.sharedFirst && firstError && !best.listed && best.choices)) return best.plan;
   throw firstError;
 }
 
@@ -275,9 +279,9 @@ function planGenerator(catalog: ComfyObjectInfo | undefined, freeVideoNode: stri
     throw new LocalVideoError('invalid_request', undefined, imageSlots.find(name => images[name]));
   }
   const checkpoint = match ?? fallback;
-  // Only adapt a shared input when the node can take the proposed checkpoint.
+  // Require a shared-image node's dropdown to include the proposed checkpoint.
   // Generic dropdown entries can leave model resolution inconclusive.
-  if (omitImage && choices && !choices.includes(checkpoint)) {
+  if (images?.sharedFirst && inputsKnown && choices && !choices.includes(checkpoint)) {
     throw new LocalVideoError('model', undefined, 'MiniMax H3 REF2VA');
   }
   const modelSlot = catalog && images && !freeVideoNode ? loaderModelSlot(catalog) : 0;

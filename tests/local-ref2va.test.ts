@@ -113,6 +113,40 @@ for (const engine of ['comfyui', 'freevideo']) {
     assert.deepEqual(calls, ['/object_info']);
   });
 
+  for (const choices of [['', 'other'], ['other', '']]) {
+    const order = choices[0] === '' ? 'blank first' : 'blank last';
+    test(engine + ' stops before upload when a shared-image dropdown excludes Ref2VA with a ' + order, async t => {
+      const { run, calls } = await fixture(t, engine, {
+        FreeVideoGenerate: generator({ ...shared, model: [choices] }),
+      }, [], 'FreeVideoGenerate');
+      await assert.rejects(run(builtIn), { code: 'local_video_engine_not_ready' });
+      assert.deepEqual(calls, ['/object_info']);
+    });
+  }
+
+  test(engine + ' keeps a listed Ref2VA checkpoint when the dropdown also has a blank entry', async t => {
+    const { run, calls, prompts } = await fixture(t, engine, {
+      FreeVideoGenerate: generator({ ...shared, model: [['', 'MiniMax-H3-Ref2VA']] }),
+    });
+    assert.equal((await run(builtIn)).modelId, builtIn);
+    assert.deepEqual(calls, ['/object_info', 'dispatch', '/upload/image', '/prompt', '/history/job', '/view']);
+    const node = Object.values(prompts[0]).find(n => n.class_type === 'FreeVideoGenerate');
+    assert.ok(node);
+    assert.equal(node.inputs.model, 'MiniMax-H3-Ref2VA');
+  });
+
+  test(engine + ' keeps a compatible fallback when another dropdown excludes Ref2VA with a blank entry', async t => {
+    const { run, calls, prompts } = await fixture(t, engine, {
+      FreeVideoGenerate: generator({ ...shared, model: [['', 'other']] }),
+      FreeVideoMiniMaxH3: generator({ ...shared, model: ['STRING'] }),
+    });
+    assert.equal((await run(builtIn)).modelId, builtIn);
+    assert.deepEqual(calls, ['/object_info', 'dispatch', '/upload/image', '/prompt', '/history/job', '/view']);
+    const node = Object.values(prompts[0]).find(n => n.class_type === 'FreeVideoMiniMaxH3');
+    assert.ok(node);
+    assert.equal(node.inputs.model, builtIn);
+  });
+
   for (const id of aliases) {
     test(engine + ' requires both sockets for a registered ' + id + ' model', async t => {
       const { run, calls } = await fixture(t, engine, {
