@@ -117,8 +117,18 @@ function modelOptions(node: unknown, key: string) {
   if (!Array.isArray(field)) return;
   const choices = field[0] === 'COMBO' ? field[1]?.options : field[0];
   if (field[0] === 'STRING') return { freeText: true };
-  if (Array.isArray(choices) && choices.every(value => typeof value === 'string' && value.trim())) {
-    return { choices: choices as string[] };
+  // A dropdown entry that is not a string is not a checkpoint. Treat the
+  // field as an empty list so it is not mistaken for an omitted model.
+  if (Array.isArray(choices) && choices.some(value => typeof value !== 'string')) {
+    return { choices: [], emptyList: true };
+  }
+  if (Array.isArray(choices) && choices.every(value => typeof value === 'string')) {
+    // ComfyUI and FreeVideo dropdowns often include a blank placeholder.
+    // That entry is not a checkpoint, and it should not hide the rest of the list.
+    const listed = choices.filter(value => value.trim());
+    // A list of only blank entries still means the loader advertised no checkpoints.
+    // An empty list is different: the loader named no entries at all.
+    return { choices: listed, emptyList: choices.length === 0 };
   }
 }
 
@@ -205,16 +215,38 @@ export async function comfyVideoPlan(base: string, headers: Record<string, strin
   // Keep the existing preference, but check the other graphs before reporting a missing node.
   // Only plan against this catalog. Never retry a submitted job.
   let firstError: LocalVideoError | undefined;
+  let emptyMiss: LocalVideoError | undefined;
+  let modelMiss: LocalVideoError | undefined;
+  let missedModel = false;
+  let blankMiss = false;
   let best: GeneratorPlan | undefined;
   const nodes = complete ? catalog as ComfyObjectInfo : undefined;
   for (const freeVideoNode of generators) {
     try {
       const candidate = planGenerator(nodes, freeVideoNode, model, images);
+      // An empty dropdown advertised no checkpoint. Keep looking so a later
+      // STRING field can still take the request, and reject if none can.
+      if (candidate.choices && candidate.choices.length === 0) {
+        // Do not record this as firstError. A later unlisted STRING field is
+        // still eligible, and an earlier miss would skip it.
+        const variant = builtInVideoVariant(model);
+        emptyMiss ??= new LocalVideoError('model', undefined, variant ? 'MiniMax H3 ' + variant.toUpperCase() : undefined);
+        // A list with no entries is a miss. A blank placeholder is not, so a
+        // later generic dropdown can still take the request.
+        if (candidate.emptyList) missedModel = true;
+        else blankMiss = true;
+        continue;
+      }
+      // A generator that declares a prompt and no image input cannot take
+      // this request. Legacy catalogs that omit prompt metadata still can.
+      if (candidate.missingImage && (firstError || missedModel || blankMiss)) continue;
       if (!model || (candidate.listed && candidate.inputsKnown)) return candidate.plan;
-      if (!candidate.listed && (best || firstError)) {
-        // A single-socket node's checkpoint list says nothing about another
+      if (!candidate.listed && (best || firstError || missedModel)) {
+        // An excluded node's checkpoint list says nothing about another
         // generator that can accept the shared image with a STRING or default model.
-        if (candidate.choices || (firstError?.code === 'local_video_engine_not_ready' && !images?.sharedFirst)) continue;
+        if (candidate.choices) continue;
+        // A later STRING field or a generator with no model list can still
+        // take the request after an earlier dropdown missed.
         // ComfyUI drops undeclared literals. Only a FreeVideo STRING field gets
         // the custom ID here. An unlisted standard loader uses its built-in default.
         if (!builtInVideoVariant(model) && !(freeVideoNode && candidate.freeText)) continue;
@@ -222,11 +254,17 @@ export async function comfyVideoPlan(base: string, headers: Record<string, strin
       if (!best || preferGenerator(candidate, best)) best = candidate;
     } catch (error) {
       if (!(error instanceof LocalVideoError)) throw error;
-      firstError ??= error;
+      // A shared-image miss still blocks an unlisted fallback. A non-shared
+      // miss should leave a later STRING field eligible.
+      if (images?.sharedFirst || error.code !== 'local_video_engine_not_ready') firstError ??= error;
+      else {
+        modelMiss ??= error;
+        missedModel = true;
+      }
     }
   }
-  if (best) return best.plan;
-  throw firstError;
+  if (best && !(images?.sharedFirst && firstError && !best.listed && best.choices)) return best.plan;
+  throw firstError ?? modelMiss ?? emptyMiss;
 }
 
 type GeneratorPlan = ReturnType<typeof planGenerator>;
@@ -263,25 +301,28 @@ function planGenerator(catalog: ComfyObjectInfo | undefined, freeVideoNode: stri
   if (output.native && output.video < 0 && !catalog?.CreateVideo && !catalog?.VHS_VideoCombine) {
     throw new LocalVideoError('node', undefined, 'CreateVideo');
   }
-  const { choices, freeText } = modelOptions(catalog?.[loader], freeVideoNode ? 'model' : 'model_name') ?? {};
+  const { choices, freeText, emptyList } = modelOptions(catalog?.[loader], freeVideoNode ? 'model' : 'model_name') ?? {};
   const fallback = freeVideoNode ? model : model.includes('ref2va') ? 'minimax-h3-ref2va' : 'minimax-h3-fl2va';
   // A built-in fallback may appear in the dropdown even for an unrelated custom model.
-  const match = choices && resolveVideoModel(choices, model, true);
+  // An empty list means the loader advertised no checkpoint. Leave resolution
+  // open so a later STRING field can still take the request.
+  const match = choices?.length ? resolveVideoModel(choices, model, true) : undefined;
   // Check shared Ref2VA fallbacks even without a checkpoint list.
   // Legacy catalogs may omit all inputs except the checkpoint.
   const input = catalog?.[generator]?.input;
-  if (images && !inputsKnown && (match !== undefined || images.sharedFirst) &&
-    (input?.required?.prompt || input?.optional?.prompt)) {
+  const declaresPrompt = !!(input?.required?.prompt || input?.optional?.prompt);
+  if (images && !inputsKnown && (match !== undefined || images.sharedFirst) && declaresPrompt) {
     throw new LocalVideoError('invalid_request', undefined, imageSlots.find(name => images[name]));
   }
+  const missingImage = !!(images && imageSlots.some(name => images[name]) && !inputsKnown && declaresPrompt);
   const checkpoint = match ?? fallback;
-  // Only adapt a shared input when the node can take the proposed checkpoint.
+  // Require a shared-image node's dropdown to include the proposed checkpoint.
   // Generic dropdown entries can leave model resolution inconclusive.
-  if (omitImage && choices && !choices.includes(checkpoint)) {
+  if (images?.sharedFirst && inputsKnown && choices && !choices.includes(checkpoint)) {
     throw new LocalVideoError('model', undefined, 'MiniMax H3 REF2VA');
   }
   const modelSlot = catalog && images && !freeVideoNode ? loaderModelSlot(catalog) : 0;
-  return { plan: { freeVideoNode, output, checkpoint, modelSlot, omitImage }, choices, freeText, listed: match !== undefined, inputsKnown };
+  return { plan: { freeVideoNode, output, checkpoint, modelSlot, omitImage }, choices, freeText, emptyList, missingImage, listed: match !== undefined, inputsKnown };
 }
 
 export async function probeVideoNodes(base: string, headers: Record<string, string>, signal: AbortSignal) {
