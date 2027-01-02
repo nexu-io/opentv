@@ -999,7 +999,7 @@
   visibility: hidden;
 }
 
-.otv-node:has(.otv-media-empty-rich) > .otv-node-error-strip {
+.otv-node:has(.otv-media-empty-rich):not(:has(.otv-order-choice)) > .otv-node-error-strip {
   position: absolute;
   inset: var(--od-space-12) var(--od-space-12) auto;
   margin-top: 0;

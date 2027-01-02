@@ -74,18 +74,22 @@ export async function runNode(
   const lastOrder = latestOrder?.supersededBy ? undefined : latestOrder;
   // Changed model or video settings: the server checks the original order first
   // and submits nothing new unless it failed or the user confirmed one new order.
-  const { isVideoEditOrder, videoOrderInputsChanged } = await import('@shared/video-order-inputs');
+  const { isVideoEditOrder, replaceableVideoOrder, videoOrderInputsChanged } = await import('@shared/video-order-inputs');
   const changed = Boolean(lastOrder && targetNode && activeProject && currentCanvas &&
     videoOrderInputsChanged(lastOrder, activeProject, currentCanvas, applyNodeOverrides(targetNode, overrides)));
   // If the order or settings changed since the choice, this is an ordinary run.
-  const supersede = Boolean(supersedeOrderId && changed && lastOrder?.id === supersedeOrderId &&
-    lastOrder.status === 'pending' && !lastOrder.supersededBy);
+  const supersede = Boolean(supersedeOrderId && lastOrder?.id === supersedeOrderId && replaceableVideoOrder(lastOrder, changed));
+  if (supersedeOrderId && !supersede && latestOrder?.compatible?.protocol === 'fal-video') {
+    // Fal may have delivered the video meanwhile. An ordinary run would then pay for another one unasked.
+    get().pushToast((await import('../i18n/video-orders')).videoOrders[locale].orderChanged, 'warning');
+    return;
+  }
   // Without that choice the server only checks an unconfirmed order and places nothing.
   const checkOnly = changed && lastOrder?.status === 'pending' && !supersede;
   if (lastOrder && isVideoEditOrder(lastOrder) && !supersede &&
       (lastOrder.status === 'pending' || lastOrder.status === 'succeeded')) return get().recoverVideoOrder(lastOrder.id);
   const protocol = lastOrder?.compatible?.protocol;
-  if (!mediaChoice && lastOrder && !changed && (lastOrder.waitTimedOut || protocol?.endsWith('-upscale') ||
+  if (!mediaChoice && !supersede && lastOrder && !changed && (lastOrder.waitTimedOut || protocol?.endsWith('-upscale') ||
       protocol === 'sync-lipsync' || referenceProtocol(protocol)) &&
       (lastOrder.status === 'pending' || lastOrder.status === 'succeeded')) {
     return get().recoverVideoOrder(lastOrder.id);
@@ -207,7 +211,7 @@ export async function runNode(
     if (!await get().requestConfirmation(...replacementConfirmation(videoOrders[locale], lastOrder!))) return;
     await get().refreshProjects();
     const latest = get().getActiveProject()?.videoOrders?.findLast(o => o.canvasId === activeCanvasId && o.nodeId === nodeId);
-    if (latest?.id !== lastOrder!.id || latest.status !== 'pending' || latest.supersededBy) {
+    if (latest?.id !== lastOrder!.id || latest.status !== lastOrder!.status || !replaceableVideoOrder(latest, changed)) {
       get().pushToast(videoOrders[locale].orderChanged, 'warning');
       return;
     }

@@ -15,8 +15,26 @@ export async function finishRecoveredBatch(project: ProjectMetadata, receipt: Ex
   if (!pending) return;
   const jobId = order.jobId ?? order.id;
   const { canvasId, nodeId } = order;
-  if (pending !== jobId && !project.videoOrders?.some(o => o.canvasId === canvasId && o.nodeId === nodeId &&
-      (o.jobId ?? o.id) === pending && o.supersededBy === jobId)) return;
+  const nodeOrders = project.videoOrders?.filter(o => o.canvasId === canvasId && o.nodeId === nodeId) ?? [];
+  const hasUnresolved = (id: string) => nodeOrders.some(o => (o.jobId ?? o.id) === id && !o.supersededBy &&
+    (o.status === 'pending' || o.status === 'succeeded' || o.batch?.awaitingDelivery));
+  if (hasUnresolved(jobId) || (order.supersededBy && hasUnresolved(order.supersededBy))) return;
+  if (pending !== jobId) {
+    const seen = new Set<string>();
+    const queue = [pending];
+    let linked = false;
+    while (queue.length && !linked) {
+      const cur = queue.shift()!;
+      if (seen.has(cur)) continue;
+      seen.add(cur);
+      for (const o of nodeOrders) {
+        if ((o.jobId ?? o.id) !== cur || !o.supersededBy) continue;
+        if (o.supersededBy === jobId) { linked = true; break; }
+        queue.push(o.supersededBy);
+      }
+    }
+    if (!linked) return;
+  }
   await finishInterruptedBatch(project, receipt, canvasId, nodeId, pending);
 }
 
@@ -27,7 +45,7 @@ export async function finishInterruptedBatch(project: ProjectMetadata, receipt: 
   const pending = jobId ?? await receipt.pendingJob();
   if (!pending) return;
   const orders = project.videoOrders?.filter(o => o.canvasId === canvasId && o.nodeId === nodeId && (o.jobId ?? o.id) === pending);
-  if (!orders?.length || !orders.every(o => o.supersededBy || (o.batch && (o.status === 'saved' || o.status === 'failed')))) return;
+  if (!orders?.length || !orders.every(o => o.supersededBy || ((o.batch || o.fal) && (o.status === 'saved' || o.status === 'failed')))) return;
   const consumed = orders.find(o => o.supersededBy || o.status === 'saved');
   await receipt.finishRecovered(pending, consumed?.completionDigest);
 }

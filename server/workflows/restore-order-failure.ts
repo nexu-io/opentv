@@ -67,6 +67,7 @@ export async function refreshVideoRetry<T extends { combinedPrompt: string; cont
   { project, canvas, node }: { project: ProjectMetadata; canvas: CanvasDocument; node: CanvasNode },
   order: VideoOrder, signal: AbortSignal, extraPrompt: string | undefined,
   prepare: (project: ProjectMetadata, canvas: CanvasDocument, node: CanvasNode) => Promise<T>,
+  imageRejected = false,
 ) {
   signal.throwIfAborted();
   const requestedNode = applyNodeOverrides(node, options.overrides);
@@ -80,7 +81,8 @@ export async function refreshVideoRetry<T extends { combinedPrompt: string; cont
   const reviewInputs = await captureRunInputs(store, project, canvas, effectiveNode, options.canAccessProject, undefined, editModel);
   const imageInputs = imageInputSnapshot(canvas, effectiveNode, project.entities, reviewInputs.imageDigest);
   // A reimport can change the path without changing the rejected bytes.
-  const rejectedImage = imageInputs?.digest && imageInputs.digest === order.imageInputs?.digest ? imageInputs : node.data.rejectedImage;
+  const rejectedImage = imageRejected && imageInputs?.digest && imageInputs.digest === order.imageInputs?.digest
+    ? imageInputs : node.data.rejectedImage;
   const combinedPrompt = inputs.combinedPrompt + (extraPrompt ? '\n' + extraPrompt : '');
   return { project, canvas, requestedNode, effectiveNode, requiredProviderId, inputs, validationContext, editModel,
     combinedPrompt, reviewInputs, imageInputs, rejectedImage };

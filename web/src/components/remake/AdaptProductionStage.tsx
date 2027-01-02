@@ -693,8 +693,8 @@ export function AdaptProductionStage({
 
   const activeStepSummary = (() => {
     if (retrieving) return '正在核对原订单并取回已完成的视频…';
-    if (recovery?.pending && !isGenerating) return recovery.label + ' 已提交，结果待确认。请先查询原订单，避免重复下单。';
-    if (recovery && !isGenerating) return recovery.label + ' 已在云端生成，可取回原视频，无需重新下单。';
+    if (recovery?.pending && !recovery.order.resultUnavailable && !isGenerating) return recovery.label + ' 已提交，结果待确认。请先查询原订单，避免重复下单。';
+    if (recovery && !isGenerating) return recovery.label + (recovery.order.resultUnavailable ? ' · ' + videoOrders[locale].resultGone(recovery.order.taskId) : ' 已在云端生成，可取回原视频，无需重新下单。');
     if (nextFrame && !isGenerating) return '正在核对第 ' + nextFrame.number + ' 镜的排队请求…';
     if (reviewing === 'film' && isGenerating) return '正在回看成片，核对画面、动作、声音和剧情…';
     if (reviewing === 'frames' && isGenerating && !stats.runningVidNums.length) return '正在核对同场相邻镜头的首帧，检查人物、动作和道具是否连贯…';
@@ -822,7 +822,7 @@ export function AdaptProductionStage({
             ) : !busy && recovery ? (
               <Button type="button" variant="primary" size="lg" onClick={() => retrieveOriginal(recovery.id)}
                 data-testid="adapt-recover-video" icon={<Download size={14} aria-hidden="true" />}>
-                {recovery.pending ? '查询原订单' : '取回原视频'}
+                {recovery.order.resultUnavailable ? videoOrders[locale].checkOriginal : recovery.pending ? '查询原订单' : '取回原视频'}
               </Button>
             ) : !busy ? (
               <>
@@ -1127,7 +1127,7 @@ export function AdaptProductionStage({
             const correction = frameEdits[editKey] ?? review?.correction ?? '';
             const status = (key: string) => formatProgress('progress.' + key, locale);
             const statusText = original || checkingOrder
-              ? (original?.pending || checkingOrder ? status('orderCheck') : status('retrieve')) + (vidUrl ? ' · ' + status('previous') : '')
+              ? status(checkingOrder ? 'orderCheck' : original?.order.resultUnavailable ? 'gone' : original?.pending ? 'orderCheck' : 'retrieve') + (vidUrl ? ' · ' + status('previous') : '')
               : queued ? (queued.choice === 'redraw' ? status('redrawQueue') : status('shootQueue'))
               : policyHold ? status('adjust') : held ? status('frameCheck') : redrawn ? status('redrawn')
               : vidRunning

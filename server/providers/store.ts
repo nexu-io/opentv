@@ -115,7 +115,7 @@ import { READER } from '../remake/episode-video.ts';
 import type { TakeReviewer } from '../remake/take-observer.ts';
 import { estimateTextToMediaUsd } from './media-estimate.ts';
 import { implicitVideoModel, matchMedia, mediaRequest, missingMediaModel, requestedVideoEdit, usesCompatibleVideo, videoBindingError, type MediaRequest } from './media-model.ts';
-import { DEFAULT_FAL_QUEUE_URL, falCatalogUrl, generateFalMedia, listFalModels } from './fal.ts';
+import { DEFAULT_FAL_QUEUE_URL, falCatalogUrl, generateFalMedia, generateFalVideoWithReceipts, listFalModels, recoverFalVideo } from './fal.ts';
 import { LOCAL_CODING_AGENT_PROVIDER_ID, parseLocalCodingAgentId } from '../../shared/local-agent-models.ts';
 import type { VideoOrderUpdate } from './media-recovery.ts';
 import { preflightSyncVideo, confirmedSyncRequest, assertFrameInputs, assertLipsyncAudioSupport, canResolveCompatibleVideo, checkCompatibleLimits, checkProviderSupport, endpointChanged, isConfigured, localFallback, pinnedCompatibleVideo, sanitizeProviderForClient, withDefaultKey } from './provider-support.ts';
@@ -2869,10 +2869,12 @@ export class ProviderService {
 
   async recoverVideo(order: VideoOrder, update: VideoOrderUpdate, signal?: AbortSignal) {
     if (order.compatible) {
+      if (order.compatible.protocol === 'fal-video' && !order.taskId) return undefined;
       const providers = await this.loadInternalProviders(true);
       const provider = providers.find(p => p.id === order.compatible?.providerId);
       if (provider?.credentialError === 'KEYCHAIN_UNAVAILABLE') throw new KeychainUnavailableError();
       checkSavedKey(providers, order.compatible.providerId);
+      if (order.compatible.protocol === 'fal-video') return recoverFalVideo(order, provider, update, signal, (u, opts) => downloadMediaOutput(u, opts));
       if (order.compatible.protocol === 'imagineart-video') {
         return recoverImagineArtVideo(order, provider, this.compatibleVideoTasks, update, signal);
       }
@@ -3019,25 +3021,13 @@ export class ProviderService {
 
     if (provider.kind === 'fal') {
       if (!provider.apiKey?.trim()) throw new MissingProviderCredentialsError('fal API key is missing.');
-      const res = await generateFalMedia({
-        apiKey: provider.apiKey,
-        model: model.id,
-        modality: 'video',
-        prompt: req.prompt,
-        image,
-        extraParams: req.extraParams,
-        baseUrl: provider.baseUrl,
-        signal: req.signal,
+      const res = await generateFalVideoWithReceipts({
+        providerId: provider.id, apiKey: provider.apiKey, model: model.id, prompt: req.prompt, image,
+        extraParams: req.extraParams, baseUrl: provider.baseUrl, signal: req.signal,
+        beforeDispatch, onReceipt: req.onReceipt, onDispatchRejected: req.onDispatchRejected,
       });
-      const downloaded = await Promise.all(res.urls.map((u) => downloadMediaOutput(u, { signal: req.signal })));
-      const outputs = await saveOutputIfRequested(downloaded, req.saveToPath);
-      return {
-        modelId: model.id,
-        providerId: provider.id,
-        predictionId: res.requestId,
-        estimatedCostUsd: 0,
-        outputs,
-      };
+      const outputs = await saveOutputIfRequested(res.downloaded, req.saveToPath);
+      return { modelId: model.id, providerId: provider.id, predictionId: res.requestId, estimatedCostUsd: 0, outputs };
     }
 
     if (provider.kind === 'wavespeed') {

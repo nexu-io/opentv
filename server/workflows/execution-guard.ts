@@ -158,6 +158,13 @@ export class ExecutionReceipt {
     await writeFile(this.completed, jobId, { mode: 0o600 });
   }
 
+  async rememberDigest(digest: string | undefined, jobId: string) {
+    if (!digest || !/^[a-f0-9]{64}$/.test(digest)) return;
+    const dir = path.dirname(this.pending);
+    await mkdir(dir, { recursive: true });
+    await writeFile(path.join(dir, digest + '.done'), jobId, { mode: 0o600 });
+  }
+
   private async checkCompleted(deliveringJobId?: string) {
     const done = this.completed && await readJob(this.completed);
     if (done && done !== deliveringJobId) throw new Error(`Job ${done} already completed. Inspect the node output instead of repeating the request.`);

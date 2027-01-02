@@ -554,7 +554,7 @@ export async function downloadMediaOutput(
       signal: withTimeoutSignal(options.signal, 120_000),
     });
     if (!res.ok) {
-      throw new Error(`Failed to download generated media (${res.status})`);
+      throw Object.assign(new Error(`Failed to download generated media (${res.status})`), { downloadStatus: res.status });
     }
     const contentType = res.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() || mimeTypeFromPath(new URL(trimmed).pathname);
     return {

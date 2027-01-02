@@ -73,7 +73,8 @@ export function executionEntries(canvas: CanvasDocument, node: CanvasNode) {
 export async function captureRunInputs(store: ProjectStore, project: ProjectMetadata, canvas: CanvasDocument, node: CanvasNode,
   canAccessProject: ProjectAccess | undefined, plannedUpstreamNodeIds?: ReadonlySet<string>,
   model?: ModelDescriptor) {
-  const { takeHistory, activeTakeIndex, lastCostUsd, outputAssets, outputText, ...inputs } = node.data;
+  const { takeHistory, activeTakeIndex, lastCostUsd, outputAssets, outputText, label: _label, ...inputs } = node.data;
+  void _label;
   for (const key of transientExecutionKeys) delete inputs[key];
   const incoming = canvas.edges.filter(edge => edge.target === node.id).map(edge => {
     const source = canvas.nodes.find(n => n.id === edge.source);
@@ -351,11 +352,13 @@ export async function reviewRun(store: ProjectStore, projectId: string, canvasId
     // An unchanged external URL can serve different media without changing the input fingerprint.
     if (node.data.referenceLinks?.length && referenceProtocol(reviewModel(node, models)?.compatible?.protocol)) continue;
     const canReuseUpscale = rows[i].state === 'confirm' && ('all' in scope || targets.size > 1);
+    const resolvedModel = reviewModel(node, models);
     if ((rows[i].state !== 'run' && !canReuseUpscale) || node.data.stale || node.data.status !== 'completed' ||
         !take?.inputFingerprint || !assets?.length || !['image', 'video'].includes(node.type) ||
-        take.modelId !== node.data.model || (node.data.providerId && take.providerId !== node.data.providerId)) continue;
+        take.modelId !== (node.data.model?.trim() || resolvedModel?.id) ||
+        (node.data.providerId && take.providerId !== node.data.providerId)) continue;
     try {
-      const snapshot = await captureRunInputs(store, project, canvas, node, canAccessProject, undefined, reviewModel(node, models));
+      const snapshot = await captureRunInputs(store, project, canvas, node, canAccessProject, undefined, resolvedModel);
       const input = fingerprint(snapshot);
       const matches = async (key: string) => take.inputFingerprint ===
         (await takeFingerprints(store, projectId, key, assets, canAccessProject)).inputFingerprint;

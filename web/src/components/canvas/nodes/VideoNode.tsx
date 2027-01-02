@@ -13,7 +13,7 @@ import { Button } from 'open-design-ui/button';
 import { Slider } from 'open-design-ui/slider';
 import { compatibleVideoModel } from '@shared/media-model';
 import { resolveCanvasVideoMode } from '@shared/node-validation';
-import { isVideoEditOrder, outstandingVideoOrder, videoOrderInputsChanged } from '@shared/video-order-inputs';
+import { isVideoEditOrder, outstandingVideoOrder, replaceableVideoOrder, videoOrderInputsChanged } from '@shared/video-order-inputs';
 import type { CanvasNodeData } from '@shared/types';
 import { useMediaScrubber } from '@/components/common/useMediaScrubber';
 import { GenerationModeIcon } from '../GenerationModeIcon';
@@ -23,7 +23,7 @@ import {
   findCurrentModelForNode,
   resolveNodeModeSwitchPatch,
 } from '@/components/canvas/nodeModeSelection';
-import { pendingOrderNotice, videoOrders } from '@/i18n/video-orders';
+import { pendingOrderNotice, replaceableOrderNotice, videoOrders } from '@/i18n/video-orders';
 import { canvasKey, useAppStore } from '@/store/useAppStore';
 import { formatMediaTime } from '@/utils/mediaPlayback';
 import {
@@ -126,15 +126,15 @@ export const VideoNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const order = useAppStore(s => s.getActiveProject()?.videoOrders?.findLast(o =>
     o.canvasId === s.activeCanvasId && o.nodeId === id && !('multiOutput' in o) && (o.waitTimedOut || isVideoEditOrder(o)) &&
     (o.status === 'pending' || o.status === 'succeeded')));
-  // An unconfirmed order for other settings: nothing was submitted for the current ones.
+  // An unconfirmed order for other settings, or one whose video is gone: nothing was submitted for the current ones.
   const switchedOrder = useAppStore(s => {
     const project = s.getActiveProject();
     if (!project || !s.activeCanvasId) return undefined;
     const open = outstandingVideoOrder(project, s.activeCanvasId, id);
-    if (open?.status !== 'pending' || 'multiOutput' in open) return undefined;
+    if (!open || 'multiOutput' in open) return undefined;
     const canvas = s.canvases[canvasKey(project.id, s.activeCanvasId)];
     const node = canvas?.nodes.find(n => n.id === id);
-    return node && videoOrderInputsChanged(open, project, canvas, node) ? open : undefined;
+    return node && replaceableVideoOrder(open, videoOrderInputsChanged(open, project, canvas, node)) ? open : undefined;
   });
   const recoverVideoOrder = useAppStore(s => s.recoverVideoOrder);
   const runNode = useAppStore(s => s.runNode);
@@ -303,9 +303,9 @@ export const VideoNode: React.FC<NodeProps> = ({ id, data, selected }) => {
       layoutSignature={`${width}:${cssAspect}`}
     >
       {switchedOrder && nodeData.status !== 'running' && nodeData.status !== 'queued' ? (
-        <div role="status" className="nodrag" data-testid="video-order-switched"
+        <div role="status" className="nodrag otv-order-choice" data-testid="video-order-switched"
           style={{ padding: 'var(--od-space-12)', overflowWrap: 'anywhere', fontSize: 'var(--od-text-sm)' }}>
-          <div>{(editOrder ? copy.switchedEdit : copy.switchedPending)(switchedOrder.taskId)}</div>
+          <div>{replaceableOrderNotice(copy, switchedOrder, editOrder)}</div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--od-space-8)', marginTop: 'var(--od-space-8)' }}>
             <Button type="button" size="sm" variant="secondary" disabled={checking}
               data-testid="check-original-video-order"

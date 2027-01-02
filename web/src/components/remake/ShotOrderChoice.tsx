@@ -2,9 +2,9 @@ import { Button } from 'open-design-ui/button';
 import VideoGenerate from 'open-design-ui/icons/video-on-ai-line';
 import { applyNodeOverrides } from '@shared/node-validation';
 import type { CanvasDocument, CanvasNode, ProjectMetadata, VideoOrder } from '@shared/types';
-import { outstandingVideoOrder, videoOrderInputsChanged } from '@shared/video-order-inputs';
+import { outstandingVideoOrder, replaceableVideoOrder, videoOrderInputsChanged } from '@shared/video-order-inputs';
 import { api, ApiError } from '../../api/client';
-import { replacementConfirmation, videoOrders } from '../../i18n/video-orders';
+import { replaceableOrderNotice, replacementConfirmation, videoOrders } from '../../i18n/video-orders';
 import { useAppStore } from '../../store/useAppStore';
 
 export interface ShotRecovery {
@@ -40,13 +40,14 @@ export function shotRecoveries(project: ProjectMetadata, canvasId: string, nodes
   });
 }
 
-/** The production model or shot settings differ from the shot's unconfirmed order. */
+/** The production model or shot settings differ from the shot's unconfirmed order, or its video is gone. */
 export function switchedShotOrder(original: ShotRecovery | undefined, video: CanvasNode | undefined,
   canvas: CanvasDocument | null | undefined, model: string | undefined) {
-  if (!original?.pending || !video || !canvas) return undefined;
+  if (!original || !video || !canvas) return undefined;
   const overrides = model && model !== video.data.model ? { model } : undefined;
   const node = applyNodeOverrides(video, overrides);
-  return videoOrderInputsChanged(original.order, original.project, canvas, node) ? { ...original, overrides } : undefined;
+  const changed = videoOrderInputsChanged(original.order, original.project, canvas, node);
+  return replaceableVideoOrder(original.order, changed) ? { ...original, overrides } : undefined;
 }
 
 /** A run with changed settings only checked the original order, which is still unconfirmed. */
@@ -73,7 +74,7 @@ export function ShotOrderChoice({ number, order, busy, onCheck, onConfirmNew }: 
   return (
     <div data-testid={'adapt-switched-order-' + number}
       style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 'var(--od-space-4)', overflowWrap: 'anywhere' }}>
-      <span style={{ flexBasis: '100%', fontSize: 'var(--od-text-sm)' }}>{copy.switchedPending(order.taskId)}</span>
+      <span style={{ flexBasis: '100%', fontSize: 'var(--od-text-sm)' }}>{replaceableOrderNotice(copy, order)}</span>
       <Button type="button" variant="secondary" size="sm" disabled={busy} data-testid={'adapt-check-original-' + number}
         onClick={onCheck}>
         {copy.checkOriginal}

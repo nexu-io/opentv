@@ -134,6 +134,9 @@ const translations = {
     newEdit: '用当前视频重新下单',
     switchedPending: (id: string) => id ? `原订单（${id}）还没有结果。当前设置还没提交，重新下单可能会扣两次费用。`
       : '未收到任务号，请先核对原工作区的订单。重新下单可能会扣两次费用。',
+    resultGone: (id: string) => `平台已无法提供原订单（${id}）的视频。可以再次查询，或重新下单。`,
+    notRetrieved: (id: string) => `原订单（${id}）已生成完成，但视频还没取回。请先查询原订单，再决定是否重新下单。`,
+    payAgain: '原订单可能已经扣费，重新下单会再次扣费。',
     orderChanged: '视频订单已变化，未提交新订单。请核对后再操作。',
     checkOriginal: '查询原订单',
     confirmNewOnce: '重新下单',
@@ -172,6 +175,9 @@ const translations = {
     newEdit: 'Order with current video',
     switchedPending: (id: string) => id ? `The original order (${id}) is still pending. The current settings haven’t been submitted. Placing a new order may result in two charges.`
       : 'No task ID was received. Check orders in the original workspace first. You may be charged twice if you place a new order.',
+    resultGone: (id: string) => `The platform no longer has the video for the original order (${id}). Check again, or place a new order.`,
+    notRetrieved: (id: string) => `The original order (${id}) is complete, but its video hasn’t been retrieved. Check the original order before placing a new one.`,
+    payAgain: ' The original order may already have been charged. A new order is charged separately.',
     orderChanged: 'The video order changed. No new order was placed. Check it and try again.',
     checkOriginal: 'Check original order',
     confirmNewOnce: 'Place a new order',
@@ -190,6 +196,9 @@ const switchCopy = {
     newEdit: '現在の動画で再注文',
     switchedPending: (id: string) => id ? `元の注文（${id}）はまだ結果が出ていません。現在の設定ではまだ送信していません。再注文すると二重に課金される可能性があります。`
       : 'タスク ID を受信できませんでした。元のワークスペースで注文を確認してください。再注文すると二重に課金される可能性があります。',
+    resultGone: (id: string) => `元の注文（${id}）の動画はプラットフォームから取得できなくなりました。もう一度確認するか、再注文してください。`,
+    notRetrieved: (id: string) => `元の注文（${id}）は完了していますが、動画はまだ取得されていません。再注文する前に元の注文を確認してください。`,
+    payAgain: '元の注文はすでに課金されている可能性があります。再注文すると別途課金されます。',
     orderChanged: '動画の注文が変わりました。新規注文は送信していません。確認してからやり直してください。',
     checkOriginal: '元の注文を確認',
     confirmNewOnce: '再注文する',
@@ -204,6 +213,9 @@ const switchCopy = {
     newEdit: '현재 동영상으로 다시 주문',
     switchedPending: (id: string) => id ? `기존 주문(${id})의 결과가 아직 나오지 않았습니다. 현재 설정으로는 아직 제출하지 않았습니다. 다시 주문하면 요금이 두 번 청구될 수 있습니다.`
       : '작업 ID를 받지 못했습니다. 먼저 기존 워크스페이스에서 주문을 확인하세요. 다시 주문하면 요금이 두 번 청구될 수 있습니다.',
+    resultGone: (id: string) => `플랫폼에서 기존 주문(${id})의 영상을 더 이상 제공하지 않습니다. 다시 확인하거나 새로 주문하세요.`,
+    notRetrieved: (id: string) => `기존 주문(${id})은 완료되었지만 영상을 아직 가져오지 않았습니다. 다시 주문하기 전에 기존 주문을 확인하세요.`,
+    payAgain: ' 기존 주문은 이미 요금이 청구되었을 수 있습니다. 다시 주문하면 요금이 별도로 청구됩니다.',
     orderChanged: '영상 주문이 변경되었습니다. 새 주문은 넣지 않았습니다. 확인한 뒤 다시 시도하세요.',
     checkOriginal: '기존 주문 확인',
     confirmNewOnce: '다시 주문',
@@ -231,14 +243,26 @@ export function pendingOrderNotice(copy: typeof translations['en-US'], waitTimed
 const recoveryRoutes = {
   'openai-videos': true, 'ark-video': true, 'agnes-video': true, 'sync-lipsync': true,
   'runway-video': true, 'runway-reference': true, 'openrouter-reference': true,
-  'runway-video-upscale': true, 'openrouter-video-upscale': true, 'imagineart-video': true,
+  'runway-video-upscale': true, 'openrouter-video-upscale': true, 'imagineart-video': true, 'fal-video': true,
 } satisfies Record<NonNullable<VideoOrder['compatible']>['protocol'], boolean>;
+
+/** Why the user can replace this order, or undefined while the platform may still be working on it. */
+function completedOrderNotice(copy: typeof videoOrders['en-US'], order: VideoOrder) {
+  if (order.resultUnavailable) return copy.resultGone(order.taskId);
+  return order.status === 'succeeded' ? copy.notRetrieved(order.taskId) : undefined;
+}
+
+export function replaceableOrderNotice(copy: typeof videoOrders['en-US'], order: VideoOrder, edit = false) {
+  return completedOrderNotice(copy, order) ?? (edit ? copy.switchedEdit : copy.switchedPending)(order.taskId);
+}
 
 export function replacementConfirmation(copy: typeof videoOrders['en-US'], order: VideoOrder) {
   const channel = order.compatible;
   const recoverable = order.taskId?.trim() && (!channel ||
     (channel.providerId?.trim() && order.take?.modelId?.trim() && recoveryRoutes[channel.protocol] === true));
-  const message = order.taskId ? copy.confirmNewOnceWarning(order.taskId) + (recoverable ? copy.recoverOriginal : '')
+  const completed = completedOrderNotice(copy, order);
+  const warning = completed ? completed + copy.payAgain : copy.confirmNewOnceWarning(order.taskId);
+  const message = order.taskId ? warning + (recoverable && !order.resultUnavailable ? copy.recoverOriginal : '')
     : copy.switchedPending('');
   return [message, { title: copy.reorderTitle, confirmLabel: copy.confirmNewOnce, cancelLabel: copy.reorderCancel }] as const;
 }

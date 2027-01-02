@@ -35,6 +35,9 @@ export class MissingProviderCredentialsError extends Error {
 
 export class FailedVideoOrderReplayError extends Error {}
 
+/** The provider answered that a submitted task or its result no longer exists. */
+export class ResultUnavailableError extends Error {}
+
 export class VideoRecoveryAccessError extends Error {
   readonly status: 401 | 403;
 

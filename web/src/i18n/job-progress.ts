@@ -41,6 +41,7 @@ const messages: Record<string, Record<Locale, string>> = {
   image: { 'zh-CN': '生成图片中 ({})...', 'en-US': 'Generating image ({})…', 'ja-JP': '画像を生成中（{}）…', 'ko-KR': '이미지 생성 중 ({})…' },
   orderCheck: { 'zh-CN': '订单待确认', 'en-US': 'Order pending', 'ja-JP': '注文確認待ち', 'ko-KR': '주문 확인 대기' },
   retrieve: { 'zh-CN': '待取回', 'en-US': 'Ready to retrieve', 'ja-JP': '取得待ち', 'ko-KR': '가져오기 대기' },
+  gone: { 'zh-CN': '原视频已失效', 'en-US': 'Original video unavailable', 'ja-JP': '元の動画は取得不可', 'ko-KR': '원본 동영상 사용 불가' },
   previous: { 'zh-CN': '显示上次视频', 'en-US': 'Showing previous video', 'ja-JP': '前の動画を表示中', 'ko-KR': '이전 동영상 표시 중' },
   redrawQueue: { 'zh-CN': '已排队重画', 'en-US': 'Redraw queued', 'ja-JP': '再描画待ち', 'ko-KR': '다시 그리기 대기' },
   shootQueue: { 'zh-CN': '已排队拍摄', 'en-US': 'Shoot queued', 'ja-JP': '撮影待ち', 'ko-KR': '촬영 대기' },

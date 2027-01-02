@@ -12,10 +12,15 @@ declare module './types.ts' {
   interface VideoOrder {
     /** Request settings at submission. See `videoOrderInputKey`. */
     inputKey?: string;
+    /** Full run-review input fingerprint at submission for post-recovery reuse and stale clearing. */
+    inputFingerprint?: string;
     /** Job ID of a new order the user confirmed while this one was still unconfirmed.
      * This order stays recoverable, but runs no longer check it and its video
      * does not replace the newer result. */
     supersededBy?: string;
+    /** Fal answered that it no longer has the result, such as HTTP 410 or an empty output.
+     * Runs still check the order, and a replacement still needs the user's confirmation. */
+    resultUnavailable?: true;
     batch?: {
       id: string;
       index: number;
@@ -30,6 +35,14 @@ declare module './types.ts' {
       awaitingDelivery?: boolean;
     };
     replacementAttempts?: Record<string, string>;
+    fal?: {
+      statusUrl?: string;
+      responseUrl?: string;
+      batchId: string;
+      index: number;
+      total: number;
+      replaces?: string;
+    };
   }
 }
 
@@ -45,6 +58,13 @@ export function expiredVideoSubmission(order: VideoOrder) {
 export function outstandingVideoOrder(project: Pick<ProjectMetadata, 'videoOrders'>, canvasId: string, nodeId: string) {
   return project.videoOrders?.findLast(order => order.canvasId === canvasId && order.nodeId === nodeId &&
     !order.supersededBy && (order.status === 'pending' || order.status === 'succeeded'));
+}
+
+/** Whether the user may confirm one new order while this one has no video yet: the settings
+ * `changed`, or Fal no longer has the result. Other channels can still deliver a completed order. */
+export function replaceableVideoOrder(order: VideoOrder, changed: boolean) {
+  return !order.supersededBy && (changed || order.resultUnavailable === true) &&
+    (order.status === 'pending' || (order.status === 'succeeded' && order.compatible?.protocol === 'fal-video'));
 }
 
 // A workflow can wait on an earlier receipt after the checking job has expired.

@@ -120,6 +120,62 @@ test('confirming one new order validates the node before asking, and a plain run
   assert.ok(calls.some(call => call.startsWith('toast:')), calls.join('\n'));
 });
 
+test('a completed Fal order without a video offers one confirmed replacement, never an unasked one', async t => {
+  const { store, api, vite } = await loadUi(t);
+  const { shotRecoveries, switchedShotOrder } = await vite.ssrLoadModule('/src/components/remake/ShotOrderChoice.tsx');
+  const { replacementConfirmation, videoOrders } = await vite.ssrLoadModule('/src/i18n/video-orders.ts');
+  const node = film('opendesign:magi-2');
+  const canvas = canvasOf(node);
+  const unchanged = videoOrderInputKey(project, canvas, node);
+  const fal = (extra: Partial<VideoOrder> = {}) => order({ status: 'succeeded', waitTimedOut: undefined,
+    compatible: { providerId: 'fal', protocol: 'fal-video' }, ...extra });
+  const offered = (candidate: VideoOrder, target = node) =>
+    Boolean(switchedShotOrder(shotRecoveries({ ...project, videoOrders: [candidate] }, 'c', [target])[0], target, canvas, undefined));
+  const same = film('opendesign:magi-2', { providerId: 'fal' });
+  assert.equal(offered(fal()), true, 'changed settings');
+  assert.equal(offered(fal({ inputKey: unchanged }), same), false, 'the video can still be downloaded');
+  assert.equal(offered(fal({ inputKey: unchanged, resultUnavailable: true }), same), true, 'Fal no longer has the video');
+  assert.equal(offered(order({ status: 'succeeded' })), false, 'other channels keep recovering a completed order');
+  for (const locale of ['zh-CN', 'en-US', 'ja-JP', 'ko-KR'] as const) {
+    const [gone] = replacementConfirmation(videoOrders[locale], fal({ resultUnavailable: true }));
+    assert.ok(gone.includes('vwt_old') && gone.includes(videoOrders[locale].payAgain) && !gone.includes(videoOrders[locale].recoverOriginal));
+    assert.ok(replacementConfirmation(videoOrders[locale], fal())[0].includes(videoOrders[locale].recoverOriginal));
+  }
+
+  const calls: string[] = [];
+  const runs: unknown[][] = [];
+  api.runNode = async (...args: unknown[]) => { runs.push(args); throw new Error('stop'); };
+  const start = (current: VideoOrder, whileAsking?: VideoOrder) => {
+    calls.length = 0;
+    seed(store, node, calls);
+    const [stored] = store.getState().projects as ProjectMetadata[];
+    store.setState({ projects: [{ ...stored, videoOrders: [current] }] });
+    if (whileAsking) store.setState({ requestConfirmation: async () => {
+      store.setState({ projects: [{ ...stored, videoOrders: [whileAsking] }] });
+      return true;
+    } });
+  };
+  start(fal({ resultUnavailable: true }));
+  await store.getState().runNode('film', undefined, 'job-old');
+  assert.equal(calls.filter(call => call.startsWith('confirm:')).length, 1, calls.join('\n'));
+  assert.equal(runs.length, 1);
+  assert.equal(runs[0][8], 'job-old');
+
+  // Fal delivered the video while the dialog was open, or before the click arrived.
+  start(fal({ resultUnavailable: true }), fal({ status: 'saved' }));
+  await store.getState().runNode('film', undefined, 'job-old');
+  start(fal({ status: 'saved' }));
+  await store.getState().runNode('film', undefined, 'job-old');
+  assert.ok(calls.some(call => call.startsWith('toast:')), calls.join('\n'));
+  assert.equal(runs.length, 1, 'no order after the original settled');
+
+  // An ordinary run carries no confirmation, so the server only checks the original.
+  start(fal({ resultUnavailable: true }));
+  await store.getState().runNode('film');
+  assert.equal(runs.length, 2);
+  assert.equal(runs[1][8], undefined);
+});
+
 test('a superseded original order no longer gates ordinary runs on the canvas', async (t) => {
   const { store, api } = await loadUi(t);
   const calls: string[] = [];

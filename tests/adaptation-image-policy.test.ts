@@ -9,7 +9,7 @@ import { toAssetRef } from '../server/projects/asset-paths.ts';
 import { inputImageMessage } from '../shared/content-policy.ts';
 import { inputImageNotice } from '../web/src/i18n/content-policy.ts';
 import { imageInputKey } from '../shared/rejected-image.ts';
-import type { CanvasNode } from '../shared/types.ts';
+import type { CanvasNode, VideoOrder } from '../shared/types.ts';
 import { makeValidPng, VALID_PNG_BUFFER } from './fixtures/media.ts';
 import { launchBrowser, resolveChromeBinary } from './helpers/browser.ts';
 
@@ -55,6 +55,7 @@ test('adaptation handles rejected connected first frames', async t => {
   assert.notEqual(key, '[]');
   node.data.rejectedImage = { key };
   const rejectedGraph = structuredClone(graph);
+  let orderPatch: Partial<VideoOrder> = {};
   const { url } = await studio.listen(0, '127.0.0.1');
   const browser = await launchBrowser(t, { executablePath, args: ['--no-sandbox'] });
   try {
@@ -69,7 +70,7 @@ test('adaptation handles rejected connected first frames', async t => {
       if (node.data.lastJobId && req.url().endsWith('/api/projects/' + project.id)) {
         return void req.respond({ status: 200, contentType: 'application/json', body: JSON.stringify({
           project: { ...project, videoOrders: [{ id: 'order', canvasId: canvas.id, nodeId: node.id,
-            status: 'pending', take: { modelId: node.data.model } }] },
+            status: 'pending', take: { modelId: node.data.model }, ...orderPatch }] },
         }) });
       }
       if (!req.url().includes('/api/remake/adapt/review?')) return void req.continue();
@@ -114,6 +115,26 @@ test('adaptation handles rejected connected first frames', async t => {
       await page.waitForFunction(text => document.body.innerText.includes(text) || document.body.innerText.includes('可重新拍摄'), {}, notice);
       const body = await page.evaluate(() => document.body.innerText);
       assert.deepEqual({ replace: body.includes(notice), reshoot: body.includes('可重新拍摄') }, { replace: true, reshoot: false });
+    });
+    await t.test('a completed Fal video that is gone is not promised for retrieval', async () => {
+      orderPatch = { taskId: 'fal-req-1', status: 'succeeded', compatible: { providerId: 'fal', protocol: 'fal-video' } };
+      const texts = async () => {
+        await open('[data-testid="adapt-recover-video"]');
+        return {
+          status: await page.$eval('.adp-prod-shot-status', el => el.textContent),
+          action: await page.$eval('[data-testid="adapt-recover-video"]', el => el.textContent),
+          body: await page.evaluate(() => document.body.innerText),
+        };
+      };
+      const available = await texts();
+      assert.deepEqual([available.status, available.action], ['待取回', '取回原视频']);
+      orderPatch.resultUnavailable = true;
+      const gone = await texts();
+      assert.deepEqual([gone.status, gone.action], ['原视频已失效', '查询原订单']);
+      assert.ok(gone.body.includes('Shot · 平台已无法提供原订单（fal-req-1）的视频'), gone.body);
+      assert.doesNotMatch(gone.body, /取回原视频|无需重新下单/);
+      assert.ok(await page.$('[data-testid="adapt-confirm-new-1"]'));
+      orderPatch = {};
     });
     await t.test('a later error cannot enable retry or model switching with the same frame', async () => {
       delete node.data.lastJobId;

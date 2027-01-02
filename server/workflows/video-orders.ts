@@ -1,9 +1,9 @@
 import { visibleVideoOrder } from '../projects/video-order.ts';
 import { randomUUID } from 'node:crypto';
-import { isVideoEditOrder, outstandingVideoOrder, videoOrderInputKey, videoOrderInputsChanged } from '../../shared/video-order-inputs.ts';
+import { isVideoEditOrder, outstandingVideoOrder, replaceableVideoOrder, videoOrderInputKey, videoOrderInputsChanged } from '../../shared/video-order-inputs.ts';
 import type { CanvasDocument, CanvasNode, ProjectMetadata, VideoOrder } from '../../shared/types.ts';
 
-export { isVideoEditOrder, outstandingVideoOrder, videoOrderInputKey, videoOrderInputsChanged };
+export { isVideoEditOrder, outstandingVideoOrder, replaceableVideoOrder, videoOrderInputKey, videoOrderInputsChanged };
 
 // Only the final take can stand for a completed job. Intermediate takes stay
 // in history, but never short-circuit the next full run.
@@ -39,8 +39,8 @@ export function videoConfirmation(latest: ProjectMetadata, canvas: CanvasDocumen
   order: VideoOrder | undefined, supersede: boolean, batches: boolean, guarded: boolean,
   confirmation: string | undefined) {
   const nodeId = requestedNode.id;
-  const last = supersede && batches ? order : latest.videoOrders?.findLast(o =>
-    o.canvasId === canvas.id && o.nodeId === nodeId && (!batches || visibleVideoOrder(o)));
+  const last = supersede && (batches || order?.fal) ? order : latest.videoOrders?.findLast(o =>
+    o.canvasId === canvas.id && o.nodeId === nodeId && ((!batches && !o.fal) || visibleVideoOrder(o)));
   if (confirmation && (confirmation !== last?.id || last.supersededBy ||
     (isVideoEditOrder(last) && !last.waitTimedOut && !supersede))) {
     return 'changed';
@@ -50,4 +50,6 @@ export function videoConfirmation(latest: ProjectMetadata, canvas: CanvasDocumen
   if (last?.waitTimedOut && !last.supersededBy && !failedBefore && (guarded || confirmation !== last.id)) {
     return last;
   }
+  // A Fal order that has its video by now, or can still deliver it, is not replaced.
+  if (confirmation && last?.fal && !supersede) return 'changed';
 }
