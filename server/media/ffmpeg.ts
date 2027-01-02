@@ -560,6 +560,7 @@ export async function stitchClips(options: StitchOptions): Promise<StitchResult>
         args.push('-af', af.join(','), '-map', '0:v:0', '-map', '0:a:0');
       } else { args.push('-map', '0:v:0', '-map', '1:a:0'); if (!fr) args.push('-shortest'); }
       await enc([...args, ...vArgs, '-pix_fmt', 'yuv420p', ...aacArgs, seg]);
+      if (!(await probeMedia(seg, options.signal)).hasVideo) throw new Error(`Clip ${i + 1} is too short to contain a video frame. No output files were changed.`);
       segs.push(seg);
     }
     options.onProgress?.(75);
@@ -644,7 +645,6 @@ export async function stitchClips(options: StitchOptions): Promise<StitchResult>
     options.onProgress?.(95);
     await enc(['-y', '-i', cur, '-map', '0', '-c', 'copy', ...await sidecarMetadata(srtOut ? srtPath : undefined), staged]);
     const fp = await probeMedia(staged, options.signal);
-    if (!fp.hasVideo) throw new Error('Export has no video stream; the previous export was kept');
     keepBk = await publishStitch(staged, options.outputPath, srtOut ? srtPath : undefined, ffprobe, options.signal, ffmpeg, s => { fp.sizeBytes = s; }) === 'keep-staging';
     return { outputPath: options.outputPath, ...(srtOut ? { srtPath: srtOut } : {}), durationSec: fp.durationSec, width: fp.width || w, height: fp.height || h, sizeBytes: fp.sizeBytes ?? 0, hasAudio: fp.hasAudio };
   } catch (e) {
