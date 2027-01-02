@@ -117,6 +117,11 @@ function modelOptions(node: unknown, key: string) {
   if (!Array.isArray(field)) return;
   const choices = field[0] === 'COMBO' ? field[1]?.options : field[0];
   if (field[0] === 'STRING') return { freeText: true };
+  // A dropdown entry that is not a string is not a checkpoint. Treat the
+  // field as an empty list so it is not mistaken for an omitted model.
+  if (Array.isArray(choices) && choices.some(value => typeof value !== 'string')) {
+    return { choices: [], emptyList: true };
+  }
   if (Array.isArray(choices) && choices.every(value => typeof value === 'string')) {
     // ComfyUI and FreeVideo dropdowns often include a blank placeholder.
     // That entry is not a checkpoint, and it should not hide the rest of the list.
@@ -213,6 +218,7 @@ export async function comfyVideoPlan(base: string, headers: Record<string, strin
   let emptyMiss: LocalVideoError | undefined;
   let modelMiss: LocalVideoError | undefined;
   let missedModel = false;
+  let blankMiss = false;
   let best: GeneratorPlan | undefined;
   const nodes = complete ? catalog as ComfyObjectInfo : undefined;
   for (const freeVideoNode of generators) {
@@ -228,11 +234,12 @@ export async function comfyVideoPlan(base: string, headers: Record<string, strin
         // A list with no entries is a miss. A blank placeholder is not, so a
         // later generic dropdown can still take the request.
         if (candidate.emptyList) missedModel = true;
+        else blankMiss = true;
         continue;
       }
       // A generator that declares a prompt and no image input cannot take
       // this request. Legacy catalogs that omit prompt metadata still can.
-      if (candidate.missingImage && (firstError || missedModel)) continue;
+      if (candidate.missingImage && (firstError || missedModel || blankMiss)) continue;
       if (!model || (candidate.listed && candidate.inputsKnown)) return candidate.plan;
       if (!candidate.listed && (best || firstError || missedModel)) {
         // An excluded node's checkpoint list says nothing about another
