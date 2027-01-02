@@ -226,6 +226,14 @@ async function runRb(f: Dest, ps: number, big: boolean, w: number, tr: boolean, 
   await onFd(cur, async fd => {
     if (ps < w) await ckBytes(fd, buf.subarray(ps, w), ps);
     await g(cur);
+    if (doTr && ps < w) {
+      // A dirty MAP_SHARED write during the path check can leave timestamps
+      // unchanged. Flush before rescanning so later writes to scanned pages
+      // can also be detected by the descriptor stat.
+      await fd.sync();
+      await ckBytes(fd, buf.subarray(ps, w), ps);
+      if (!sameStat(await statOf(fd, big), cur)) throw new Error(ROLLBACK_CHANGED);
+    }
     assertActiveLibrary();
     if (doTr) await fd.truncate(ps);
     done = await statOf(fd, big);

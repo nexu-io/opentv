@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import type { FileHandle } from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
@@ -607,6 +607,80 @@ test('a short write does not roll back an edit to the unwritten tail', async t =
   const stage = (await readdir(dir)).find(name => name.startsWith('.opentv-media-'));
   assert.ok(stage);
   assert.deepEqual(await readFile(join(dir, stage, '0.old')), original);
+});
+
+test('rollback preserves a dirty MAP_SHARED tail edit during the final destination check', {
+  skip: process.platform !== 'linux' || spawnSync('python3', ['--version']).status !== 0,
+}, async t => {
+  const dir = await fs.realpath(await mkdtemp(join(tmpdir(), 'mapped rollback-')));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const first = join(dir, 'take.mp4'), second = join(dir, 'take-2.mp4');
+  const original = Buffer.from('original');
+  const replacement = Buffer.alloc(8192, 1);
+  const next = Buffer.from('second');
+  await writeFile(first, original);
+  await writeFile(second, 'before');
+  const sample = await fs.open(first);
+  const proto = Object.getPrototypeOf(sample);
+  await sample.close();
+  const { write, read } = proto;
+  const lstat = fs.lstat;
+  let restored = false, compared = false, edited = false;
+  let edit: () => Promise<void>;
+  t.mock.method(proto, 'write', async function(this: FileHandle, data: Buffer, offset: number, length: number, position: number) {
+    if (data.equals(next)) throw Object.assign(new Error('write failed'), { code: 'EIO' });
+    const result = await write.call(this, data, offset, length, position);
+    if (data.equals(original)) restored = true;
+    if (data.buffer === replacement.buffer && position + result.bytesWritten === replacement.length) {
+      // Dirty the last page before publication records the destination timestamps.
+      const child = spawn('python3', ['-u', '-c', [
+        'import mmap, sys',
+        'file = open(sys.argv[1], "r+b")',
+        'buf = mmap.mmap(file.fileno(), 0, mmap.MAP_SHARED)',
+        'buf[-1] = 1',
+        'print("ready")',
+        'input()',
+        'buf[-1] = 2',
+      ].join('; '), first]);
+      t.after(() => { child.kill(); });
+      await once(child.stdout, 'readable');
+      assert.equal(child.stdout.read()?.toString().trim(), 'ready');
+      edit = async () => {
+        child.stdin.end('go\n');
+        assert.equal((await once(child, 'exit'))[0], 0);
+      };
+    }
+    return result;
+  });
+  t.mock.method(proto, 'read', async function(this: FileHandle, data: Buffer, offset: number, length: number, position: number) {
+    const result = await read.call(this, data, offset, length, position);
+    if (restored && position + result.bytesRead === replacement.length) compared = true;
+    return result;
+  });
+  t.mock.method(fs, 'lstat', async (path: string, options: { bigint: true }) => {
+    if (path === first && compared && !edited) {
+      await edit();
+      edited = true;
+    }
+    return lstat(path, options);
+  });
+  syncBuiltinESMExports();
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+  const outputs = [replacement, next].map(buffer => ({ buffer, mimeType: 'video/mp4' }));
+  const error = await saveLocalMedia({ modelId: 'local', providerId: 'local', outputs }, first).catch(e => e);
+  assert.equal(edited, true);
+  const expected = Buffer.from(replacement);
+  original.copy(expected);
+  expected[expected.length - 1] = 2;
+  assert.deepEqual(await readFile(first), expected);
+  assert.equal(await readFile(second, 'utf8'), 'before');
+  assert.ok(error instanceof LocalMediaSaveError);
+  assert.equal(error.code, 'EIO');
+  assert.match(error.message, /backups/);
+  const stage = (await readdir(dir)).find(name => name.startsWith('.opentv-media-'));
+  assert.ok(stage);
+  assert.deepEqual(await readFile(join(dir, stage, '0.old')), original);
+  assert.equal(await readFile(join(dir, stage, '1.old'), 'utf8'), 'before');
 });
 
 test('rollback preserves an append between truncation and the final metadata check', async t => {
