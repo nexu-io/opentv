@@ -1,7 +1,7 @@
 import { videoUpscaleProtocol } from '../../shared/video-upscale.ts';
 import { runwayModel, runwayVideoModel, runwayProviderId, runwayUrl, usesRunway } from '../../shared/runway.ts';
 import type { ProviderGatewayLike } from '../workflows/executor.ts';
-import { assertVideoReferenceCount, preflightVideoReferenceCount, shouldCheckVideoReferences, validateVideoRequest, type VideoGenerationRequest } from './video-request.ts';
+import { assertVideoReferenceCount, preflightVideoReferenceCount, preflightVideoFrames, videoInputChecks, validateVideoRequest, type VideoGenerationRequest } from './video-request.ts';
 export type { VideoGenerationRequest } from './video-request.ts';
 import type { NodeModelValidationContext, WorkflowVideoInput } from '../workflows/execution-provider.ts';
 import { isSpeechRequest } from './compatible-speech.ts';
@@ -23,7 +23,7 @@ import {
 } from '../../shared/ui-preferences.ts';
 import { graphVideoDefault } from './graph-video-policy.ts';
 import { videoChoices } from '../../shared/run-review.ts';
-import { hasReferenceMedia, referenceProtocol } from '../../shared/video-references.ts';
+import { referenceProtocol } from '../../shared/video-references.ts';
 import { compatibleMediaFallback, isArkMediaModel, isArkProvider, missingArkKey, requiresCompatibleKey, sameCompatibleGateway } from '../../shared/compatible-provider.ts';
 import { isMusicTrack, supportsCompatibleMusic } from './compatible-music.ts';
 import { compatibleSfxDefault } from './compatible-sfx.ts';
@@ -3068,6 +3068,7 @@ export class ProviderService {
     if (provider.kind === 'local-video') {
       let cleanup: (() => Promise<void>) | undefined;
       const res = await generateLocalVideo({
+        preferGif: req.saveToPath?.toLowerCase().endsWith('.gif'),
         deferCleanup: req.saveToPath ? release => { cleanup = release; } : undefined,
         beforeDispatch: req.beforeDispatch,
         baseUrl: provider.baseUrl || DEFAULT_LOCAL_H3_URL,
@@ -3420,18 +3421,17 @@ export function createWorkflowProviderAdapter(service: ProviderService = getProv
         }
         const checkVideoSpecs = modeLower !== 'upscale' && (data.durationSec !== undefined || data.resolution);
         const inputs = context.videoInputs;
-        const mixed = context.referenceReview || hasReferenceMedia(inputs?.references);
-        const checkRefs = context.mode === 'reference-to-video' && inputs &&
-          shouldCheckVideoReferences(providers, rawModel, data.providerId, inputs.referenceImages.length);
-        const checkFrames = inputs?.image;
-        if (type === 'video' && (checkRefs || mixed || checkFrames || (rawModel && checkVideoSpecs) ||
-            (checkCompatible && (rawModel || data.providerId || inputs?.image || inputs?.lastImage || inputs?.referenceImages.length || inputs?.video)))) {
+        const { mixed, references, frames } = videoInputChecks(providers, rawModel, data.providerId, context, workflowPreflight);
+        const checkRefs = inputs && references;
+        if (type === 'video' && (checkRefs || mixed || inputs?.image || frames || (rawModel && checkVideoSpecs) ||
+            (checkCompatible && (rawModel || data.providerId || inputs?.lastImage || inputs?.referenceImages.length || inputs?.video)))) {
           const { model, provider } = await resolveBinding().catch(error => videoBindingError(error, data, compatibleProviders));
           if (checkRefs) await preflightVideoReferenceCount(model, provider, data, inputs.referenceImages.length);
           if (mixed || referenceProtocol(model.compatible?.protocol)) {
             const { preflightReferences } = await import('./reference-inputs.ts');
             await preflightReferences(model, provider, data, context, workflowPreflight, signal);
           }
+          if (frames) await preflightVideoFrames(provider, frames);
           if (provider.kind === 'openai-compatible') {
             const { assertCompatibleFrameMode, compatibleEditRequest, validateCompatibleEdit } = await import('./compatible-video.ts');
             const edit = compatibleEditRequest(model, {

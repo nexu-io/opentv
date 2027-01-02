@@ -474,7 +474,14 @@ export async function saveLocalMedia(result: MediaGenerationResult, target?: str
   if (result.leftOutMovie) throw errWith('Local generation completed without usable output', 'LOCAL_OUTPUT_INVALID');
   const ext = path.extname(target);
   const stem = ext ? target.slice(0, -ext.length) : target;
-  const outs = result.outputs.map((o, i) => ({ ...o, savedPath: i === 0 ? target : `${stem}-${i + 1}${ext}` }));
+  // Mixed GIF/movie batches need distinct extensions for the numbered files.
+  const mixed = result.outputs.some(o => o.mimeType === 'image/gif') && result.outputs.some(o => o.mimeType?.startsWith('video/'));
+  const extensions: Record<string, string> = { 'image/gif': '.gif', 'video/mp4': '.mp4', 'video/webm': '.webm',
+    'video/quicktime': '.mov', 'video/x-matroska': '.mkv', 'video/x-msvideo': '.avi' };
+  const outs = result.outputs.map((output, i) => {
+    const suffix = mixed && output.mimeType ? extensions[output.mimeType] ?? ext : ext;
+    return { ...output, savedPath: i === 0 ? target : `${stem}-${i + 1}${suffix}` };
+  });
   async function write() {
     filename(outs[0].savedPath);
     await mkdir(path.dirname(outs[0].savedPath), { recursive: true });

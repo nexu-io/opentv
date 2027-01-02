@@ -433,6 +433,44 @@ test('shared videos retain their owner, group and permissions after rollback and
   await checkAccess();
 });
 
+test('numbered takes keep distinct 64-bit file IDs and reject genuine hard links', async t => {
+  const dir = await fs.realpath(await mkdtemp(join(tmpdir(), 'numbered takes-')));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const first = join(dir, 'take.mp4'), second = join(dir, 'take-2.mp4');
+  await writeFile(first, 'first');
+  await writeFile(second, 'second');
+  const sample = await fs.open(first, 'r');
+  const proto = Object.getPrototypeOf(sample);
+  await sample.close();
+  const { lstat } = fs, { stat } = proto;
+  const base = 2n ** 53n;
+  assert.equal(Number(base), Number(base + 1n));
+  const ids = new Map([[(await lstat(first, { bigint: true })).ino, base],
+    [(await lstat(second, { bigint: true })).ino, base + 1n]]);
+  // Model adjacent NTFS IDs for both paths and open handles, even on a 32-bit inode filesystem.
+  function remap(info: { ino: number | bigint }, ino: bigint) {
+    const id = ids.get(ino);
+    if (id !== undefined) info.ino = typeof info.ino === 'bigint' ? id : Number(id);
+    return info;
+  }
+  t.mock.method(fs, 'lstat', async (file: string, options?: { bigint?: boolean }) =>
+    remap(await lstat(file, options), (await lstat(file, { bigint: true })).ino));
+  t.mock.method(proto, 'stat', async function(this: FileHandle, options?: { bigint?: boolean }) {
+    return remap(await stat.call(this, options), (await stat.call(this, { bigint: true })).ino);
+  });
+  syncBuiltinESMExports();
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+  const outputs = clips.map(buffer => ({ buffer, mimeType: 'video/mp4' }));
+  const save = () => saveLocalMedia({ modelId: 'local-h3', providerId: 'local', outputs }, first);
+  await save();
+  assert.deepEqual([await readFile(first), await readFile(second)], clips);
+  await rm(second);
+  await fs.link(first, second);
+  await writeFile(first, 'shared');
+  await assert.rejects(save(), LocalMediaSaveError);
+  assert.deepEqual([await readFile(first, 'utf8'), await readFile(second, 'utf8')], ['shared', 'shared']);
+});
+
 test('a collaborator can update a writable video without permission to change ownership', async t => {
   const dir = await fs.realpath(await mkdtemp(join(tmpdir(), 'shared owner-')));
   t.after(() => rm(dir, { recursive: true, force: true }));

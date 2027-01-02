@@ -9,9 +9,30 @@ import { test } from 'node:test';
 import { gzipSync } from 'node:zlib';
 import { resolveMediaBinaries } from '../server/media/ffmpeg.ts';
 import { localDiagnostics } from '../server/providers/local-diagnostics.ts';
-import { readDirectVideoOutputs, readLocalOutputBytes, readLocalVideoDownload } from '../server/providers/local-video-output.ts';
+import { readDirectVideoOutputs, readLocalOutputBytes, readLocalVideoDownload, validGifOutput } from '../server/providers/local-video-output.ts';
 import { ProviderService } from '../server/providers/store.ts';
 import { VALID_MP4_BUFFER, VALID_PNG_BUFFER, VALID_WAV_BUFFER } from './fixtures/media.ts';
+
+test('every GIF frame must fit the screen and declare a valid LZW minimum code size', async () => {
+  const pixel = Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==', 'base64');
+  // Place two 1x1 frames side by side on a 2x1 logical screen.
+  const second = pixel.subarray(19);
+  const gif = Buffer.concat([pixel.subarray(0, -1), second]);
+  const descriptor = pixel.length - 1;
+  gif.writeUInt16LE(2, 6);
+  gif.writeUInt16LE(1, descriptor + 1);
+  assert.equal(await validGifOutput(gif), true);
+  for (const [offset, value] of [
+    [1, 2], [3, 1], [5, 0], [7, 0], [5, 2], [7, 2],
+    [10, 1], [10, 9], [10, 10], [10, 11],
+  ]) {
+    const damaged = Buffer.from(gif);
+    damaged[descriptor + offset] = value;
+    assert.equal(await validGifOutput(damaged), false, 'descriptor byte ' + offset + ' = ' + value);
+  }
+  // An incomplete descriptor must fail validation without reading past the buffer.
+  assert.equal(await validGifOutput(gif.subarray(0, descriptor + 3)), false);
+});
 
 test('video batches distinguish local downloads and stop between files on cancellation', async () => {
   const controller = new AbortController();

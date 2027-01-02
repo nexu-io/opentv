@@ -1,3 +1,5 @@
+import { trackVideoBatch } from './comfy-video-batch.ts';
+import { frameDownloads, type ComfyPromptOptions } from './comfy-workflow.ts';
 import { isMap, isSeq, parseDocument } from 'yaml';
 import { STATUS_CODES } from 'node:http';
 import path from 'node:path';
@@ -102,6 +104,7 @@ export async function readComfyHistoryEntry(response: Response, promptId: string
 
 const conflictingSlot = Symbol('conflictingSlot');
 export interface ComfyHistoryOutputItem {
+  nodeIds?: string[];
   filename: string;
   subfolder?: string;
   type?: string;
@@ -115,8 +118,8 @@ export function extractComfyOutputs(historyEntry: Record<string, unknown>, prefe
   const keys = preferImages
     ? ['images', 'files', 'gifs', 'videos', 'video']
     : ['videos', 'video', 'gifs', 'files', 'images'];
-  const found = new Map<string, ComfyHistoryOutputItem>();
-  for (const nodeOut of Object.values(outputsObj)) {
+  const found = new Map<string, ComfyHistoryOutputItem & { nodeIds: string[] }>();
+  for (const [nodeId, nodeOut] of Object.entries(outputsObj)) {
     if (!nodeOut || typeof nodeOut !== 'object') continue;
     for (const k of keys) {
       const list = nodeOut[k];
@@ -125,9 +128,11 @@ export function extractComfyOutputs(historyEntry: Record<string, unknown>, prefe
         if (!item || typeof item.filename !== 'string') continue;
         const key = `${item.type || 'output'}\0${item.subfolder || ''}\0${item.filename}`;
         const first = found.get(key);
-        // Keep the first position, but let any video declaration take precedence.
+        // Keep every reporting saver even when the later video label wins.
+        const nodeIds = first?.nodeIds ?? [];
+        if (nodeIds.at(-1) !== nodeId) nodeIds.push(nodeId);
         if (!first || (!preferImages && !declaresVideo(first) && declaresVideo(item))) {
-          found.set(key, item);
+          found.set(key, { ...item, nodeIds });
         } else if (!preferImages && conflictingVideoHints(first, item)) {
           found.set(key, { ...first, [conflictingSlot]: true });
         }
@@ -662,22 +667,32 @@ function couldBeVideo(item: ComfyHistoryOutputItem) {
   return kind ? kind === 'video' : !videoSidecars.has(ext);
 }
 
+function isVideoCandidate(item: ComfyHistoryOutputItem) {
+  return item[conflictingSlot] || couldBeVideo(item);
+}
+
 // Preview files can expire independently. Only fall back to them if no saved result succeeded.
 export async function collectComfyOutputs(
   items: ComfyHistoryOutputItem[], image: boolean, signal: AbortSignal | undefined,
   download: (item: ComfyHistoryOutputItem) => Promise<{ response: Response; sourceUrl: string }>,
+  opts?: ComfyPromptOptions,
 ) {
+  if (!image && opts) items = frameDownloads(items, opts, isVideoCandidate);
   const saved = items.filter(item => item.type !== 'input' && item.type !== 'temp');
   const previews = items.filter(item => item.type === 'temp');
   let downloadError: Error | undefined, invalidOutput: Error | undefined, previewError: Error | undefined;
+  const video = !image && opts && (opts.frameOutputs || opts.preferGif !== undefined) ? trackVideoBatch(opts, saved) : undefined;
   for (const batch of [saved, previews]) {
+    if (batch === previews && video && !video.canPreview()) break;
+    const tracking = video?.start(batch);
     const outputs = [];
     let leftOutMovie = false;
     let unsupportedVideo: Error | undefined;
     let missingOutput: Error | undefined;
     for (const item of batch) {
       const { filename } = item;
-      let checkSlot = image ? couldBeImage(item) : item[conflictingSlot] || couldBeVideo(item);
+      let checkSlot = image ? couldBeImage(item) : isVideoCandidate(item);
+      const slot = tracking?.slot(item, checkSlot);
       let file;
       try {
         const { response, sourceUrl } = await download(item);
@@ -705,7 +720,7 @@ export async function collectComfyOutputs(
         if (!(error instanceof Error)) throw error;
         if (batch === previews) previewError ??= error;
         else downloadError ??= error;
-        if (checkSlot) missingOutput ??= error;
+        if (!slot?.failed(error) && checkSlot) missingOutput ??= error;
         continue;
       }
       const { buffer, header, type, sourceUrl, status } = file;
@@ -737,10 +752,12 @@ export async function collectComfyOutputs(
         }
       }
       if (mimeType) {
+        if (slot && !(await slot.accept(buffer, mimeType, sourceUrl, signal))) continue;
         if (unsupportedVideo) missingOutput ??= unsupportedVideo;
         outputs.push({ buffer, mimeType, sourceUrl });
         continue;
       }
+      if (slot?.omitted(buffer, !outputs.length)) continue;
       if (image && await isExtraMovie(item, type, buffer, signal)) {
         leftOutMovie = true;
         continue;
@@ -768,6 +785,7 @@ export async function collectComfyOutputs(
     }
     if (outputs.length) {
       // The saver numbers files by position. Never compact a partially downloaded batch.
+      if (tracking) return { outputs: await tracking.finish(outputs, missingOutput, signal) };
       if (missingOutput) throw missingOutput;
       return { outputs, ...(leftOutMovie && { leftOutMovie }) };
     }

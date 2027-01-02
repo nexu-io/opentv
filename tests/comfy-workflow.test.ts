@@ -578,6 +578,136 @@ for (const engine of ['comfyui', 'freevideo']) {
     assert.deepEqual(mimeTypes, ['image/jpeg', 'image/jpeg']);
   });
 
+  test(engine + ' checks each canvas frame before upload and again after a workflow edit', async t => {
+    const { uploads, prompts, requests } = backend(t, true);
+    const { service, id, env } = await localService(t, 'engine=' + engine);
+    const adapter = createWorkflowProviderAdapter(service);
+    const { model } = videoOptions;
+    const mode = 'first-last-frame';
+    const node: CanvasNode = { id: 'shot', type: 'video', position: { x: 0, y: 0 },
+      data: { label: 'Shot', nodeType: 'video', status: 'idle', model, mode, providerId: id } };
+    const dir = await mkdtemp(join(tmpdir(), 'frame-inputs-'));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    const image = join(dir, 'first.png'), lastImage = join(dir, 'last.png');
+    const first = makeValidPng(), last = makeValidPng(0, 0, 255);
+    await Promise.all([writeFile(image, first), writeFile(lastImage, last)]);
+    const referenceImages = [lastImage, image];
+    const file = join(dir, 'video.json');
+    env.OPENTV_LOCAL_H3_WORKFLOW = file;
+    const check = () => adapter.validateMediaBindings([node], undefined,
+      new Map([[node.id, { mode, videoInputs: { image, lastImage, referenceImages } }]]), true);
+    const generate = () => adapter.generateVideo({ model, mode, providerId: id, prompt: 'shot',
+      firstFramePath: image, lastFramePath: lastImage, referenceImagePaths: referenceImages });
+    const graph = (start: unknown, end: unknown, loader = 'LoadImage', extra = {}, source = 'PrimitiveString') => JSON.stringify({
+      1: { class_type: loader, inputs: { image: start } },
+      2: { class_type: loader, inputs: { image: end, ...extra } },
+      3: { class_type: 'Video', inputs: { start: ['1', 0], end: ['2', 0], filename_prefix: '{{LAST_FRAME}}',
+        description: '{{FIRST_FRAME}}', image: ['{{LAST_FRAME}}', 0] } },
+      4: { class_type: 'SaveVideo', inputs: { filename: '{{FIRST_FRAME}}' } },
+      5: { class_type: 'SaveImage', inputs: { image_name: '{{FIRST_FRAME}}', image_path: '{{FIRST_FRAME}}',
+        frame_name: '{{FIRST_FRAME}}', image_file: '{{FIRST_FRAME}}' } },
+      6: { class_type: 'SaveAnimatedWEBP', inputs: { image_path: '{{FIRST_FRAME}}' } },
+      7: { class_type: 'VHS_VideoCombine', inputs: { image_name: '{{FIRST_FRAME}}' } },
+      text: { class_type: source, inputs: { value: 'input/{{LAST_FRAME}}' } },
+    });
+    const reject = async (spec: string, error = /LAST_FRAME/) => {
+      await writeFile(file, spec);
+      await assert.rejects(check(), error);
+      await assert.rejects(generate(), error);
+    };
+    await writeFile(file, graph('{{FIRST_FRAME}}', '{{LAST_FRAME}}'));
+    await check();
+    for (const loader of ['LoadImage', 'VHS_LoadImagePath']) {
+      for (const extra of [{}, { filename: '{{LAST_FRAME}}' }, { image_path: '{{LAST_FRAME}}' }]) {
+        await reject(graph('{{FIRST_FRAME}}', 'old.png', loader, extra));
+      }
+    }
+    for (const invalid of ['old.png', '../{{FIRST_FRAME}}', './/../{{FIRST_FRAME}}', 'caption {{FIRST_FRAME}}',
+      ['{{FIRST_FRAME}}'], 'old/{{FIRST_FRAME}}', './old/{{FIRST_FRAME}} [input]']) {
+      await reject(graph(invalid, '{{LAST_FRAME}}'), /FIRST_FRAME/);
+    }
+    for (const end of ['{{REF_IMAGE_2}}', ['text', 0]]) await reject(graph('{{FIRST_FRAME}}', end));
+    for (const link of [['text', 1], ['missing', 0], ['text', 0, 1]]) await reject(graph('{{FIRST_FRAME}}', link, 'VHS_LoadImagePath'));
+    await reject(graph('{{FIRST_FRAME}}', ['text', 0], 'VHS_LoadImagePath', {}, 'CustomText'));
+    const folder = dir + '/input folder/';
+    for (const invalid of [folder + '../{{FIRST_FRAME}}', folder + 'old-{{FIRST_FRAME}}', 'text ' + folder + '{{FIRST_FRAME}}',
+      'https://host/{{FIRST_FRAME}}', 'input/../{{FIRST_FRAME}}', '.\\input\\..\\{{FIRST_FRAME}}', 'input/old-{{FIRST_FRAME}}',
+      'input/{{FIRST_FRAME}}.png', ' "input/../{{FIRST_FRAME}}" ', '"input/{{FIRST_FRAME}}.png"']) {
+      await reject(graph(invalid, '{{LAST_FRAME}}', 'VHS_LoadImagePath'), /FIRST_FRAME/);
+    }
+    assert.deepEqual(requests, []);
+    const submit = async (spec: string) => {
+      await writeFile(file, spec);
+      await check();
+      await generate();
+      assert.deepEqual(uploads.splice(0), [first, last]);
+      return prompts.shift() as Record<string, { inputs: Record<string, unknown> }>;
+    };
+    for (const source of ['PrimitiveString', 'PrimitiveStringMultiline']) {
+      const paths = await submit(graph('input/{{FIRST_FRAME}}', ['text', 0], 'VHS_LoadImagePath', {}, source));
+      assert.deepEqual(paths['2'].inputs.image, ['text', 0]);
+      assert.equal(paths.text.inputs.value, 'input/inputs/ref (1).png');
+    }
+    const checkPaths = async (loader: string, prefix: string, suffix: string, numbered = false) => {
+      const end = numbered ? '{{REF_IMAGE_1}}' : prefix + '{{LAST_FRAME}}' + suffix;
+      const paths = await submit(graph(prefix + '{{FIRST_FRAME}}' + suffix, end, loader));
+      assert.equal(paths['1'].inputs.image, prefix + 'inputs/start "{{LAST_FRAME}}".png' + suffix);
+      assert.equal(paths['2'].inputs.image, numbered ? 'inputs/ref (1).png' : prefix + 'inputs/ref (1).png' + suffix);
+    };
+    for (const [prefix, suffix] of [[folder, ''], ['input/', ''], ['./input/', ''], ['.\\input\\', ''],
+      ['ComfyUI/input folder/', ''], ['"input/', '"'], [' "' + folder, '" '], ['input/', ' \t']]) await checkPaths('VHS_LoadImagePath', prefix, suffix);
+    for (const suffix of ['', ' [input]']) await checkPaths('LoadImage', folder, suffix);
+    for (const [prefix, suffix] of [
+      ['./', ''], ['./', ' [input]'], ['.\\', ''], ['.\\', ' [input]'], ['./.\\./', ' [input]'],
+      ['.//', ' [input]'], ['.\\\\.//', ''], ['.//.\\/', ' [input]'],
+    ]) await checkPaths('LoadImage', prefix, suffix, true);
+    for (const [start, end] of [['file_path', 'filename'], ['image_paths', 'imagePath']]) {
+      const custom = (a: string, b: string) => ({ 1: { class_type: 'CustomLoader', inputs: { [start]: a, [end]: b } } });
+      const paths = await submit(JSON.stringify(custom('{{FIRST_FRAME}}', '{{LAST_FRAME}}')));
+      assert.deepEqual(paths, custom('inputs/start "{{LAST_FRAME}}".png', 'inputs/ref (1).png'));
+    }
+  });
+
+  test(engine + ' binds compound frame inputs on custom loaders', async t => {
+    const { requests, prompts, uploads } = backend(t, true, true);
+    const first = makeValidPng(), last = makeValidPng(0, 0, 255);
+    const opts = { ...videoOptions, notes: 'engine=' + engine, mode: 'first-last-frame', image: first, lastImage: last };
+    const run = (start: string, end: string) => generateLocalVideo(opts, { OPENTV_LOCAL_H3_WORKFLOW: JSON.stringify({
+      1: { class_type: 'CustomLoader', inputs: { [start]: '{{FIRST_FRAME}}', [end]: '{{LAST_FRAME}}' } },
+    }) });
+    await assert.rejects(run('image_label', 'image'), /FIRST_FRAME/);
+    await assert.rejects(run('image', 'output_image_name'), /LAST_FRAME/);
+    assert.deepEqual(requests, []);
+    for (const [start, end] of [
+      ['first_frame_image', 'last_frame_image'], ['source_image', 'image_file'],
+      ['image_name', 'init_image'], ['frame_image', 'endImage2'],
+    ]) {
+      await run(start, end);
+      assert.deepEqual(uploads.splice(0), [first, last]);
+      assert.deepEqual(prompts.shift(), {
+        1: { class_type: 'CustomLoader', inputs: { [start]: 'first_frame.png', [end]: 'last_frame.png' } },
+      });
+    }
+  });
+
+  test(engine + ' checks a single frame before dispatch and accepts wrapped image lists', async t => {
+    const { requests, uploads, prompts } = backend(t, true);
+    const beforeDispatch = t.mock.fn(async () => {});
+    const image = makeValidPng();
+    const opts = { ...videoOptions, notes: 'engine=' + engine, mode: 'image-to-video', image, beforeDispatch };
+    const run = (slot: string) => generateLocalVideo(opts, { OPENTV_LOCAL_H3_WORKFLOW: JSON.stringify({
+      1: { class_type: 'Video', inputs: { frames: { __value__: [slot] }, text: '{{FIRST_FRAME}}' } },
+    }) });
+    await assert.rejects(run('old.png'), /FIRST_FRAME/);
+    assert.equal(beforeDispatch.mock.callCount(), 0);
+    assert.deepEqual(requests, []);
+    await run('{{FIRST_FRAME}}');
+    assert.equal(beforeDispatch.mock.callCount(), 1);
+    assert.deepEqual(uploads, [image]);
+    const submitted = prompts[0] as Record<string, { inputs: { frames: unknown } }>;
+    assert.deepEqual(submitted['1'].inputs.frames, { __value__: ['inputs/start "{{LAST_FRAME}}".png'] });
+  });
+
   test(engine + ' ignores unused reference slots for a first/last-frame shot', async t => {
     const { prompts, uploads } = backend(t, true);
     const { service, id, env } = await localService(t, 'engine=' + engine);

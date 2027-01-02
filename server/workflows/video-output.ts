@@ -16,6 +16,7 @@ import { clearFailedVideoReceipt, finishRecoveredBatch } from './receipt-protect
 export function extFromMime(mimeType: string | undefined, fallbackExt: string): string {
   if (!mimeType) return fallbackExt;
   const lower = mimeType.toLowerCase();
+  if (lower.split(';', 1)[0].trim() === 'image/gif') return '.gif';
   if (lower.includes('png')) return '.png';
   if (lower.includes('jpeg') || lower.includes('jpg')) return '.jpg';
   if (lower.includes('webp')) return '.webp';

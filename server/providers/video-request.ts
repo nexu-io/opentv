@@ -5,7 +5,7 @@ import { detectLocalVideoEngine } from '../../shared/local-video-engine.ts';
 import { localH3Model } from './local-video-models.ts';
 import type { CanvasNodeData, ModelDescriptor, ProviderConfig } from '../../shared/types.ts';
 import { validateProviderMediaInput } from '../media/validate-media.ts';
-import type { VideoEditInputs } from '../workflows/execution-provider.ts';
+import type { NodeModelValidationContext, VideoEditInputs } from '../workflows/execution-provider.ts';
 import type { explicitFrameIssue } from '../../shared/video-frames.ts';
 import { videoImageLimitError, type BeforeVideoDispatch, type VideoQueueStateEvent } from './opendesign.ts';
 import type { VideoReceipt } from './media-recovery.ts';
@@ -62,9 +62,31 @@ export function assertVideoReferenceCount(provider: ProviderConfig, mode: string
   }
 }
 
-export function shouldCheckVideoReferences(providers: ProviderConfig[], model: string, providerId: string | undefined, count: number) {
-  if (count !== 1) return count > 1;
-  // A local graph can require multiple inputs even when the canvas supplies only one.
+export function videoInputChecks(
+  providers: ProviderConfig[], model: string, providerId: string | undefined, context: NodeModelValidationContext, workflowPreflight: boolean,
+) {
+  const inputs = context.videoInputs;
+  const mixed = context.referenceReview || hasReferenceMedia(inputs?.references);
+  if (context.mode === 'reference-to-video') {
+    // A local graph can require multiple inputs even when the canvas supplies only one.
+    const count = inputs?.referenceImages.length ?? 0;
+    const references = count > 1 || (count === 1 && isLocalVideoRequest(providers, model, providerId));
+    return { mixed, references, frames: undefined };
+  }
+  const frames = workflowPreflight && (inputs?.image || inputs?.lastImage) && isLocalVideoRequest(providers, model, providerId)
+    ? inputs : undefined;
+  return { mixed, references: false, frames };
+}
+
+export async function preflightVideoFrames(provider: ProviderConfig, frames: NonNullable<NodeModelValidationContext['videoInputs']>) {
+  if (provider.kind !== 'local-video') return;
+  const engine = detectLocalVideoEngine(provider);
+  if (engine !== 'comfyui' && engine !== 'freevideo') return;
+  const { prepareLocalVideoWorkflow } = await import('./local-video.ts');
+  await prepareLocalVideoWorkflow(0, frames);
+}
+
+function isLocalVideoRequest(providers: ProviderConfig[], model: string, providerId: string | undefined) {
   return localH3Model(model)?.modality === 'video' || model.startsWith('local/') ||
     providers.some(provider => provider.id === providerId && provider.kind === 'local-video' && provider.enabled);
 }
