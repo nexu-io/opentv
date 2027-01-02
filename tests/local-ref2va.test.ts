@@ -185,6 +185,54 @@ for (const engine of ['comfyui', 'freevideo']) {
     });
   }
 
+  for (const reversed of [false, true]) {
+    const excluded = { FreeVideoGenerate: generator({ first_frame: ['IMAGE'], model: [['', 'MiniMax-H3-Ref2VA']] }) };
+    const stringFallback = { FreeVideoMiniMaxH3: generator({ first_frame: ['IMAGE'], model: ['STRING'] }) };
+    const nodes = reversed ? { ...stringFallback, ...excluded } : { ...excluded, ...stringFallback };
+    const order = reversed ? 'fallback first' : 'excluded dropdown first';
+    test(engine + ' keeps a non-shared STRING fallback beside a Ref2VA-only dropdown, ' + order, async t => {
+      const { run, calls, prompts } = await fixture(t, engine, nodes);
+      assert.equal((await run('local/minimax-h3-fl2va')).modelId, 'local/minimax-h3-fl2va');
+      assert.deepEqual(calls, ['/object_info', 'dispatch', '/upload/image', '/prompt', '/history/job', '/view']);
+      const node = Object.values(prompts[0]).find(n => n.class_type === 'FreeVideoMiniMaxH3');
+      assert.ok(node);
+      assert.equal(node.inputs.model, 'local/minimax-h3-fl2va');
+    });
+  }
+
+  test(engine + ' keeps a standard STRING loader after a Ref2VA-only dropdown', async t => {
+    const { run, calls, prompts } = await fixture(t, engine, {
+      FreeVideoGenerate: generator({ first_frame: ['IMAGE'], model: [['', 'MiniMax-H3-Ref2VA']] }),
+      MiniMaxH3Loader: { input: { required: { model_name: ['STRING'] } } },
+      MiniMaxH3Sampler: generator({ first_frame: ['IMAGE'] }),
+    });
+    assert.equal((await run('local/minimax-h3-fl2va')).modelId, 'local/minimax-h3-fl2va');
+    assert.deepEqual(calls, ['/object_info', 'dispatch', '/upload/image', '/prompt', '/history/job', '/view']);
+    const node = Object.values(prompts[0]).find(n => n.class_type === 'MiniMaxH3Sampler');
+    assert.ok(node);
+  });
+
+  test(engine + ' stops before upload when an empty dropdown is followed by an excluded dropdown', async t => {
+    const { run, calls } = await fixture(t, engine, {
+      FreeVideoGenerate: generator({ first_frame: ['IMAGE'], model: [[]] }),
+      FreeVideoMiniMaxH3: generator({ first_frame: ['IMAGE'], model: [['other']] }),
+    });
+    await assert.rejects(run('local/minimax-h3-fl2va'), { code: 'local_video_engine_not_ready' });
+    assert.deepEqual(calls, ['/object_info']);
+  });
+
+  test(engine + ' keeps an excluded dropdown when the empty dropdown comes later', async t => {
+    const { run, calls, prompts } = await fixture(t, engine, {
+      FreeVideoMiniMaxH3: generator({ first_frame: ['IMAGE'], model: [['other']] }),
+      FreeVideoGenerate: generator({ first_frame: ['IMAGE'], model: [[]] }),
+    });
+    assert.equal((await run('local/minimax-h3-fl2va')).modelId, 'local/minimax-h3-fl2va');
+    assert.deepEqual(calls, ['/object_info', 'dispatch', '/upload/image', '/prompt', '/history/job', '/view']);
+    const node = Object.values(prompts[0]).find(n => n.class_type === 'FreeVideoMiniMaxH3');
+    assert.ok(node);
+    assert.equal(node.inputs.model, 'local/minimax-h3-fl2va');
+  });
+
   for (const choices of [[''], ['  ']]) {
     const label = choices[0] === '' ? 'blank' : 'whitespace';
     test(engine + ' stops before upload when the only shared-image dropdown is ' + label, async t => {
