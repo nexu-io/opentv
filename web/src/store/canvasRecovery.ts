@@ -1,4 +1,4 @@
-import { validGraph, type CanvasDraft } from '../../../shared/canvas-drafts.ts';
+import { historyDepth, validGraph, type CanvasDraft } from '../../../shared/canvas-drafts.ts';
 import { normalizeGroups } from '../../../shared/canvas-groups.ts';
 import { historyState, reconcileWithConflicts } from './reconcileCanvas';
 import { recoveryFields, restorePadding } from './canvasHistory';
@@ -106,37 +106,35 @@ function savedMemberCopies(
   past: CanvasHistorySnapshot[],
   saved: CanvasDocument, canvas: CanvasDocument,
 ) {
-  const last = past.at(-1);
-  if (!last || !sameMetadata(saved, canvas) || !past.some(step => step.groupEdit?.copy)) return;
+  if (!sameMetadata(saved, canvas) || !past.some(step => step.groupEdit?.copy)) return;
   // Draft encoding drops nested undefined properties from newly copied nodes.
   const persisted: CanvasDocument = { ...saved, nodes: JSON.parse(JSON.stringify(saved.nodes)) };
-  const withoutPadding = (groups: CanvasDocument['groups']) => groups?.map(({ padding: _padding, ...group }) => group);
-  const written = { ...canvas, groups: last.groupEdit?.groups ?? last.groups };
   const candidates: CanvasDocument[] = [];
   const verified: CanvasHistorySnapshot[] = [];
   let endpoint = canvas;
   for (const step of [...past].reverse()) {
     const edit = step.groupEdit;
-    if (step.fields || step.recoveryBase || step.gridSplit || !validGroupEdit(step)) break;
+    if (step.fields !== undefined || step.gridSplit !== undefined || !validGroupEdit(step)) break;
     if (!Array.isArray(step.groups) || step.groups.some(g => !g || !Array.isArray(g.nodeIds))) break;
     // An incoming resize may fall between any two commands. Only padding
     // may differ from the recorded result, never membership or presentation.
-    const groups = edit?.groups ?? step.groups;
+    const groups = edit?.groups ?? normalizeGroups(step.groups, endpoint.nodes);
     if (!sameJson(withoutPadding(groups), withoutPadding(endpoint.groups))) break;
     const result = { ...endpoint, groups };
+    // A recovered draft can itself be interrupted. Reuse a comparison only
+    // when it describes the same command result we can independently verify.
+    if (!matchesComparison(step, result)) break;
     if (edit?.copy) {
+      if (edit.moved.length) break;
       const recoveryBase = memberComparison(step, result, true);
       if (!recoveryBase) break;
       verified.unshift({ ...step, recoveryBase });
     } else if (!edit) {
-      // Accept only position changes, not arbitrary graph replacements.
-      const nodes = step.nodes.map((n, i) => ({ ...n, position: result.nodes[i]?.position }));
-      if (!ordinarySnapshot(step) || !sameJson(nodes, result.nodes) || sameJson(step.nodes, result.nodes) ||
-          !sameJson(step.edges, result.edges)) break;
+      if (!singleGraphEdit(step, result)) break;
       verified.unshift({ ...step, recoveryBase: historyState(result) });
     } else {
-      // Renames, colors and frame resizes leave the graph and membership intact.
-      if (edit.moved.length || !sameGraph({ ...step, groups }, result)) break;
+      // Browser drags record the final positions alongside the group edit.
+      if (!matchesGroupMove(step, result, edit.moved)) break;
       const membership = (groups: typeof edit.groups) => groups.map(({ id, nodeIds }) => ({ id, nodeIds }));
       if (!sameJson(membership(step.groups), membership(edit.groups))) break;
       verified.unshift(step);
@@ -147,20 +145,92 @@ function savedMemberCopies(
     candidates.push(result, endpoint);
   }
   if (!verified.some(step => step.groupEdit?.copy)) return;
+  const written = candidates[0];
   // Two boundaries around a local resize look identical without padding.
   // An exact save anywhere in the chain takes precedence over a partial match.
   if (candidates.some(candidate => sameGraph(persisted, candidate))) return { canvas, written, past: verified };
   // A change to another margin can rule out every exact match. Start before
   // any verified resize at this boundary so the local edit still takes effect.
+  const full = verified.length === historyDepth;
   const base = candidates.findLast(candidate => sameJson(withoutPadding(saved.groups), withoutPadding(candidate.groups)) &&
-    sameJson(persisted.nodes, candidate.nodes) && sameJson(saved.edges, candidate.edges));
+    sameJson(persisted.nodes, candidate.nodes) && sameJson(saved.edges, candidate.edges)) ??
+    (full && earlierMemberCopies(persisted, endpoint) ? endpoint : undefined);
   if (!base) return;
+  const frames = (doc: CanvasDocument) => new Map(doc.groups?.map(g => [g.id, g]));
+  const originals = frames(base), savedFrames = frames(saved);
+  const boundaries = full ? candidates.map(frames) : undefined;
   // The graph matches, so only import margins unchanged by the local commands.
-  const groups = canvas.groups?.map((group, i) => {
-    const padding = restorePadding(saved.groups?.[i].padding, base.groups?.[i].padding, group.padding);
+  const groups = canvas.groups?.map(group => {
+    const original = originals.get(group.id);
+    const disk = savedFrames.get(group.id);
+    if (!original || !disk) return group;
+    // A full stack may have evicted this frame's resize. If none of the
+    // surviving commands changed its layout, even a rename cannot establish
+    // which editor changed the margins before the retained history began.
+    if (boundaries?.every(frames => {
+      const item = frames.get(group.id);
+      return item && sameJson(item.nodeIds, group.nodeIds) && sameJson(item.padding, group.padding);
+    })) return group;
+    const padding = restorePadding(disk.padding, original.padding, group.padding);
     return padding === group.padding ? group : { ...group, padding };
   });
   return { canvas: { ...canvas, groups }, written, past: verified };
+}
+
+function withoutPadding(groups: CanvasDocument['groups']) {
+  return groups?.map(({ padding: _padding, ...group }) => group);
+}
+
+function matchesComparison(step: CanvasHistorySnapshot, result: CanvasHistorySnapshot) {
+  const recorded = step.recoveryBase;
+  return recorded === undefined || (validComparison(step) && !('name' in recorded) &&
+    recorded.fields === undefined && sameGraph(recorded, result));
+}
+
+function matchesGroupMove(
+  before: CanvasHistorySnapshot, after: CanvasHistorySnapshot,
+  positions: NonNullable<CanvasHistorySnapshot['groupEdit']>['moved'],
+) {
+  if (!sameJson(before.edges, after.edges)) return false;
+  if (!positions.length) return sameJson(before.nodes, after.nodes);
+  const moved = new Map(positions.map(n => [n.id, n.position]));
+  if (moved.size !== positions.length) return false;
+  const nodes = before.nodes.map(n => {
+    const position = moved.get(n.id);
+    moved.delete(n.id);
+    return position ? { ...n, position } : n;
+  });
+  return !moved.size && sameJson(nodes, after.nodes);
+}
+
+// The last save can predate the oldest retained copy. Require every saved
+// card and link to survive unchanged and all extra cards to belong to existing
+// frames. This verifies the boundary without inventing missing Undo steps.
+function earlierMemberCopies(saved: CanvasDocument, oldest: CanvasDocument) {
+  const extra = oldest.nodes.slice(saved.nodes.length);
+  if (!oldest.groups || !extra.length || !sameJson(saved.nodes, oldest.nodes.slice(0, saved.nodes.length)) ||
+      !sameJson(saved.edges, oldest.edges)) return false;
+  const frames = normalizeGroups(oldest.groups, saved.nodes);
+  if (frames.length !== oldest.groups.length || !sameJson(withoutPadding(frames), withoutPadding(saved.groups))) return false;
+  const members = new Set(oldest.groups.flatMap(g => g.nodeIds));
+  return extra.every(n => members.has(n.id));
+}
+
+// Unmarked history has no command payload. Accept a move, one new card or
+// connection, or the removal of one card and only its incident edges.
+function singleGraphEdit(before: CanvasHistorySnapshot, after: CanvasHistorySnapshot) {
+  const appended = <T extends { id: string }>(a: T[], b: T[]) =>
+    b.length === a.length + 1 && sameJson(a, b.slice(0, -1)) && !a.some(item => item.id === b.at(-1)!.id);
+  if (sameJson(before.nodes, after.nodes)) return appended(before.edges, after.edges);
+  if (before.nodes.length === after.nodes.length + 1) {
+    const kept = new Set(after.nodes.map(n => n.id));
+    const removed = before.nodes.find(n => !kept.has(n.id));
+    return !!removed && sameJson(before.nodes.filter(n => n.id !== removed.id), after.nodes) &&
+      sameJson(before.edges.filter(e => e.source !== removed.id && e.target !== removed.id), after.edges);
+  }
+  if (!sameJson(before.edges, after.edges)) return false;
+  if (before.nodes.length !== after.nodes.length) return appended(before.nodes, after.nodes);
+  return before.nodes.every((n, i) => sameJson({ ...n, position: after.nodes[i].position }, after.nodes[i]));
 }
 
 function additionPrefix(start: CanvasHistorySnapshot, steps: CanvasHistorySnapshot[]) {
@@ -168,7 +238,7 @@ function additionPrefix(start: CanvasHistorySnapshot, steps: CanvasHistorySnapsh
   const seen = new Set(start.nodes.map(n => n.id));
   let count = 0;
   for (const step of steps) {
-    if (!ordinarySnapshot(step) || step.nodes.length <= previous.nodes.length ||
+    if (!ordinarySnapshot(step, previous) || step.nodes.length <= previous.nodes.length ||
         !sameGraph(previous, { ...step, nodes: step.nodes.slice(0, previous.nodes.length) })) break;
     for (const n of step.nodes.slice(previous.nodes.length)) {
       if (seen.has(n.id)) return count;
@@ -180,9 +250,9 @@ function additionPrefix(start: CanvasHistorySnapshot, steps: CanvasHistorySnapsh
   return count;
 }
 
-function ordinarySnapshot(step: CanvasHistorySnapshot) {
-  return step.fields === undefined && step.recoveryBase === undefined &&
-    step.groupEdit === undefined && step.gridSplit === undefined;
+function ordinarySnapshot(step: CanvasHistorySnapshot, previous?: CanvasHistorySnapshot) {
+  return step.fields === undefined && step.groupEdit === undefined && step.gridSplit === undefined &&
+    (previous ? matchesComparison(step, previous) : step.recoveryBase === undefined);
 }
 
 // No proven Undo chain returns undefined. Otherwise keep only the initial

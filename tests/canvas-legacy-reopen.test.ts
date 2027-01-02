@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ProjectStore } from '../server/projects/store.ts';
-import { decodeDraft, type DraftKey } from '../shared/canvas-drafts.ts';
+import { decodeDraft, historyDepth, type CanvasDraft, type DraftKey } from '../shared/canvas-drafts.ts';
 import { loadCanvasStore } from './helpers/canvas-store.ts';
 import type { CanvasDocument } from '../shared/types.ts';
 import type { TestContext } from 'node:test';
@@ -20,7 +20,9 @@ async function unversionedStore(t: TestContext) {
     initialGroups: [{ id: 'g', name: 'Frame', color: '#112233', nodeIds: ['a', 'b'],
       padding: { left: 80, top: 90, right: 1200, bottom: 50 } }],
   });
-  const { useAppStore, api, canvasSaves } = await loadCanvasStore(t);
+  const { useAppStore, api, canvasSaves, server } = await loadCanvasStore(t);
+  const { encodeDraft, recoverDraft } = await server.ssrLoadModule('/src/store/canvasDrafts.ts');
+  const { groupHistory } = await server.ssrLoadModule('/src/store/canvasHistory.ts');
   const key: DraftKey = ['local', project.rootDir, project.id, canvas.id, 'writer'];
   const read = () => new ProjectStore(root).getCanvas(project.id, canvas.id);
   const write = ({ name, nodes, edges, groups }: CanvasDocument) =>
@@ -38,7 +40,7 @@ async function unversionedStore(t: TestContext) {
     assert.deepEqual(state.getActiveCanvas().nodes, disk.nodes);
     return disk;
   }
-  async function restore(raw: unknown) {
+  async function restore(raw: unknown, confirm?: (removesCards: boolean) => boolean) {
     const draft = decodeDraft(key, JSON.stringify(raw));
     assert.ok(draft);
     const saved = { ...await read(), revision: undefined };
@@ -47,10 +49,34 @@ async function unversionedStore(t: TestContext) {
       canvases: { [project.id + ':' + canvas.id]: saved }, accountStatus: { signedIn: false },
       loadSessions: async () => {}, refreshCanvasMediaHealth: async () => {},
     });
-    assert.ok(state.restoreCanvasDraft(key, draft, saved));
+    assert.ok(state.restoreCanvasDraft(key, draft, saved, confirm));
     return reopen();
   }
-  return { initial: { ...await read(), revision: undefined }, write, restore, reopen, state,
+  async function restoreEncoded(doc: CanvasDocument, past: CanvasDraft['past'], future: CanvasDraft['future'] = [], repeat = false) {
+    let draft = decodeDraft(key, encodeDraft(doc, past, future));
+    assert.ok(draft);
+    if (repeat) {
+      const first = recoverDraft(draft, { ...await read(), revision: undefined });
+      draft = decodeDraft(key, encodeDraft(first.canvas, first.past, first.future));
+      assert.ok(draft);
+    }
+    let confirmed = false;
+    const disk = await restore(draft, removesCards => (confirmed = removesCards));
+    return { disk, confirmed };
+  }
+  function copies(start: CanvasDocument, count: number) {
+    let canvas = start;
+    const past = [];
+    for (let i = 0; i < count; i++) {
+      const id = 'copy-' + i;
+      const groups = canvas.groups!.map((g, j) => j ? g : { ...g, nodeIds: [...g.nodeIds, id] });
+      const next = { ...canvas, nodes: [...canvas.nodes, node(id, 2200 + i * 600)], groups };
+      past.push(groupHistory(canvas, next, true));
+      canvas = next;
+    }
+    return { canvas, past };
+  }
+  return { initial: { ...await read(), revision: undefined }, write, restore, restoreEncoded, groupHistory, copies, reopen, state,
     flush, saves: () => saves, current: useAppStore.getState };
 }
 
@@ -136,6 +162,102 @@ for (const remoteResize of [false, true]) test(`Restore and both copy Undos keep
     assert.deepEqual(graph(await reopen()), expected(graph(step)));
   }
 });
+
+for (const action of ['five copies', 'rename', 'rename other', 'addition', 'recover twice']) {
+  test(`encoded history keeps the other frame resized after ${action}`, async t => {
+    const { initial, write, groupHistory, copies, restoreEncoded, reopen, state, current } = await unversionedStore(t);
+    const frame = initial.groups![0];
+    const other = { ...frame, id: 'other', nodeIds: ['deleted'] };
+    const saved = { ...initial, groups: [frame, other] };
+    await write(saved);
+    const resized = { ...saved, groups: [frame, { ...other, padding: { ...other.padding!, bottom: 350 } }] };
+    const count = action === 'five copies' ? 5 : action === 'recover twice' ? 2 : 4;
+    const history = copies(resized, count);
+    let canvas = history.canvas;
+    const past = [groupHistory(saved, resized), ...history.past];
+    if (action.startsWith('rename')) {
+      const target = action === 'rename' ? 'g' : 'other';
+      const groups = canvas.groups!.map(g => g.id === target ? { ...g, name: 'Renamed' } : g);
+      past.push(groupHistory(canvas, { ...canvas, groups }));
+      canvas = { ...canvas, groups };
+    } else if (action === 'addition') {
+      past.push(graph(canvas));
+      canvas = { ...canvas, nodes: [...canvas.nodes, node('extra', 5500)] };
+    }
+    const { disk } = await restoreEncoded(canvas, past, [], action === 'recover twice');
+    assert.deepEqual(graph(disk), graph(canvas));
+    for (const step of past.slice(-historyDepth).reverse()) {
+      state.undo();
+      assert.deepEqual(graph(await reopen()), graph(step));
+    }
+    assert.equal(current().canUndo, false);
+  });
+}
+
+for (const count of [1, 2, 4]) for (const action of ['drag', 'add', 'connect', 'delete']) {
+  test(`encoded ${action} keeps each Undo and the updated padding (copies: ${count})`, async t => {
+    const { initial, write, groupHistory, copies, restoreEncoded, reopen, state } = await unversionedStore(t);
+    const { canvas: saved, past } = copies(initial, count);
+    await write(saved);
+    const before = structuredClone(saved);
+    before.groups![0].padding!.bottom = 350;
+    let canvas = before;
+    const { nodes } = before;
+    if (action === 'drag') {
+      canvas = { ...before, nodes: nodes.map(n => n.id === 'deleted' ? node(n.id, 1900) : n) };
+      past.push(groupHistory(before, canvas));
+    } else {
+      past.push(graph(before));
+      if (action === 'add') canvas = { ...before, nodes: [...nodes, node('extra', 5500)] };
+      if (action === 'connect') canvas = { ...before, edges: [{ id: 'wire', source: 'a', target: 'deleted' }] };
+      if (action === 'delete') canvas = { ...before, nodes: nodes.filter(n => n.id !== 'deleted') };
+    }
+    const { disk, confirmed } = await restoreEncoded(canvas, past);
+    assert.equal(confirmed, action === 'delete');
+    assert.deepEqual(graph(disk), graph(canvas));
+    for (const step of past.reverse()) {
+      state.undo();
+      const expected = structuredClone(graph(step));
+      expected.groups![0].padding!.bottom = 350;
+      assert.deepEqual(graph(await reopen()), expected);
+    }
+  });
+}
+
+for (const [count, repeat] of [[6, false], [10, false], [6, true]] as const) {
+  test(`encoded history after ${count} copies keeps Redo and five Undos (repeat: ${repeat})`, async t => {
+    const { initial, copies, restoreEncoded, reopen, state, current } = await unversionedStore(t);
+    const { canvas, past } = copies(initial, count);
+    const future = { ...graph(canvas), nodes: [...canvas.nodes, node('pending', 9000)] };
+    const { disk } = await restoreEncoded(canvas, past, [future], repeat);
+    assert.deepEqual(graph(disk), graph(canvas));
+    state.redo();
+    assert.deepEqual(graph(await reopen()), future);
+    state.undo();
+    assert.deepEqual(graph(await reopen()), graph(canvas));
+    for (const step of past.slice(-historyDepth).reverse()) {
+      state.undo();
+      assert.deepEqual(graph(await reopen()), graph(step));
+    }
+    assert.equal(current().canUndo, false);
+  });
+}
+
+for (const damage of ['stale comparison', 'incorrect drag', 'unrelated older card']) {
+  test(`unverified copy history falls back to the saved graph (${damage})`, async t => {
+    const { initial, copies, restoreEncoded, reopen, state, current } = await unversionedStore(t);
+    const start = damage === 'unrelated older card' ? { ...initial, nodes: [...initial.nodes, node('loose', 1800)] } : initial;
+    const { canvas, past } = copies(start, damage === 'unrelated older card' ? 5 : 2);
+    if (damage === 'stale comparison') past.at(-1)!.recoveryBase = graph(initial);
+    if (damage === 'incorrect drag') {
+      past.push({ ...graph(canvas), groupEdit: { groups: canvas.groups!, moved: [{ id: 'a', position: { x: 20, y: 30 } }] } });
+    }
+    await restoreEncoded(canvas, past);
+    state.undo();
+    assert.deepEqual(graph(await reopen()), graph(initial));
+    assert.equal(current().canUndo, false);
+  });
+}
 
 const copyCases = {
   'copies': [1, 2, 5],
