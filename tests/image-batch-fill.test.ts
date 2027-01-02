@@ -4,6 +4,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import timers from 'node:timers/promises';
 import { test, type TestContext } from 'node:test';
 import { imageLedger, readImageBatches } from '../server/workflows/image-batches.ts';
+import { digest } from '../server/workflows/media-guard.ts';
 import { VALID_PNG_BUFFER } from './fixtures/media.ts';
 import { setup } from './fixtures/media-retry.ts';
 
@@ -22,9 +23,10 @@ async function fixture(t: TestContext) {
     try { db.prepare('UPDATE batches SET data=?').run(JSON.stringify(data)); } finally { db.close(); }
   };
   const takes = async () => (await store.getCanvas(args[0], args[1])).nodes.find(n => n.id === args[2])!.data.takeHistory!;
+  const savedImages = async () => (await takes()).map(({ id, outputAssets }) => ({ id, outputAssets }));
   const run = async (action: 'recover' | 'fill') => reopen().runNode(...args, { mediaChoice: await choose(action) });
   const fill = async (remaining: number) => {
-    const before = await takes();
+    const before = await savedImages();
     const requests = f.keys();
     if (remaining) {
       assert.equal((await f.view())?.state, 'partial');
@@ -34,13 +36,9 @@ async function fixture(t: TestContext) {
       await assert.rejects(run('fill'));
     }
     assert.equal(f.keys().length, requests.length + remaining);
-    const after = await takes();
-    for (const [index, take] of before.entries()) {
-      assert.equal(after[index].id, take.id);
-      assert.deepEqual(after[index].outputAssets, take.outputAssets);
-    }
+    assert.deepEqual((await savedImages()).slice(0, before.length), before);
   };
-  return { ...f, batch, restore, takes, run, fill };
+  return { ...f, batch, restore, takes, savedImages, run, fill };
 }
 
 for (const outcome of ['failed', 'interrupted', 'saved', 'crash', 'legacy']) {
@@ -83,6 +81,46 @@ for (const outcome of ['failed', 'interrupted', 'saved', 'crash', 'legacy']) {
     if (outcome === 'interrupted') return fill(2);
     await fill(0);
     assert.equal((await view())?.state, 'changed');
+  });
+}
+
+for (const index of [2, 3]) {
+  test('legacy mixed storyboard replays interrupted image ' + (index + 1), async t => {
+    const { args, store, state, fault, clear, reopen, savedImages, batch, restore, run, fill } = await fixture(t);
+    const [project, canvas, target] = args;
+    const { node } = await store.addNode(project, canvas, { type: 'script', data: { mode: 'manual', prompt: 'station' } });
+    await store.connectNodes(project, canvas, { source: node.id, sourceHandle: 'out_text', target, targetHandle: 'prompt' });
+    fault(index, true);
+    await assert.rejects(reopen().runNode(...args), /charged/);
+    clear();
+    const before = await savedImages();
+    assert.equal(before.length, index);
+    const original = state.requests[index];
+    assert.ok(original.key);
+    const row = batch();
+    delete row.storyboardFingerprint;
+    for (const item of row.items) delete item.inputFingerprint;
+    // Legacy orders could contain a saved image made with different instructions.
+    const first = state.requests[0].body;
+    assert.ok(first.includes('original'));
+    row.items[0].requestFingerprint = digest(first.replace('original', 'earlier'));
+
+    for (const invalid of [{ endpoint: 'other' }, { requestFingerprint: 'other' }, { firstSubmittedAt: 1 }]) {
+      const changed = structuredClone(row);
+      Object.assign(changed.items[index], invalid);
+      restore(changed);
+      await assert.rejects(run('recover'));
+      assert.equal(state.requests.length, index + 1);
+    }
+    restore(row);
+    await run('recover');
+    assert.equal(state.requests.length, index + 2);
+    assert.deepEqual(state.requests.at(-1), original);
+    assert.equal(batch().items[index].status, 'saved');
+    const after = await savedImages();
+    assert.equal(after.length, index + 1);
+    assert.deepEqual(after.slice(0, index), before);
+    if (index === 2) await fill(0);
   });
 }
 

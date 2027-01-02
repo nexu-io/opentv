@@ -371,7 +371,7 @@ export class ImageBatch {
       model: batch.model, taskId: item.taskId, uploaded: replay ? item.uploaded : undefined,
       // Legacy lookup takes can have an empty prompt even for a nonempty request.
       // Rebuild the original bytes with the saved reference IDs before uploading anything.
-      verifyLegacy: this.legacyStoryboard && index === this.start ? (body: (uploaded: string[]) => string) => {
+      verifyLegacy: !replay && this.legacyStoryboard && index === this.start ? (body: (uploaded: string[]) => string) => {
         for (const prior of batch.items.slice(0, index)) {
           if (!prior.uploaded || prior.requestFingerprint !== digest(body(prior.uploaded))) {
             throw new Error('The saved image request does not match the current storyboard. Start a new order.');
