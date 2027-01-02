@@ -209,11 +209,21 @@ export async function comfyVideoPlan(base: string, headers: Record<string, strin
   // Keep the existing preference, but check the other graphs before reporting a missing node.
   // Only plan against this catalog. Never retry a submitted job.
   let firstError: LocalVideoError | undefined;
+  let emptyMiss: LocalVideoError | undefined;
   let best: GeneratorPlan | undefined;
   const nodes = complete ? catalog as ComfyObjectInfo : undefined;
   for (const freeVideoNode of generators) {
     try {
       const candidate = planGenerator(nodes, freeVideoNode, model, images);
+      // An empty dropdown advertised no checkpoint. Keep looking so a later
+      // STRING field can still take the request, and reject if none can.
+      if (candidate.choices && candidate.choices.length === 0) {
+        // Do not record this as firstError. A later unlisted STRING field is
+        // still eligible, and an earlier miss would skip it.
+        const variant = builtInVideoVariant(model);
+        emptyMiss ??= new LocalVideoError('model', undefined, variant ? 'MiniMax H3 ' + variant.toUpperCase() : undefined);
+        continue;
+      }
       if (!model || (candidate.listed && candidate.inputsKnown)) return candidate.plan;
       if (!candidate.listed && (best || firstError)) {
         // An excluded node's checkpoint list says nothing about another
@@ -230,7 +240,7 @@ export async function comfyVideoPlan(base: string, headers: Record<string, strin
     }
   }
   if (best && !(images?.sharedFirst && firstError && !best.listed && best.choices)) return best.plan;
-  throw firstError;
+  throw firstError ?? emptyMiss;
 }
 
 type GeneratorPlan = ReturnType<typeof planGenerator>;

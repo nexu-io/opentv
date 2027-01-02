@@ -162,6 +162,29 @@ for (const engine of ['comfyui', 'freevideo']) {
     });
   }
 
+  test(engine + ' stops before upload when a non-shared dropdown lists no checkpoint', async t => {
+    const { run, calls } = await fixture(t, engine, {
+      FreeVideoGenerate: generator({ first_frame: ['IMAGE'], model: [['']] }),
+    });
+    await assert.rejects(run('local/minimax-h3-fl2va'), { code: 'local_video_engine_not_ready' });
+    assert.deepEqual(calls, ['/object_info']);
+  });
+
+  for (const reversed of [false, true]) {
+    const mixed = { FreeVideoGenerate: generator({ first_frame: ['IMAGE'], model: [['', 'other']] }) };
+    const stringFallback = { FreeVideoMiniMaxH3: generator({ first_frame: ['IMAGE'], model: ['STRING'] }) };
+    const nodes = reversed ? { ...stringFallback, ...mixed } : { ...mixed, ...stringFallback };
+    const order = reversed ? 'fallback first' : 'mixed dropdown first';
+    test(engine + ' keeps a non-shared STRING fallback beside a mixed dropdown, ' + order, async t => {
+      const { run, calls, prompts } = await fixture(t, engine, nodes);
+      assert.equal((await run('local/minimax-h3-fl2va')).modelId, 'local/minimax-h3-fl2va');
+      assert.deepEqual(calls, ['/object_info', 'dispatch', '/upload/image', '/prompt', '/history/job', '/view']);
+      const node = Object.values(prompts[0]).find(n => n.class_type === 'FreeVideoMiniMaxH3');
+      assert.ok(node);
+      assert.equal(node.inputs.model, 'local/minimax-h3-fl2va');
+    });
+  }
+
   for (const choices of [[''], ['  ']]) {
     const label = choices[0] === '' ? 'blank' : 'whitespace';
     test(engine + ' stops before upload when the only shared-image dropdown is ' + label, async t => {
