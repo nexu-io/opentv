@@ -2818,13 +2818,7 @@ export function buildOpenDesignImagePayload(
   };
 }
 
-export async function openDesignImageRequest(opts: import('./image-request.ts').OpenDesignImageOptions,
-  uploaded: string[], scopeOpts?: GetAccountStatusOptions) {
-  const requestFor = await prepareOpenDesignImageRequest(opts, scopeOpts);
-  return requestFor(uploaded);
-}
-
-async function prepareOpenDesignImageRequest(opts: import('./image-request.ts').OpenDesignImageOptions,
+export async function prepareOpenDesignImageRequest(opts: import('./image-request.ts').OpenDesignImageOptions,
   scopeOpts?: GetAccountStatusOptions) {
   const modelId = stripProviderPrefix(opts.model);
   const catalog = await listOpenDesignMediaModels(false, scopeOpts).catch(() => []);
@@ -2832,9 +2826,7 @@ async function prepareOpenDesignImageRequest(opts: import('./image-request.ts').
   const { prompt, aspectRatio, resolution, background } = opts;
   return (uploaded: string[]) => ({
     endpoint: uploaded.length > 0 ? '/api/v1/media/images/edits' : '/api/v1/media/images/generations',
-    payload: buildOpenDesignImagePayload({
-      modelId, prompt, aspectRatio, resolution, background, uploadedAssetIds: uploaded,
-    }, modelDesc),
+    payload: buildOpenDesignImagePayload({ modelId, prompt, aspectRatio, resolution, background, uploadedAssetIds: uploaded }, modelDesc),
   });
 }
 
@@ -2865,7 +2857,6 @@ export async function generateOpenDesignImage(opts: import('./image-request.ts')
         ),
       )
     : []);
-
   const { endpoint, payload } = requestFor(uploaded);
 
   currentGeneration()?.move('submit');
