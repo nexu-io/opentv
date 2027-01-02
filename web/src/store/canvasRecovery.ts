@@ -1,10 +1,36 @@
-import { historyDepth, validGraph, type CanvasDraft } from '../../../shared/canvas-drafts.ts';
-import { normalizeGroups } from '../../../shared/canvas-groups.ts';
+import { validGraph, type CanvasDraft } from '../../../shared/canvas-drafts.ts';
+import { defaultPadding, normalizeGroups } from '../../../shared/canvas-groups.ts';
 import { historyState, reconcileWithConflicts } from './reconcileCanvas';
-import { recoveryFields, restorePadding } from './canvasHistory';
+import { recoveryFields, type EarlierResize } from './canvasHistory';
+import { markConnectionChanges } from './canvasRegeneration';
 import { sameJson } from './sameJson';
 import type { CanvasDocument } from '@shared/types';
 import type { CanvasHistorySnapshot } from './useAppStore';
+
+export interface PaddingConflict {
+  id: string;
+  name: string;
+  side: keyof typeof defaultPadding;
+  saved: number;
+  draft: number;
+}
+
+export type PaddingSource = 'saved' | 'draft';
+
+export function resolvePadding(canvas: CanvasDocument, conflicts: PaddingConflict[], choices?: PaddingSource[]) {
+  if (!choices || choices.length !== conflicts.length) return;
+  const edits = new Map<string, Partial<typeof defaultPadding>>();
+  for (const [i, { id, side, draft }] of conflicts.entries()) {
+    if (choices[i] === 'saved') continue;
+    if (choices[i] !== 'draft') return;
+    edits.set(id, { ...edits.get(id), [side]: draft });
+  }
+  if (!edits.size) return canvas;
+  const groups = canvas.groups?.map(group => edits.has(group.id)
+    ? { ...group, padding: { ...(group.padding ?? defaultPadding), ...edits.get(group.id) } }
+    : group);
+  return { ...canvas, groups };
+}
 
 export function recoveryHistory(current: CanvasDocument, recoveryBase: CanvasDocument) {
   return [{
@@ -90,7 +116,7 @@ export function recoverDraft(raw: CanvasDraft, current: CanvasDocument) {
       ...entry, recoveryBase: historyState(i ? stack[i - 1] : redoStart ?? canvas),
     }));
   }
-  if (sameRevision) return draft;
+  if (sameRevision) return copies?.conflicts?.length ? { ...draft, paddingConflicts: copies.conflicts } : draft;
   // A background job may have added outputs since the crash. Avoid replaying
   // old undo entries across revisions. Undo only the changes made by recovery.
   const result = draft.base ? reconcileWithConflicts(draft.canvas, current, draft.base) :
@@ -133,10 +159,7 @@ function savedMemberCopies(
       if (!singleGraphEdit(step, result)) break;
       verified.unshift({ ...step, recoveryBase: historyState(result) });
     } else {
-      // Browser drags record the final positions alongside the group edit.
-      if (!matchesGroupMove(step, result, edit.moved)) break;
-      const membership = (groups: typeof edit.groups) => groups.map(({ id, nodeIds }) => ({ id, nodeIds }));
-      if (!sameJson(membership(step.groups), membership(edit.groups))) break;
+      if (!matchesGroupEdit(step, result, edit)) break;
       verified.unshift(step);
     }
     // A save can match the result of a copy before an incoming resize
@@ -149,32 +172,45 @@ function savedMemberCopies(
   // Two boundaries around a local resize look identical without padding.
   // An exact save anywhere in the chain takes precedence over a partial match.
   if (candidates.some(candidate => sameGraph(persisted, candidate))) return { canvas, written, past: verified };
-  // A change to another margin can rule out every exact match. Start before
-  // any verified resize at this boundary so the local edit still takes effect.
-  const full = verified.length === historyDepth;
+  // The oldest copy can be missing even from a one-command draft. Never
+  // bridge a failed verification in the middle of the recorded history.
+  const reachedOldest = verified.length === past.length;
+  // Start before any verified resize when another margin rules out exact matches.
   const base = candidates.findLast(candidate => sameJson(withoutPadding(saved.groups), withoutPadding(candidate.groups)) &&
     sameJson(persisted.nodes, candidate.nodes) && sameJson(saved.edges, candidate.edges)) ??
-    (full && earlierMemberCopies(persisted, endpoint) ? endpoint : undefined);
+    (reachedOldest && earlierMemberCopies(persisted, endpoint) ? endpoint : undefined);
   if (!base) return;
   const frames = (doc: CanvasDocument) => new Map(doc.groups?.map(g => [g.id, g]));
   const originals = frames(base), savedFrames = frames(saved);
-  const boundaries = full ? candidates.map(frames) : undefined;
-  // The graph matches, so only import margins unchanged by the local commands.
+  // Neither the command count nor membership proves that a margin was
+  // untouched. The byte limit can trim a resize even before the first copy.
+  const changes = verified[0].earlierResizes;
+  const earlier = new Map<string, EarlierResize>();
+  if (Array.isArray(changes)) for (const change of changes) {
+    if (typeof change?.id === 'string' && typeof change.side === 'string') earlier.set(change.side + ':' + change.id, change);
+  }
+  const conflicts: PaddingConflict[] = [];
   const groups = canvas.groups?.map(group => {
     const original = originals.get(group.id);
     const disk = savedFrames.get(group.id);
     if (!original || !disk) return group;
-    // A full stack may have evicted this frame's resize. If none of the
-    // surviving commands changed its layout, even a rename cannot establish
-    // which editor changed the margins before the retained history began.
-    if (boundaries?.every(frames => {
-      const item = frames.get(group.id);
-      return item && sameJson(item.nodeIds, group.nodeIds) && sameJson(item.padding, group.padding);
-    })) return group;
-    const padding = restorePadding(disk.padding, original.padding, group.padding);
-    return padding === group.padding ? group : { ...group, padding };
+    const local = group.padding ?? defaultPadding;
+    const stored = disk.padding ?? defaultPadding;
+    const start = original.padding ?? defaultPadding;
+    const padding = { ...local };
+    let changed = false;
+    for (const side of ['left', 'top', 'right', 'bottom'] as const) {
+      if (local[side] === stored[side] || start[side] === stored[side]) continue;
+      const change = earlier.get(side + ':' + group.id);
+      if (start[side] === local[side] && change?.from === stored[side] && change.to === local[side]) continue;
+      conflicts.push({ id: group.id, name: group.name, side, saved: stored[side], draft: local[side] });
+      padding[side] = stored[side];
+      changed = true;
+    }
+    if (!changed) return group;
+    return { ...group, padding: !disk.padding && sameJson(padding, defaultPadding) ? undefined : padding };
   });
-  return { canvas: { ...canvas, groups }, written, past: verified };
+  return { canvas: { ...canvas, groups }, written, past: verified, conflicts };
 }
 
 function withoutPadding(groups: CanvasDocument['groups']) {
@@ -187,20 +223,27 @@ function matchesComparison(step: CanvasHistorySnapshot, result: CanvasHistorySna
     recorded.fields === undefined && sameGraph(recorded, result));
 }
 
-function matchesGroupMove(
+function matchesGroupEdit(
   before: CanvasHistorySnapshot, after: CanvasHistorySnapshot,
-  positions: NonNullable<CanvasHistorySnapshot['groupEdit']>['moved'],
+  edit: NonNullable<CanvasHistorySnapshot['groupEdit']>,
 ) {
   if (!sameJson(before.edges, after.edges)) return false;
-  if (!positions.length) return sameJson(before.nodes, after.nodes);
-  const moved = new Map(positions.map(n => [n.id, n.position]));
-  if (moved.size !== positions.length) return false;
+  const moved = new Map(edit.moved.map(n => [n.id, n.position]));
+  if (moved.size !== edit.moved.length) return false;
   const nodes = before.nodes.map(n => {
     const position = moved.get(n.id);
     moved.delete(n.id);
-    return position ? { ...n, position } : n;
+    return position && !sameJson(n.position, position) ? { ...n, position } : n;
   });
-  return !moved.size && sameJson(nodes, after.nodes);
+  if (moved.size || !sameJson(nodes, after.nodes)) return false;
+  // A drag can reassign the moved cards. All other memberships must survive.
+  const stationary = before.nodes.filter((n, i) => n === nodes[i]);
+  const membership = (snapshot: CanvasHistorySnapshot) =>
+    normalizeGroups(snapshot.groups, stationary).map(({ id, nodeIds }) => ({ id, nodeIds }));
+  if (sameJson(membership(before), membership(after))) return true;
+  // Ungroup removes a frame without changing any surviving frame or card.
+  const remaining = new Set(edit.groups.map(g => g.id));
+  return stationary.length === nodes.length && sameJson(before.groups?.filter(g => remaining.has(g.id)), edit.groups);
 }
 
 // The last save can predate the oldest retained copy. Require every saved
@@ -216,21 +259,49 @@ function earlierMemberCopies(saved: CanvasDocument, oldest: CanvasDocument) {
   return extra.every(n => members.has(n.id));
 }
 
-// Unmarked history has no command payload. Accept a move, one new card or
-// connection, or the removal of one card and only its incident edges.
+// Reproduce the store's downstream invalidation. Never ignore arbitrary data
+// differences just because the edit also changed a connection.
+function matchesConnectionChanges(before: CanvasHistorySnapshot, after: CanvasHistorySnapshot, nodes: CanvasDocument['nodes']) {
+  if (nodes.length !== after.nodes.length) return false;
+  const changed = after.nodes.find((n, i) => !sameJson(n, nodes[i]));
+  if (!changed) return true;
+  const { stale, staleReason, staleSince } = changed.data;
+  if (!stale || typeof staleReason !== 'string' || typeof staleSince !== 'string' || !Number.isFinite(Date.parse(staleSince))) return false;
+  try {
+    return sameJson(markConnectionChanges(before, nodes, after.edges, staleReason, staleSince), after.nodes);
+  } catch (error) {
+    // The legacy decoder validates graph structure, not nested source data.
+    if (error instanceof TypeError) return false;
+    throw error;
+  }
+}
+
+// Check one graph operation against its predecessor. A selection deletion
+// can remove several cards and links together. A new card may be connected.
 function singleGraphEdit(before: CanvasHistorySnapshot, after: CanvasHistorySnapshot) {
-  const appended = <T extends { id: string }>(a: T[], b: T[]) =>
-    b.length === a.length + 1 && sameJson(a, b.slice(0, -1)) && !a.some(item => item.id === b.at(-1)!.id);
-  if (sameJson(before.nodes, after.nodes)) return appended(before.edges, after.edges);
-  if (before.nodes.length === after.nodes.length + 1) {
-    const kept = new Set(after.nodes.map(n => n.id));
-    const removed = before.nodes.find(n => !kept.has(n.id));
-    return !!removed && sameJson(before.nodes.filter(n => n.id !== removed.id), after.nodes) &&
-      sameJson(before.edges.filter(e => e.source !== removed.id && e.target !== removed.id), after.edges);
+  const cards = new Set(after.nodes.map(n => n.id));
+  const links = new Set(after.edges.map(e => e.id));
+  if (cards.size !== after.nodes.length || links.size !== after.edges.length) return false;
+  if (after.nodes.length < before.nodes.length || after.edges.length < before.edges.length) {
+    const edges = before.edges.filter(e => links.has(e.id) && cards.has(e.source) && cards.has(e.target));
+    return sameJson(edges, after.edges) && matchesConnectionChanges(before, after, before.nodes.filter(n => cards.has(n.id)));
+  }
+  const added = after.nodes.length > before.nodes.length ? after.nodes.at(-1) : undefined;
+  if (after.edges.length > before.edges.length) {
+    const edge = after.edges.at(-1)!;
+    if (!sameJson(before.edges, after.edges.slice(0, -1)) || !cards.has(edge.source) || !cards.has(edge.target) ||
+        (added && edge.source !== added.id && edge.target !== added.id)) return false;
+    return matchesConnectionChanges(before, after, added ? [...before.nodes, added] : before.nodes);
   }
   if (!sameJson(before.edges, after.edges)) return false;
-  if (before.nodes.length !== after.nodes.length) return appended(before.nodes, after.nodes);
-  return before.nodes.every((n, i) => sameJson({ ...n, position: after.nodes[i].position }, after.nodes[i]));
+  if (added) return sameJson(before.nodes, after.nodes.slice(0, -1));
+  const changed = before.nodes.filter((n, i) => !sameJson(n, after.nodes[i]));
+  if (!changed.length) return false;
+  if (before.nodes.every((n, i) => sameJson({ ...n, position: after.nodes[i].position }, after.nodes[i]))) return true;
+  if (changed.length !== 1) return false;
+  const [node] = changed;
+  const next = after.nodes[before.nodes.indexOf(node)];
+  return typeof next.data.label === 'string' && sameJson({ ...node, data: { ...node.data, label: next.data.label } }, next);
 }
 
 function additionPrefix(start: CanvasHistorySnapshot, steps: CanvasHistorySnapshot[]) {

@@ -6,8 +6,9 @@ export { draftScope, draftMatches, decodeDraft, type CanvasDraft, type DraftKey 
 import { localPreferences, type Preferences } from './preferences';
 export { recoverDraft, recoveryHistory } from './canvasRecovery';
 import { sameJson } from './sameJson';
+import { defaultPadding } from '../../../shared/canvas-groups.ts';
 import type { CanvasDocument } from '@shared/types';
-import type { CanvasHistorySnapshot } from './useAppStore';
+import type { CanvasHistorySnapshot, EarlierResize } from './canvasHistory';
 
 // A PUT can commit before its ACK reaches the renderer. Only the server's
 // write metadata may differ. In particular, revision alone omits viewport.
@@ -16,6 +17,36 @@ export function draftAlreadySaved(draft: CanvasDocument, saved: CanvasDocument) 
 }
 
 const snapshots = new WeakMap<CanvasHistorySnapshot, string>();
+
+// Retain only the changed sides of explicit resizes that would otherwise
+// fall outside the draft. These are comparisons, not extra Undo commands.
+function omittedResizes(steps: CanvasHistorySnapshot[]) {
+  const changes = new Map<string, EarlierResize>();
+  for (const step of steps) {
+    const edit = step.groupEdit;
+    if (!edit || edit.copy || !Array.isArray(step.groups) || !Array.isArray(edit.groups) || !Array.isArray(edit.moved)) continue;
+    // groupHistory can record cloned positions even if no card moved.
+    if (edit.moved.length) {
+      const positions = new Map(step.nodes.map(n => [n.id, n.position]));
+      if (edit.moved.some(n => !n || !sameJson(positions.get(n.id), n.position))) continue;
+    }
+    const previous = new Map(step.groups.map(g => [g?.id, g]));
+    for (const group of edit.groups) {
+      const before = previous.get(group?.id);
+      if (!group || !before || !sameJson(before.nodeIds, group.nodeIds)) continue;
+      for (const side of ['left', 'top', 'right', 'bottom'] as const) {
+        const from = (before.padding ?? defaultPadding)[side];
+        const to = (group.padding ?? defaultPadding)[side];
+        if (from === to) continue;
+        const key = side + ':' + group.id;
+        const last = changes.get(key);
+        // Combine successive resizes only when their endpoints agree.
+        changes.set(key, { id: group.id, side, from: last?.to === from ? last.from : from, to });
+      }
+    }
+  }
+  return [...changes.values()];
+}
 
 // History snapshots are immutable. Avoid serializing the same large graph
 // on every keystroke. Prefer the current document over its base and history.
@@ -44,6 +75,15 @@ export function encodeDraft(canvas: CanvasDocument, past: CanvasHistorySnapshot[
   }
   const undo = recent(past.slice(-historyDepth).reverse()).reverse();
   const redo = recent(future.slice(0, historyDepth));
+  const trimmed = past.length - undo.length;
+  if (!before && !canvas.revision && trimmed && past.slice(trimmed).some(s => s.groupEdit?.copy) && !past[trimmed].earlierResizes) {
+    const changes = omittedResizes(past.slice(0, trimmed));
+    if (changes.length) {
+      const extra = ',"earlierResizes":' + JSON.stringify(changes);
+      // Keep the cached snapshot immutable. Never displace a retained step.
+      if (fits(extra)) undo[0] = undo[0].slice(0, -1) + extra + '}';
+    }
+  }
   return '{"canvas":' + doc + before + ',"past":[' + undo.join(',') + '],"future":[' + redo.join(',') + ']}';
 }
 

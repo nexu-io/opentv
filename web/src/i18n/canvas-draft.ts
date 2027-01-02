@@ -1,4 +1,9 @@
 export const enCanvasDraft = {
+  paddingConflict: 'We can’t tell which frame padding is newer. Choose a value for each side before restoring the draft.',
+  padding: 'Frame padding',
+  saved: 'Saved',
+  draft: 'Draft',
+  side: { left: 'Left', top: 'Top', right: 'Right', bottom: 'Bottom' },
   restoreMissingCards: 'Restoring this draft will remove saved cards and may overwrite group changes. Restore anyway? Cancel keeps both the saved canvas and the draft.',
   restoreGroupConflict: 'Restoring this draft can overwrite saved group changes or remove newly added members from a group. Restore anyway? Cancel keeps the saved canvas and the draft.',
   groupConflict: 'Your group changes conflict with the saved canvas. Select OK to apply your edits or Cancel to keep the entire saved canvas. After Cancel, use Undo to recover your local version.',
@@ -20,6 +25,11 @@ export const enCanvasDraft = {
 };
 
 export const zhCanvasDraft = {
+  paddingConflict: '无法判断哪一版的分组内边距更新。请为每一侧选择数值，再恢复草稿。',
+  padding: '分组内边距',
+  saved: '已保存',
+  draft: '草稿',
+  side: { left: '左', top: '上', right: '右', bottom: '下' },
   restoreMissingCards: '恢复此草稿将移除已保存的卡片，并可能覆盖分组修改。仍要恢复吗？取消会保留已保存的画布和草稿。',
   restoreGroupConflict: '恢复草稿可能覆盖已保存的分组修改，或将新加入的成员移出分组。仍要恢复吗？取消会保留已保存的画布和草稿。',
   groupConflict: '你的分组编辑与已保存的画布有冲突。选择“确定”应用你的编辑，选择“取消”保留已保存的整张画布。取消后可以用撤销找回本地版本。',

@@ -29,7 +29,7 @@ export function reconnectScriptShots(nodes: CanvasNode[], source: CanvasNode, ta
 
 // A new empty source can still displace a populated one on a single-input port.
 export function markConnectionChanges(
-  before: CanvasDocument, nodes: CanvasNode[], edges: CanvasEdge[], reason: string, now: string,
+  before: Pick<CanvasDocument, 'nodes' | 'edges'>, nodes: CanvasNode[], edges: CanvasEdge[], reason: string, now: string,
 ): CanvasNode[] {
   const previous = new Set(before.edges.map(edge => edge.id));
   const current = new Set(edges.map(edge => edge.id));
