@@ -20,25 +20,34 @@ function settledItem(order: VideoOrder) {
 function settledReplacement(project: ProjectMetadata, canvasId: string, nodeId: string, pending: string, recovered?: string) {
   const orders = project.videoOrders?.filter(o => o.canvasId === canvasId && o.nodeId === nodeId);
   const last = orders?.at(-1);
-  if (!orders || !last?.batch || last.status !== 'saved' || last.supersededBy) return false;
+  if (!orders || !last?.batch || last.supersededBy) return false;
   const target = last.jobId ?? last.id;
   if (target === pending || (recovered && target !== recovered)) return false;
 
   const jobs = Map.groupBy(orders, o => o.jobId ?? o.id);
-  let current = pending;
-  while (current !== target) {
-    const group = jobs.get(current);
-    if (!group) return false;
-    const next = group.find(o => o.supersededBy)?.supersededBy;
-    if (!next || !group.every(o => o.supersededBy ? o.supersededBy === next : settledItem(o))) return false;
-    // Only follow forward links. This also rules out cycles.
-    const successor = jobs.get(next);
-    if (!successor || orders.indexOf(successor[0]) <= orders.indexOf(group.at(-1)!)) return false;
-    const links = new Set(successor.map(o => o.batch?.replaces).filter(Boolean));
-    if (links.size !== 1 || !group.some(o => o.supersededBy === next && links.has(o.id))) return false;
-    current = next;
+  let current = target;
+  let group = jobs.get(current)!;
+  if (!group.every(o => !o.supersededBy && settledItem(o) && o.batch?.id === last.batch?.id)) return false;
+
+  // The store points every unconfirmed ancestor at the accepting job.
+  // Walk the order links backwards, checking that each job agrees.
+  let sharedSuccessor: string | undefined;
+  while (current !== pending) {
+    const links = new Set(group.map(o => o.batch?.replaces).filter(Boolean));
+    if (links.size !== 1) return false;
+    const parents = orders.filter(o => links.has(o.id));
+    if (parents.length !== 1) return false;
+    const [parent] = parents;
+    const next = parent.supersededBy;
+    if (!next || (next !== current && next !== sharedSuccessor)) return false;
+    const previous = jobs.get(parent.jobId ?? parent.id)!;
+    if (orders.indexOf(previous.at(-1)!) >= orders.indexOf(group[0])) return false;
+    if (!previous.every(o => o.supersededBy ? o.supersededBy === next : settledItem(o))) return false;
+    sharedSuccessor = parent.taskId ? undefined : next;
+    current = parent.jobId ?? parent.id;
+    group = previous;
   }
-  return jobs.get(target)?.every(o => !o.supersededBy && settledItem(o) && o.batch?.id === last.batch?.id) ?? false;
+  return true;
 }
 
 export async function checkWorkflowReceipt(store: ProjectStore, project: ProjectMetadata, canvas: CanvasDocument,
@@ -54,7 +63,7 @@ export async function checkWorkflowReceipt(store: ProjectStore, project: Project
   await receipt.check(imageJob ?? recoveringJobId(order) ?? (last?.batch ? last.jobId : undefined), Boolean(order?.batch));
 }
 
-// Recovery can stop after the saved write but before closing the receipt.
+// Recovery can stop after the terminal write but before closing the receipt.
 // Recheck under the same node reservation even if batches are now disabled.
 export async function reconcileReplacement(store: ProjectStore, project: ProjectMetadata, receipt: ExecutionReceipt, canvasId: string, nodeId: string) {
   const pending = await receipt.pendingJob();
@@ -78,7 +87,7 @@ export async function finishRecoveredBatch(project: ProjectMetadata, receipt: Ex
   const jobId = order.jobId ?? order.id;
   const { canvasId, nodeId } = order;
   if (pending !== jobId) {
-    if (order.status === 'saved') {
+    if (order.status === 'saved' || order.status === 'failed') {
       if (!settledReplacement(project, canvasId, nodeId, pending, jobId)) return;
     } else if (!project.videoOrders?.some(o => o.canvasId === canvasId && o.nodeId === nodeId &&
         (o.jobId ?? o.id) === pending && o.supersededBy === jobId)) return;

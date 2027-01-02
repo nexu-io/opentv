@@ -9,7 +9,7 @@ import { generateFalMedia } from '../server/providers/fal.ts';
 import { ExecutionReceipt } from '../server/workflows/execution-guard.ts';
 import { WorkflowExecutor, type ProviderGatewayLike } from '../server/workflows/executor.ts';
 
-async function setup(t: TestContext) {
+async function setup(t: TestContext, scenario?: 'unconfirmed' | 'failure') {
   const root = await mkdtemp(path.join(tmpdir(), 'replacement-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const open = (enabled: boolean) => new ProjectStore(root, {}, { OPENTV_MEDIA_BATCHES: enabled ? '1' : '0' });
@@ -33,7 +33,7 @@ async function setup(t: TestContext) {
     if (init?.method === 'POST') {
       const request_id = String(++posts);
       const response_url = baseUrl + '/studio/requests/' + request_id;
-      await accepted(request_id);
+      if (scenario !== 'unconfirmed' || posts !== 2) await accepted(request_id);
       return Response.json({ request_id, status_url: response_url + '/status', response_url });
     }
     if (url.endsWith('/status')) {
@@ -57,6 +57,10 @@ async function setup(t: TestContext) {
     async recoverVideo(order, update) {
       const response = await fetch(baseUrl + '/studio/requests/' + order.taskId + '/status');
       assert.equal((await response.json()).status, 'COMPLETED');
+      if (scenario === 'failure') {
+        await update('failed');
+        return;
+      }
       await update('succeeded');
       return Buffer.from('clip');
     },
@@ -75,8 +79,17 @@ async function setup(t: TestContext) {
     interruptAt = Infinity;
     return new WorkflowExecutor(store, gateway).recoverVideoOrder(project.id, (await orders()).at(-1)!.id);
   }
-  async function retry(expected: number, route: 'node' | 'workflow') {
-    const disk = open(false);
+  async function stopAfterWrite(status: 'saved' | 'failed') {
+    const save = store.addProjectCost.bind(store);
+    t.mock.method(store, 'addProjectCost', async (...args: Parameters<typeof save>) => {
+      const project = await save(...args);
+      if (args[2]?.status === status) throw new Error('stopped after write');
+      return project;
+    });
+    await assert.rejects(recover(), /stopped after write/);
+  }
+  async function retry(expected: number, route: 'node' | 'workflow', enabled = false) {
+    const disk = open(enabled);
     const fresh = new WorkflowExecutor(disk, gateway);
     const history = async () => (await disk.getCanvas(project.id, canvas.id)).nodes[0].data.takeHistory!;
     const saved = async () => (await orders()).filter(o => o.status === 'saved');
@@ -88,13 +101,14 @@ async function setup(t: TestContext) {
     if (route === 'workflow') await fresh.runWorkflow(project.id, canvas.id, { ...options, nodeIds: [node.id] });
     else await fresh.runNode(...args, options);
     assert.equal(posts, expected + 1);
-    assert.equal((await saved()).length, 2);
-    assert.equal((await history()).length, 2);
+    const results = await saved();
+    assert.equal(results.length, 2);
+    assert.deepEqual((await history()).map(t => t.id), results.map(o => o.take.id));
     assert.deepEqual((await history())[0].outputAssets, take.outputAssets);
     await assert.rejects(receipt.check(), /already completed/);
   }
   return {
-    store, replace, recover, retry, receipt, original, args, orders, executor,
+    store, replace, recover, retry, stopAfterWrite, receipt, original, args, orders, executor,
     reopen: (enabled: boolean) => new WorkflowExecutor(open(enabled), gateway),
     interruptAt: (index: number) => { interruptAt = index; }, posts: () => posts,
   };
@@ -106,13 +120,7 @@ for (const route of ['node', 'workflow'] as const) {
     // Keep the original marker through acceptance and the successful status poll.
     const finish = t.mock.method(ExecutionReceipt.prototype, 'finishRecovered', async () => {});
     await f.replace(10);
-    const save = f.store.addProjectCost.bind(f.store);
-    t.mock.method(f.store, 'addProjectCost', async (...args: Parameters<typeof save>) => {
-      const project = await save(...args);
-      if (args[2]?.status === 'saved') throw new Error('stopped after save');
-      return project;
-    });
-    await assert.rejects(f.recover(), /stopped after save/);
+    await f.stopAfterWrite('saved');
     finish.mock.restore();
     assert.equal(await f.receipt.pendingJob(), f.original.jobId);
     await f.retry(2, route);
@@ -179,4 +187,48 @@ test('ambiguous replacement links cannot release the original marker on restart'
     assert.equal(await f.receipt.pendingJob(), original.jobId);
   }
   assert.equal(f.posts(), 2);
+});
+
+for (const route of ['node', 'workflow', 'explicit'] as const) {
+  for (const enabled of [true, false]) {
+    test(route + ' after saving a replacement of an unconfirmed order, batches ' + enabled, async t => {
+      const f = await setup(t, 'unconfirmed');
+      const finish = t.mock.method(ExecutionReceipt.prototype, 'finishRecovered', async () => {});
+      await f.replace(10);
+      await f.replace(5);
+      await f.stopAfterWrite('saved');
+      finish.mock.restore();
+      const [original, intermediate, final] = await f.orders();
+      assert.ok(!intermediate.taskId);
+      assert.equal(original.supersededBy, final.jobId);
+      assert.equal(intermediate.supersededBy, final.jobId);
+      assert.equal(await f.receipt.pendingJob(), original.jobId);
+      if (route === 'explicit') {
+        assert.equal((await f.reopen(true).recoverVideoOrder(f.args[0], final.id)).status, 'saved');
+        assert.equal(await f.receipt.pendingJob(), undefined);
+      }
+      await f.retry(3, route === 'workflow' ? 'workflow' : 'node', enabled);
+    });
+  }
+}
+
+test('guarded node after a terminal replacement failure was persisted', async t => {
+  const f = await setup(t, 'failure');
+  const finish = t.mock.method(ExecutionReceipt.prototype, 'finishRecovered', async () => {});
+  await f.replace(10);
+  await f.stopAfterWrite('failed');
+  finish.mock.restore();
+  assert.equal(await f.receipt.pendingJob(), f.original.jobId);
+  const orders = await f.orders();
+  assert.equal(orders.at(-1)?.status, 'failed');
+  assert.equal(orders.filter(o => o.status === 'saved').length, 0);
+  const canvas = await f.store.getCanvas(f.args[0], f.args[1]);
+  assert.equal(canvas.nodes[0].data.takeHistory?.length ?? 0, 0);
+  assert.equal(f.posts(), 2);
+  const { node } = await f.reopen(true).runNode(...f.args, { guarded: true, idempotencyKey: 'fresh' });
+  assert.equal(f.posts(), 3);
+  const saved = (await f.orders()).filter(o => o.status === 'saved');
+  assert.equal(saved.length, 1);
+  assert.deepEqual(node.data.takeHistory?.map(take => take.id), [saved[0].take.id]);
+  await assert.rejects(f.receipt.check(), /already completed/);
 });
