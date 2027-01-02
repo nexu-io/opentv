@@ -645,6 +645,7 @@ export async function stitchClips(options: StitchOptions): Promise<StitchResult>
     options.onProgress?.(95);
     await enc(['-y', '-i', cur, '-map', '0', '-c', 'copy', ...await sidecarMetadata(srtOut ? srtPath : undefined), staged]);
     const fp = await probeMedia(staged, options.signal);
+    if (!fp.hasVideo) throw new Error('Export has no video stream; the previous export was kept');
     keepBk = await publishStitch(staged, options.outputPath, srtOut ? srtPath : undefined, ffprobe, options.signal, ffmpeg, s => { fp.sizeBytes = s; }) === 'keep-staging';
     return { outputPath: options.outputPath, ...(srtOut ? { srtPath: srtOut } : {}), durationSec: fp.durationSec, width: fp.width || w, height: fp.height || h, sizeBytes: fp.sizeBytes ?? 0, hasAudio: fp.hasAudio };
   } catch (e) {

@@ -259,6 +259,19 @@ test('cancellation and failed movie replacement restore the original pair and pe
   assert.equal(existsSync(srtPath), false);
 });
 
+test('an export without a picture keeps the previous movie and subtitles', { skip: missingTools }, async () => {
+  const { outputPath, srtPath } = await replace('pictureless', { subtitles: cues });
+  assert.ok(srtPath);
+  const movie = await readFile(outputPath);
+  const srt = await readFile(srtPath);
+  // Without clip audio, a first clip shorter than a frame leaves the export without a video stream.
+  await assert.rejects(replace('pictureless', {
+    clips: [{ path: clip, durationSec: 0.0001 }, { path: clip, durationSec: 1.5 }], keepClipAudio: false,
+  }), /no video stream/);
+  assert.deepEqual(await readFile(outputPath), movie);
+  assert.deepEqual(await readFile(srtPath), srt);
+});
+
 for (const failure of ['cancel', 'missing movie']) {
   test('rollback preserves a concurrent translation on ' + failure, { skip: missingTools }, async t => {
     const { outputPath, srtPath } = await replace(failure, { subtitles: cues });
