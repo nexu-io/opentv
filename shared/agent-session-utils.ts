@@ -34,6 +34,10 @@ export interface UpdateAgentSessionPatch {
   reasoning?: string;
   mode?: AgentExecutionMode;
   permissionMode?: AgentPermissionMode;
+  // Explicit user consent to rebind an existing conversation. The value is the
+  // recipient id shown in the preview; if the endpoint or account changed since
+  // then the id no longer matches and the stale confirmation is rejected.
+  confirmServiceSwitch?: string;
 }
 
 // Failed first requests are visible for retry, but never authorize forwarding a legacy transcript.

@@ -188,7 +188,7 @@ test('browser confirms and aborts real embedded turns over HTTP and SSE', { time
   await page.locator('.otv-picker-model-select[data-model="' + modelId + '"]').click();
   const originalUrl = sessionUrl;
   const action = (name: string) => page.locator('::-p-aria([name="' + name + '"][role="button"])').click();
-  await visible('Switch services in a blank chat');
+  await visible('Switch services');
   await action('Open blank chat');
   await page.waitForSelector('.otv-text-service textarea', { visible: true });
   assert.equal(await page.$eval(composer, el => (el as HTMLTextAreaElement).value), '');

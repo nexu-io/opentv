@@ -1025,16 +1025,7 @@ export interface AppState extends ConfirmationState {
   updateAgentSession: (
     projectId: string,
     sessionId: string,
-    patch: {
-      localDraft?: AgentSession['localDraft'] | null;
-      title?: string;
-      pinned?: boolean;
-      agentId?: string;
-      modelId?: string;
-      reasoning?: string;
-      mode?: AgentExecutionMode;
-      permissionMode?: AgentPermissionMode;
-    },
+    patch: import('@shared/agent-session-utils').UpdateAgentSessionPatch,
   ) => Promise<AgentSession | null>;
   deleteAgentSession: (projectId: string, sessionId: string) => Promise<void>;
   startAgentTurn: (

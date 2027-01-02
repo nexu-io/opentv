@@ -4,6 +4,7 @@ import { agentModelRequest } from '@shared/agent-model-id';
 import type { AgentSession, AgentTextTarget, CanvasNode, ModelDescriptor } from '@shared/types';
 import { api } from '@/api/client';
 import { useAppStore } from '@/store/useAppStore';
+import { useI18n } from '@/store/useI18n';
 import { SelectDropdown } from '../common/SelectDropdown';
 
 export function textServiceId(modelId: string) {
@@ -59,6 +60,7 @@ interface Props {
 
 export function TextService(props: Props) {
   const { session, canvasId, models, isZh, draft, switchTo, onSwitch, paused } = props;
+  const t = useI18n().textService;
   const create = useAppStore(s => s.createSession);
   const update = useAppStore(s => s.updateAgentSession);
   const start = useAppStore(s => s.startAgentTurn);
@@ -71,6 +73,12 @@ export function TextService(props: Props) {
   const switching = switchTo !== undefined;
   const candidate = models.find(m => m.id === switchTo);
   const target = useTextTarget(candidate && textServiceId(candidate.id));
+  // Text-only chats can only switch through a blank chat, so never resolve a
+  // rebind recipient for them.
+  const canContinue = !session.textOnly;
+  // A paused conversation has no usable recipient yet. Resolve the recipient
+  // of its saved model so the user can explicitly rebind and keep the history.
+  const resumeTarget = useTextTarget(paused && canContinue && session.modelId ? textServiceId(session.modelId) : undefined);
   const running = session.state === 'running' || session.state === 'waiting';
   const content = draft.content.trim();
   // Keep the original draft even when the user cancels the switch and quits.
@@ -102,7 +110,7 @@ export function TextService(props: Props) {
         await create(session.projectId, {
           canvasId, agentId: 'opentv-native', modelId: candidate.id, mode: 'plan',
           textOnlyTarget: target.id, returnSessionId: session.id,
-          title: isZh ? '仅文字对话' : 'Text-only chat',
+          title: t.title,
         });
         onSwitch();
       } else if (preview && !paused && content) {
@@ -116,7 +124,50 @@ export function TextService(props: Props) {
         }
       }
     } catch {
-      toast(isZh ? '无法确认接收方，请重新选择服务。' : 'Check the recipient and select a service again.', 'error');
+      toast(t.rebindError, 'error');
+    } finally {
+      pending.current = false;
+      setBusy(false);
+    }
+  }
+  // Explicit consent: keep this conversation (and its messages) and send them
+  // to the recipient the preview above displayed.
+  async function continueHere() {
+    if (pending.current || running || !target || !candidate || !canContinue) return;
+    pending.current = true;
+    setBusy(true);
+    try {
+      if (saveDraft.current && !await saveDraft.current) {
+        saveDraft.current = undefined;
+        return;
+      }
+      const updated = await update(session.projectId, session.id, {
+        modelId: candidate.id, confirmServiceSwitch: target.id,
+      });
+      if (!updated) throw new Error('Rebind failed');
+      onSwitch();
+    } catch {
+      toast(t.rebindError, 'error');
+    } finally {
+      pending.current = false;
+      setBusy(false);
+    }
+  }
+  // Resume a paused conversation by binding it to the recipient that is
+  // currently configured for its saved model.
+  async function resume() {
+    if (pending.current || running || !resumeTarget || !canContinue) return;
+    pending.current = true;
+    setBusy(true);
+    try {
+      if (saveDraft.current && !await saveDraft.current) {
+        saveDraft.current = undefined;
+        return;
+      }
+      const updated = await update(session.projectId, session.id, { confirmServiceSwitch: resumeTarget.id });
+      if (!updated) throw new Error('Rebind failed');
+    } catch {
+      toast(t.rebindError, 'error');
     } finally {
       pending.current = false;
       setBusy(false);
@@ -124,57 +175,61 @@ export function TextService(props: Props) {
   }
   if (switching) {
     return <section className="otv-agent-composer otv-text-service">
-      <strong>{isZh ? '换服务，打开空白对话' : 'Switch services in a blank chat'}</strong>
-      <div>{isZh ? '原服务' : 'Previous'} · <TextTargetLabel target={session.textTarget} isZh={isZh} /></div>
+      <strong>{t.switchTitle}</strong>
+      <div>{t.previous} · <TextTargetLabel target={session.textTarget} isZh={isZh} /></div>
       <SelectDropdown value={candidate?.id ?? ''} onValueChange={onSwitch} disabled={busy}
-        placeholder={isZh ? '选择文字模型' : 'Select a text model'} ariaLabel={isZh ? '新服务和模型' : 'New service and model'}
+        placeholder={t.selectModel} ariaLabel={t.newServiceAria}
         options={models.filter(m => textServiceId(m.id)).map(m => ({ value: m.id, label: m.displayName }))} />
-      <div>{isZh ? '新服务' : 'New'} · <TextTargetLabel target={target} isZh={isZh} /></div>
-      <p>{isZh ? '草稿、历史和附件留在原对话。新对话只发文字，不会自动发送。'
-        : 'Your draft, history and files stay here. The new chat is text only. Nothing is sent when you switch.'}</p>
+      <div>{t.newService} · <TextTargetLabel target={target} isZh={isZh} /></div>
+      <p>{canContinue ? t.switchConsent : t.textOnlySwitchNote}</p>
       <div className="otv-text-actions">
-        <Button variant="plain" disabled={busy} onClick={() => onSwitch()}>{isZh ? '取消' : 'Cancel'}</Button>
-        <Button disabled={!target || busy || running} onClick={() => void commit()}>
-          {isZh ? '打开空白对话' : 'Open blank chat'}
+        <Button variant="plain" disabled={busy} onClick={() => onSwitch()}>{t.cancel}</Button>
+        <Button variant="plain" disabled={!target || busy || running} onClick={() => void commit()}>
+          {t.openBlankChat}
         </Button>
+        {canContinue && <Button disabled={!target || busy || running} onClick={() => void continueHere()}>
+          {t.continueHere}
+        </Button>}
       </div>
     </section>;
   }
   return <section className="otv-agent-composer otv-text-service">
-    <strong>{paused ? (isZh ? '服务或账号已变化，发送已暂停' : 'Service or account changed. Sending paused.')
-      : preview ? (isZh ? '发送预览' : 'Review message') : (isZh ? '仅文字对话' : 'Text-only chat')}</strong>
+    <strong>{paused ? t.pausedTitle
+      : preview ? t.reviewTitle : t.title}</strong>
     <div>{models.find(m => m.id === session.modelId)?.displayName} · <TextTargetLabel target={session.textTarget} isZh={isZh} /></div>
     {paused ? <>
-      {content && <div>{isZh ? '原草稿' : 'Original draft'}<pre>{content}</pre></div>}
-      <p>{isZh ? '原草稿和引用保留在此。重新选择服务后，从空白对话开始。'
-      : 'Your draft and references stay here. Select a service to start a blank chat.'}</p></>
+      {content && <div>{t.originalDraft}<pre>{content}</pre></div>}
+      {canContinue && <div>{t.currentRecipient} · <TextTargetLabel target={resumeTarget} isZh={isZh} /></div>}
+      <p>{canContinue ? t.pausedConsent : t.pausedBlankChatOnly}</p></>
       : preview ? <>
-        <div>{isZh ? '本次正文' : 'Message'}<pre>{content}</pre></div>
-        <div>{isZh ? '仅本条引用' : 'One-time reference'}<pre>{quote?.text || (isZh ? '无' : 'None')}</pre></div>
-        <p>{isZh ? '会附上本对话最近的文字，最多 16 条。引用及对应回复不会在下次发送。外部服务可能按其政策留存收到的内容。'
-          : 'Includes up to 16 recent messages in this chat. The quote and its reply are excluded from later turns. The service may retain content under its policy.'}</p>
+        <div>{t.message}<pre>{content}</pre></div>
+        <div>{t.oneTimeReference}<pre>{quote?.text || t.none}</pre></div>
+        <p>{t.previewHint}</p>
       </> : <>
         <textarea rows={3} value={draft.content} disabled={busy} onChange={e => props.setInput(e.target.value)}
-          placeholder={isZh ? '输入文字，不会自动附带画布或文件' : 'Type here. Canvas and files stay private.'}
-          aria-label={isZh ? '本次正文' : 'Message'} />
+          placeholder={t.placeholder}
+          aria-label={t.message} />
         {references.length > 0 && <SelectDropdown size="xs" value={quote?.id ?? ''} disabled={busy}
-          ariaLabel={isZh ? '仅本条引用' : 'One-time reference'}
-          options={[{ value: '', label: isZh ? '不引用画布文字' : 'No canvas quote' },
+          ariaLabel={t.oneTimeReference}
+          options={[{ value: '', label: t.noCanvasQuote },
             ...references.map(ref => ({ value: ref.id, label: ref.label, disabled: ref.text.length > 8000 }))]}
           onValueChange={id => setQuote(references.find(ref => ref.id === id))} />}
       </>}
     <div className="otv-text-actions">
       {!preview && props.onReturn && <Button variant="plain" disabled={busy} onClick={props.onReturn}>
-        {isZh ? '返回原对话' : 'Back to original'}
+        {t.backToOriginal}
       </Button>}
       {preview && !paused ? <Button variant="plain" disabled={busy} onClick={() => setPreview(false)}>
-        {isZh ? '返回编辑' : 'Edit'}
+        {t.edit}
       </Button> : <Button variant="plain" disabled={busy || running} onClick={() => onSwitch(session.modelId)}>
-        {isZh ? '重选服务' : 'Select service'}
+        {t.selectService}
       </Button>}
-      {running ? <Button onClick={() => void stop(session.projectId, session.id)}>{isZh ? '停止' : 'Stop'}</Button>
-        : !paused && <Button disabled={busy || !content} onClick={() => preview ? void commit() : setPreview(true)}>
-          {preview ? (isZh ? '确认发送' : 'Send message') : (isZh ? '预览发送' : 'Review')}
+      {running ? <Button onClick={() => void stop(session.projectId, session.id)}>{t.stop}</Button>
+        : paused ? (canContinue && <Button disabled={!resumeTarget || busy} onClick={() => void resume()}>
+          {t.continueInThisChat}
+        </Button>)
+        : <Button disabled={busy || !content} onClick={() => preview ? void commit() : setPreview(true)}>
+          {preview ? t.sendMessage : t.review}
         </Button>}
     </div>
   </section>;

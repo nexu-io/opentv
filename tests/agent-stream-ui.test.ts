@@ -483,7 +483,7 @@ test('Agent composer streams accepted turns, asks in order and recovers after di
   // Identical raw model IDs at different services require a blank chat.
   await page.waitForFunction(selector => document.querySelector<HTMLTextAreaElement>(selector)?.value === '', {}, input);
   await selectAndSend('byok:Mini-B:gpt-4o');
-  await visible('Switch services in a blank chat');
+  await visible('Switch services');
   await visible('Endpoint Mini-B');
   await click('Cancel');
   await page.waitForSelector(input);
