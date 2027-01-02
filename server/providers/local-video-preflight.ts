@@ -270,7 +270,9 @@ function planGenerator(catalog: ComfyObjectInfo | undefined, freeVideoNode: stri
   const { choices, freeText } = modelOptions(catalog?.[loader], freeVideoNode ? 'model' : 'model_name') ?? {};
   const fallback = freeVideoNode ? model : model.includes('ref2va') ? 'minimax-h3-ref2va' : 'minimax-h3-fl2va';
   // A built-in fallback may appear in the dropdown even for an unrelated custom model.
-  const match = choices && resolveVideoModel(choices, model, true);
+  // An empty list means the loader advertised no checkpoint. Leave resolution
+  // open so a later STRING field can still take the request.
+  const match = choices?.length ? resolveVideoModel(choices, model, true) : undefined;
   // Check shared Ref2VA fallbacks even without a checkpoint list.
   // Legacy catalogs may omit all inputs except the checkpoint.
   const input = catalog?.[generator]?.input;
