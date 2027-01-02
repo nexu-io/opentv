@@ -16,6 +16,7 @@ import {
   resolveReasoningForModel,
   stripStreamingChoiceCardFence,
 } from '../shared/agent-utils.ts';
+import { resolveEffectiveReasoning } from '../shared/agent-reasoning.ts';
 import { createServer } from './fixtures/server.ts';
 import {
   isLengthTruncatedFinishReason,
@@ -141,6 +142,44 @@ describe('OpenDesign TV Super Agent parity utilities', () => {
       resolveReasoningForModel({ id: 'plain', label: 'Plain', source: 'alias' }, 'high'),
       'default',
     );
+  });
+
+  it('resolves effective reasoning against refreshed model catalogs', () => {
+    const agentWithLevels = {
+      models: ['model-a'],
+      modelItems: [
+        { id: 'model-a', label: 'Model A', source: 'cli' as const, reasoning: ['low', 'medium'] },
+      ],
+    };
+    const agentCaseAlias = {
+      models: ['model-a'],
+      modelItems: [
+        { id: 'model-a', label: 'Model A', source: 'cli' as const, reasoning: ['low', 'HIGH', 'xhigh'] },
+      ],
+    };
+    const agentNoLevels = {
+      models: ['model-a'],
+      modelItems: [{ id: 'model-a', label: 'Model A', source: 'cli' as const }],
+    };
+    const agentEmptyLevels = {
+      models: ['model-a'],
+      modelItems: [{ id: 'model-a', label: 'Model A', source: 'cli' as const, reasoning: [] }],
+    };
+
+    assert.equal(resolveEffectiveReasoning(agentWithLevels, 'model-a', 'low'), 'low');
+    assert.equal(resolveEffectiveReasoning(agentWithLevels, 'model-a', 'high'), undefined);
+    assert.equal(resolveEffectiveReasoning(agentCaseAlias, 'model-a', 'high'), 'HIGH');
+    assert.equal(resolveEffectiveReasoning(agentCaseAlias, 'model-a', 'extra'), 'xhigh');
+    assert.equal(resolveEffectiveReasoning(agentNoLevels, 'model-a', 'high'), undefined);
+    assert.equal(resolveEffectiveReasoning(agentEmptyLevels, 'model-a', 'high'), undefined);
+    assert.equal(resolveEffectiveReasoning(agentWithLevels, 'unknown-model', 'high'), 'high');
+    assert.equal(resolveEffectiveReasoning(undefined, 'model-a', 'high'), 'high');
+    assert.equal(resolveEffectiveReasoning(agentWithLevels, 'default', 'high'), 'high');
+    assert.equal(resolveEffectiveReasoning(agentWithLevels, 'model-a', 'default'), undefined);
+    assert.equal(resolveEffectiveReasoning(agentWithLevels, 'model-a', '   '), undefined);
+    assert.equal(resolveEffectiveReasoning({ models: ['local/model'] }, 'local/model', 'high'), 'high');
+    assert.equal(resolveEffectiveReasoning(agentCaseAlias, 'model-a', 'max'), 'xhigh');
+    assert.equal(resolveEffectiveReasoning(agentWithLevels, 'model-a', 'max'), undefined);
   });
 
   it('finds ChoiceCard origin turn and detects latest turn cleanly', () => {

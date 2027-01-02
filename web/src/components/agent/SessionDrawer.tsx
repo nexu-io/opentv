@@ -17,6 +17,7 @@ import {
   sessionBelongsToCanvas,
   summarizeAgentSession,
 } from '@shared/agent-utils';
+import { resolveEffectiveReasoning } from '@shared/agent-reasoning';
 import { api } from '@/api/client';
 import { useAppStore } from '@/store/useAppStore';
 import { Button } from 'open-design-ui/button';
@@ -135,10 +136,16 @@ export const SessionDrawer: React.FC<SessionDrawerProps> = ({
 
   const handleNewSession = async () => {
     const defAgent = userSettings.defaultAgent;
+    const agentId = defAgent?.agentId || 'opentv-native';
+    const canonical = agentId === 'builtin' || agentId === 'native' ? 'opentv-native' : agentId;
+    const { allLocalAgents, localAgents, models } = useAppStore.getState();
+    const agentInfo = canonical === 'opentv-native'
+      ? { models: models.filter((m) => m.modality === 'text').map((m) => m.id) }
+      : (allLocalAgents.length > 0 ? allLocalAgents : localAgents).find((a) => a.id === canonical);
     await createSession(activeProjectId, {
-      agentId: defAgent?.agentId || 'opentv-native',
+      agentId,
       modelId: defAgent?.modelId,
-      reasoning: defAgent?.reasoning,
+      reasoning: resolveEffectiveReasoning(agentInfo, defAgent?.modelId, defAgent?.reasoning),
       mode: 'auto',
       canvasId: activeCanvasId ?? undefined,
     });

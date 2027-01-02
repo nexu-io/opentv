@@ -1538,7 +1538,7 @@ export class AgentRuntime {
       ...(title ? { title, titleCustomized: true } : { title: (await this.projectStore.creationNames(input.locale)).session }),
       agentId,
       modelId,
-      reasoning: input.reasoning,
+      reasoning: input.reasoning || undefined,
       mode: target.agentSourceCanvasId && input.mode !== 'plan' ? 'canvas-only' : input.mode || 'auto',
       permissionMode: input.permissionMode || defaults?.permissionMode || 'auto',
       state: 'idle',

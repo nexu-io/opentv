@@ -28,9 +28,9 @@ import {
   formatReasoningLabel,
   getAgentModelItems,
   getLocalAgentProbeState,
-  matchSupportedReasoning,
   resolveReasoningForModel,
 } from '@shared/agent-utils';
+import { resolveEffectiveReasoning } from '@shared/agent-reasoning';
 import type { AgentModelOption, LocalAgentInfo } from '@shared/types';
 import { canonicalAgentId as canonicalizeAgentId, useAgentTextModels } from '../../store/useAgentTextModels';
 import { useAppStore } from '@/store/useAppStore';
@@ -225,10 +225,7 @@ export const AgentModelPicker = React.memo<AgentModelPickerProps>(({
   }, [railAgents, canonicalAgentId]);
   const selectable = availableAgents.includes(activeAgent);
   const selectedModelMeta = getAgentModelItems(activeAgent).find((m) => m.id === modelId);
-  const explicitReasoning = reasoning && reasoning !== 'default' ? reasoning : null;
-  const activeReasoningMatched = selectedModelMeta
-    ? matchSupportedReasoning(selectedModelMeta.reasoning, reasoning)
-    : explicitReasoning;
+  const activeReasoningMatched = resolveEffectiveReasoning(activeAgent.id === 'opentv-native' ? undefined : activeAgent, modelId, reasoning) ?? null;
 
   const isFavoritesTab = activeTab === FAVORITES_TAB_ID;
   const browsingAgent = !isFavoritesTab

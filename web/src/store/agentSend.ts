@@ -2,6 +2,7 @@ import type { StoreApi } from 'zustand';
 import { selectChatCliModels } from './useAgentTextModels';
 import { defaultAgentId } from '@shared/agent-selection';
 import { resolveLegacyCanvasId, sessionBelongsToCanvas, summarizeAgentSession } from '@shared/agent-utils';
+import { resolveEffectiveReasoning } from '@shared/agent-reasoning';
 import { isModelAvailable } from '@shared/model-capabilities';
 import type { AgentSession } from '@shared/types';
 import type { ProviderSetupPendingAction } from '../components/modals/ProviderSetupModal';
@@ -24,6 +25,18 @@ export type PendingSelection = {
   sending?: boolean;
   movingFrom?: string;
 };
+
+function resolveSendReasoning(
+  state: AppState,
+  agentId: string,
+  modelId: string,
+  reasoning: string | undefined,
+): string | undefined {
+  const agentInfo = agentId !== 'opentv-native'
+    ? (state.allLocalAgents.length ? state.allLocalAgents : state.localAgents).find((a) => a.id === agentId)
+    : { models: state.models.filter((m) => m.modality === 'text').map((m) => m.id) };
+  return resolveEffectiveReasoning(agentInfo, modelId, reasoning);
+}
 
 // A setup preview can be shown in a picker but must never become a binding.
 // Resolve against the live catalog both on first send and after setup.
@@ -249,7 +262,7 @@ async function prepareAgentSend(
       mentions: draft.mentions?.filter(item => item.kind === 'model'),
     } : undefined,
     canvasId, agentId, modelId, mode: draft.mode, permissionMode: draft.permissionMode,
-    reasoning: draft.reasoning,
+    reasoning: resolveSendReasoning(state, agentId, modelId, draft.reasoning),
   }, requestSignal)).catch(error => {
     if (error instanceof ApiError && error.status === 409 &&
         (error.body as { code?: string })?.code === 'director_insufficient_balance') throw new FundingDenied(modelId);
@@ -354,9 +367,29 @@ export async function sendMessage(
   const { session, modelId } = target;
   sessionId = session.id;
   options.onPrepared?.(sessionId);
+  const payloadReasoning = (() => {
+    if (!expected || pending) {
+      const saved = session.reasoning;
+      if (!saved || saved === 'default') return saved;
+      return resolveSendReasoning(get(), session.agentId, modelId, saved) ?? '';
+    }
+    if (input.reasoning !== undefined) {
+      if (!input.reasoning || input.reasoning === 'default') return input.reasoning;
+      return resolveSendReasoning(get(), session.agentId, modelId, input.reasoning) ?? '';
+    }
+    if (session.reasoning && session.reasoning !== 'default' &&
+        !resolveSendReasoning(get(), session.agentId, modelId, session.reasoning)) {
+      return '';
+    }
+    return undefined;
+  })();
+  const { reasoning: _ignoredReasoning, ...inputWithoutReasoning } = input;
   const payload = {
-    ...input, agentId: session.agentId, modelId,
-    ...(pending ? { reasoning: session.reasoning } : {}),
+    ...(!expected || pending
+      ? { ...input, reasoning: payloadReasoning }
+      : { ...inputWithoutReasoning, ...(payloadReasoning !== undefined ? { reasoning: payloadReasoning } : {}) }),
+    agentId: session.agentId,
+    modelId,
   };
   const now = new Date().toISOString();
   const tempUserId = `msg-u-${Date.now()}`;

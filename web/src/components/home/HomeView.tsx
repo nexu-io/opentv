@@ -21,6 +21,7 @@ import { useNavigate } from 'react-router';
 import type { AgentPermissionMode } from '@shared/agent-types';
 import { defaultAgentId } from '@shared/agent-selection';
 import { getAgentModelItems } from '@shared/agent-utils';
+import { resolveEffectiveReasoning, resolveSubmittedReasoning } from '@shared/agent-reasoning';
 import {
   HOME_IMPORT_ACCEPT,
   PROJECT_IMPORT_ACCEPT,
@@ -187,20 +188,14 @@ export function HomeView() {
     selectedAgentInfo,
   ]);
 
-  const selectedReasoning = useMemo(() => {
-    if (canonicalAgentId(persistedAgent?.agentId) !== selectedAgentId) {
-      return undefined;
-    }
-    if (
-      selectedAgentId === 'opentv-native' &&
-      persistedModelId &&
-      selectedModelId &&
-      selectedModelId !== persistedModelId
-    ) {
-      return undefined;
-    }
-    return persistedAgent?.reasoning;
-  }, [persistedAgent, selectedAgentId, persistedModelId, selectedModelId]);
+  const rawSelectedReasoning = canonicalAgentId(persistedAgent?.agentId) !== selectedAgentId
+    || (selectedAgentId === 'opentv-native' && persistedModelId && selectedModelId && selectedModelId !== persistedModelId)
+    ? (canonicalAgentId(defaultAgentSetting?.agentId) === selectedAgentId ? defaultAgentSetting?.reasoning : undefined)
+    : persistedAgent?.reasoning;
+  const selectedReasoningAgent = selectedAgentId === 'opentv-native'
+    ? { models: selectedModelId && selectedModelId !== 'default' ? [selectedModelId] : [] }
+    : selectedAgentInfo;
+  const selectedReasoning = resolveEffectiveReasoning(selectedReasoningAgent, selectedModelId, rawSelectedReasoning);
 
   const handlePickerSelect = useCallback(
     (next: { agentId: string; modelId: string; reasoning?: string }) => {
@@ -529,6 +524,7 @@ export function HomeView() {
     const { userSettings } = useAppStore.getState();
     const effectivePermissionMode =
       localPermissionMode ?? userSettings.permissionMode ?? 'auto';
+    const submittedReasoning = resolveSubmittedReasoning(selectedReasoning, rawSelectedReasoning);
     if (needsProviderSetupForAgent(selectedAgentId, accountStatus, providers, bootstrapped)) {
       useAppStore.setState({
         modal: {
@@ -540,14 +536,14 @@ export function HomeView() {
               content: trimmedPrompt,
               mode: executionMode,
               permissionMode: effectivePermissionMode,
-              reasoning: selectedReasoning,
+              reasoning: submittedReasoning,
               mentions: activeMentions,
               explicitSettings,
             },
             files: filesToUpload.length ? filesToUpload : undefined,
             agentId: selectedAgentId,
             modelId: selectedModelId || undefined,
-            reasoning: selectedReasoning,
+            reasoning: submittedReasoning,
             mode: executionMode,
             permissionMode: effectivePermissionMode,
             aspectRatio,
@@ -587,7 +583,7 @@ export function HomeView() {
         agentId: selectedAgentId,
         modelId: selectedModelId || 'default',
         explicitSettings,
-        reasoning: selectedReasoning,
+        reasoning: submittedReasoning,
         mode: executionMode,
         permissionMode: effectivePermissionMode,
         mentions: activeMentions,

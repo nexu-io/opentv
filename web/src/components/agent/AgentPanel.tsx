@@ -42,13 +42,8 @@ import type {
   AgentFollowUpMode,
   AgentPermissionMode,
 } from '@shared/agent-types';
-import {
-  getAgentModelItems,
-  resolveLegacyCanvasId,
-  sessionBelongsToCanvas,
-  summarizeAgentSession,
-  summarizeChoiceCardSelections,
-} from '@shared/agent-utils';
+import { getAgentModelItems, resolveLegacyCanvasId, sessionBelongsToCanvas, summarizeAgentSession, summarizeChoiceCardSelections } from '@shared/agent-utils';
+import { resolveEffectiveReasoning, resolveSubmittedReasoning } from '@shared/agent-reasoning';
 import { hasTextHistory } from '@shared/agent-session-utils';
 import { buildAssetUrl } from '@shared/asset-urls';
 import { DEFAULT_MODEL_BY_MODALITY } from '@shared/model-presets';
@@ -278,8 +273,6 @@ export const AgentPanel: React.FC<{ dock: 'sidebar' | 'floating' }> = ({ dock })
           (m) => m.id === activeSession?.modelId && m.providerKind === 'atlascloud',
         )?.id
       : undefined;
-  const currentReasoning = activeSession?.reasoning ??
-    (currentAgentId === defaultAgentId ? persistedDefault?.reasoning : undefined);
   const currentMode: AgentExecutionMode = activeSession?.mode ?? draftMode;
   const currentPermissionMode: AgentPermissionMode =
     (activeSession ? activeSession.permissionMode : userSettings.permissionMode) ?? 'auto';
@@ -301,6 +294,10 @@ export const AgentPanel: React.FC<{ dock: 'sidebar' | 'floating' }> = ({ dock })
     }
     return discoveredAgents.find((a) => a.id === currentAgentId);
   }, [currentAgentId, discoveredAgents, models, isZh]);
+
+  const rawReasoning = activeSession?.reasoning ?? (currentAgentId === defaultAgentId ? persistedDefault?.reasoning : undefined);
+  const reasoningModelId = activeSession?.modelId && activeSession.modelId !== 'default' ? activeSession.modelId : currentModelId || previewModelId;
+  const currentReasoning = resolveEffectiveReasoning(activeAgentInfo, reasoningModelId, rawReasoning);
 
   const engineLabel = activeAgentInfo?.label || currentAgentId;
 
@@ -631,7 +628,7 @@ export const AgentPanel: React.FC<{ dock: 'sidebar' | 'floating' }> = ({ dock })
     activeSession,
     currentAgentId,
     currentModelId,
-    currentReasoning,
+    rawReasoning, currentReasoning,
     currentMode,
     currentPermissionMode,
     followUpMode,
@@ -661,7 +658,7 @@ export const AgentPanel: React.FC<{ dock: 'sidebar' | 'floating' }> = ({ dock })
     activeSession,
     currentAgentId,
     currentModelId,
-    currentReasoning,
+    rawReasoning, currentReasoning,
     currentMode,
     currentPermissionMode,
     followUpMode,
@@ -1031,7 +1028,7 @@ export const AgentPanel: React.FC<{ dock: 'sidebar' | 'floating' }> = ({ dock })
           ctx.activeSession?.id,
           {
             content: finalContent,
-            reasoning: ctx.currentReasoning,
+            reasoning: resolveSubmittedReasoning(ctx.currentReasoning, ctx.rawReasoning),
             mode: ctx.currentMode,
             permissionMode: ctx.currentPermissionMode,
             followUpMode: ctx.followUpMode,
