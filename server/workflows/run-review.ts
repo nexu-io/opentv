@@ -1,16 +1,20 @@
+import { composePrompt, imageRequestPrompt } from './run-prompt.ts';
+import { imageAspectRatio } from '../../shared/image-ratios.ts';
+import { priorState } from '../remake/production-review.ts';
 import { transientExecutionKeys } from './node-status.ts';
 import { imageInputKey } from '../../shared/rejected-image.ts';
 import { isVideoEditOrder, workflowEditOrders } from '../../shared/video-order-inputs.ts';
 import { fluxVideo, type VideoUpscaleReview } from '../../shared/video-upscale.ts';
-import { referencePlan, withReferenceDependencies } from '../../shared/canvas-inputs.ts';
+import { referencePlan, upstreamTextParts, withReferenceDependencies } from '../../shared/canvas-inputs.ts';
 import { referenceProtocol, unsupportedReferenceOptions, type ReferenceReview } from '../../shared/video-references.ts';
+import { openDesignImageRequest } from '../providers/opendesign.ts';
 import type { ProviderService } from '../providers/store.ts';
 import type { UpscaleReview } from '../../shared/runway.ts';
 import { isTemplateMedia } from '../../shared/media-refs.ts';
 import { localizeTemplateInputs, templateImageCachePath } from './template-inputs.ts';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { resolveCanvasVideoMode, validationMessage, canvasMediaInputs, getOrderedIncomingEntries, isWorkflowSource, collectConsumedNodeMediaRefs, NodeValidationError, applyNodeOverrides, validateCanvasWorkflowInputs } from '../../shared/node-validation.ts';
+import { normalizeImageMode, resolveCanvasVideoMode, validationMessage, canvasMediaInputs, getOrderedIncomingEntries, isWorkflowSource, collectConsumedNodeMediaRefs, NodeValidationError, applyNodeOverrides, validateCanvasWorkflowInputs } from '../../shared/node-validation.ts';
 import type { AssetRef, CanvasDocument, CanvasNode, NodeTake, ModelDescriptor, ProjectMetadata, VideoOrder } from '../../shared/types.ts';
 import { reviewModel, reviewRow, type RunChoice, type RunConfirmation, type RunReview, type RunRow } from '../../shared/run-review.ts';
 import type { VideoSpec, WorkflowScope } from '../../shared/workflow-scope.ts';
@@ -59,6 +63,11 @@ export async function matchesOrderImages(store: ProjectStore, project: ProjectMe
   return !snapshot.digest || digest([...images].sort()) === snapshot.digest;
 }
 
+// Images use canvas order. Other nodes read wires in spatial order.
+export function executionEntries(canvas: CanvasDocument, node: CanvasNode) {
+  return getOrderedIncomingEntries(canvas, node.id, node.type);
+}
+
 // Exclude execution state and the available versions. Editing the request, its incoming
 // connections or the selected upstream take must invalidate the previous result.
 export async function captureRunInputs(store: ProjectStore, project: ProjectMetadata, canvas: CanvasDocument, node: CanvasNode,
@@ -70,6 +79,12 @@ export async function captureRunInputs(store: ProjectStore, project: ProjectMeta
     const source = canvas.nodes.find(n => n.id === edge.source);
     return [edge, source?.data.activeTakeIndex, source?.data.outputText, source?.data.outputAssets, source?.data.prompt];
   });
+  // Direct fields already capture a single prompt. Multiple prompts depend
+  // on execution order, and a manual storyboard can forward another node's text.
+  const entries = executionEntries(canvas, node);
+  const text = upstreamTextParts(entries, plannedUpstreamNodeIds, node.type, canvas);
+  const instructions = text.length > 1 || entries.some(({ source }) => node.type === 'image' && source.type === 'script')
+    ? text : undefined;
   canvas = await localizeTemplateInputs(store, project, canvas, node, plannedUpstreamNodeIds, canAccessProject, undefined, model);
   const files: string[] = [];
   const images = new Set<string>();
@@ -86,7 +101,7 @@ export async function captureRunInputs(store: ProjectStore, project: ProjectMeta
   // different video spec, but files and upstream takes can change in flight.
   return structuredClone({
     imageDigest: images.size ? digest([...images].sort()) : undefined,
-    projectId: project.id, canvasId: canvas.id, nodeId: node.id, inputs, incoming,
+    projectId: project.id, canvasId: canvas.id, nodeId: node.id, inputs, incoming, instructions,
     aspectRatio: project.aspectRatio, entities: project.entities, lock: canvas.consistencyLock, files,
   });
 }
@@ -98,7 +113,38 @@ export function fingerprint(snapshot: Awaited<ReturnType<typeof captureRunInputs
     ...(spec?.durationSec !== undefined ? { durationSec: spec.durationSec } : {}),
     ...(spec?.resolution !== undefined ? { resolution: spec.resolution } : {}),
   };
-  return digest([projectId, canvasId, nodeId, request, incoming, aspectRatio, entities, lock, files]);
+  const wires = snapshot.instructions ? [...incoming, snapshot.instructions] : incoming;
+  return digest([projectId, canvasId, nodeId, request, wires, aspectRatio, entities, lock, files]);
+}
+
+// Main omitted ordered text and forwarded storyboard instructions. Task lookup
+// could also save an empty prompt, leaving only the ledger to verify the request.
+export async function verifiedLegacyFingerprint(store: ProjectStore, project: ProjectMetadata, canvas: CanvasDocument,
+  node: CanvasNode, snapshot: Awaited<ReturnType<typeof captureRunInputs>>, submitted: readonly (string | undefined)[],
+  batch?: import('./image-batches.ts').ImageOrder) {
+  if (!snapshot.instructions) return;
+  const key = fingerprint({ ...snapshot, instructions: undefined });
+  if (batch && key !== batch.inputFingerprint) return;
+  const base = await composePrompt(store, project, canvas, node, snapshot.instructions);
+  const state = project.adaptationMeta && project.tags?.includes('adaptation') ? priorState(canvas, node.id) : undefined;
+  const prompt = state ? base + '\n' + state.prompt : base;
+  const mode = node.type === 'image' ? normalizeImageMode(node.data.mode, node.data.model) : undefined;
+  // Takes store the composed prompt, including an empty edit. Only the provider request uses the default.
+  if (!prompt && mode !== 'image-to-image') return;
+  if (submitted.length && submitted.every(value => value === prompt)) return { key, prompt };
+  if (submitted.some(value => value !== prompt && value !== '')) return;
+  const item = batch?.items[0];
+  if (!mode || !batch?.model || !item?.requestFingerprint || item.index !== 0 || !Array.isArray(item.uploaded)) return;
+  const rejected = item.status === 'failed' && !item.taskId && !item.chargeReported;
+  const recovered = submitted.length > 0 && item.status === 'saved';
+  if (item.status !== 'unknown' && item.status !== 'submitted' && !rejected && !recovered) return;
+  const { data } = node;
+  const { endpoint, payload } = await openDesignImageRequest({
+    model: batch.model, prompt: imageRequestPrompt(data, prompt, mode),
+    aspectRatio: imageAspectRatio(data.aspectRatio, project.aspectRatio),
+    resolution: data.resolution, background: data.imageBackground,
+  }, item.uploaded, { workspaceId: batch.workspaceId });
+  if (item.endpoint === endpoint && digest(payload) === item.requestFingerprint) return { key, prompt };
 }
 
 export async function takeFingerprints(store: ProjectStore, projectId: string, inputs: string | undefined, assets: AssetRef[],
@@ -140,6 +186,147 @@ export async function prepareTakeHistory(store: ProjectStore, projectId: string,
   };
 }
 
+// Matches the en-US and zh-CN edit stale reasons written by useAppStore.updateNode.
+const zhParamsChanged = String.fromCodePoint(0x53c2, 0x6570, 0x5df2, 0x4fee, 0x6539);
+const zhUpstreamPrefix = String.fromCodePoint(0x4e0a, 0x6e38, 0x300c);
+const zhUpstreamSuffix = String.fromCodePoint(0x300d, 0x5df2, 0x4fee, 0x6539);
+
+function isRevertibleStaleReason(reason: string | undefined) {
+  if (!reason) return false;
+  return reason === 'Parameters changed' || reason === zhParamsChanged ||
+    (reason.startsWith('Upstream "') && reason.endsWith('" updated')) ||
+    (reason.startsWith(zhUpstreamPrefix) && reason.endsWith(zhUpstreamSuffix));
+}
+
+function hasTemplateSource(canvas: CanvasDocument, nodeId: string) {
+  const sources = new Set(canvas.edges.filter(edge => edge.target === nodeId).map(edge => edge.source));
+  return canvas.nodes.some(node => sources.has(node.id) && node.data.outputAssets?.some(isTemplateMedia));
+}
+
+export async function clearRevertedStale(
+  store: ProjectStore,
+  projectId: string,
+  canvas: CanvasDocument,
+  canAccessProject?: ProjectAccess,
+  providers?: ProviderService,
+): Promise<CanvasNode[]> {
+  const candidates = new Map<string, { index: number; take: NodeTake; assets: AssetRef[] }>();
+  for (const [index, node] of canvas.nodes.entries()) {
+    if (!node.data.stale || node.data.status !== 'completed' || !['image', 'video'].includes(node.type)) continue;
+    if (!isRevertibleStaleReason(node.data.staleReason)) continue;
+    if (node.data.referenceLinks?.length || hasTemplateSource(canvas, node.id)) continue;
+    const takes = node.data.takeHistory ?? [];
+    const take = takes[node.data.activeTakeIndex ?? takes.length - 1];
+    const assets = node.data.outputAssets;
+    if (!take?.inputFingerprint || !assets?.length) continue;
+    if ((node.data.model && take.modelId !== node.data.model) ||
+        (node.data.providerId && take.providerId !== node.data.providerId)) continue;
+    candidates.set(node.id, { index, take, assets });
+  }
+  if (!candidates.size) return canvas.nodes;
+
+  const [project, models] = await Promise.all([
+    store.getProject(projectId),
+    providers
+      // fail-open: missing model catalog falls back to unmodeled fingerprint check.
+      ? providers.listModelsFast().catch(() => [])
+      : Promise.resolve([]),
+  ]);
+  const dependencies = withReferenceDependencies(canvas, project.entities);
+  const incomingByTarget = new Map<string, Set<string>>();
+  for (const edge of dependencies.edges) {
+    let sources = incomingByTarget.get(edge.target);
+    if (!sources) {
+      sources = new Set<string>();
+      incomingByTarget.set(edge.target, sources);
+    }
+    sources.add(edge.source);
+  }
+
+  const nodes = [...canvas.nodes];
+  const byId = new Map(nodes.map(node => [node.id, node]));
+  const hasStaleAncestor = (nodeId: string) => {
+    const visited = new Set<string>([nodeId]);
+    const queue = [...(incomingByTarget.get(nodeId) ?? [])];
+    for (let i = 0; i < queue.length; i++) {
+      const sourceId = queue[i];
+      if (visited.has(sourceId)) continue;
+      visited.add(sourceId);
+      if (byId.get(sourceId)?.data.stale) return true;
+      for (const parent of incomingByTarget.get(sourceId) ?? []) {
+        if (!visited.has(parent)) queue.push(parent);
+      }
+    }
+    return false;
+  };
+
+  let changed = false;
+  let clearedInPass = true;
+  while (clearedInPass && candidates.size > 0) {
+    clearedInPass = false;
+    for (const [nodeId, { index, take, assets }] of candidates) {
+      if (hasStaleAncestor(nodeId)) continue;
+      const node = nodes[index];
+      try {
+        const model = reviewModel(node, models);
+        const input = fingerprint(await captureRunInputs(store, project, { ...canvas, nodes }, node, canAccessProject, undefined, model));
+        const expected = await takeFingerprints(store, projectId, input, assets, canAccessProject);
+        if (take.inputFingerprint !== expected.inputFingerprint) {
+          candidates.delete(nodeId);
+          continue;
+        }
+        const cleared: CanvasNode = {
+          ...node,
+          data: { ...node.data, stale: false, staleReason: undefined, staleSince: undefined },
+        };
+        nodes[index] = cleared;
+        byId.set(nodeId, cleared);
+        candidates.delete(nodeId);
+        changed = true;
+        clearedInPass = true;
+      } catch {
+        // fail-closed: keep the stale warning if inputs or outputs cannot be verified.
+        candidates.delete(nodeId);
+      }
+    }
+  }
+  return changed ? nodes : canvas.nodes;
+}
+
+export async function reconcileCanvasPatch(
+  store: ProjectStore,
+  projectId: string,
+  existing: CanvasDocument,
+  body: Partial<Pick<CanvasDocument, 'name' | 'edges' | 'groups' | 'viewport' | 'consistencyLock'>>,
+  mergedNodes: CanvasNode[] | undefined,
+  canAccessProject: ProjectAccess,
+  providers: ProviderService,
+) {
+  const nextCanvas: CanvasDocument = {
+    ...existing,
+    ...(body.name !== undefined ? { name: body.name } : {}),
+    ...(mergedNodes !== undefined ? { nodes: mergedNodes } : {}),
+    ...(body.edges !== undefined ? { edges: body.edges } : {}),
+    ...(body.groups !== undefined ? { groups: body.groups } : {}),
+    ...(body.viewport !== undefined ? { viewport: body.viewport } : {}),
+    ...(body.consistencyLock !== undefined ? { consistencyLock: body.consistencyLock } : {}),
+  };
+  const nodes = mergedNodes !== undefined || body.edges !== undefined || body.consistencyLock !== undefined
+    ? await clearRevertedStale(store, projectId, nextCanvas, canAccessProject, providers)
+    : undefined;
+  return {
+    patch: {
+      ...(body.name !== undefined ? { name: body.name } : {}),
+      ...(nodes !== undefined ? { nodes } : {}),
+      ...(body.edges !== undefined ? { edges: body.edges } : {}),
+      ...(body.groups !== undefined ? { groups: body.groups } : {}),
+      ...(body.viewport !== undefined ? { viewport: body.viewport } : {}),
+      ...(body.consistencyLock !== undefined ? { consistencyLock: body.consistencyLock } : {}),
+    },
+    meta: undefined,
+  };
+}
+
 export async function reviewRun(store: ProjectStore, projectId: string, canvasId: string, scope: WorkflowScope,
   revision: string, models: readonly ModelDescriptor[], canAccessProject: ProjectAccess, providers: ProviderService): Promise<RunReview> {
   const project = await store.getProject(projectId);
@@ -168,9 +355,14 @@ export async function reviewRun(store: ProjectStore, projectId: string, canvasId
         !take?.inputFingerprint || !assets?.length || !['image', 'video'].includes(node.type) ||
         take.modelId !== node.data.model || (node.data.providerId && take.providerId !== node.data.providerId)) continue;
     try {
-      const input = fingerprint(await captureRunInputs(store, project, canvas, node, canAccessProject,
-        undefined, reviewModel(node, models)));
-      if (take.inputFingerprint !== (await takeFingerprints(store, projectId, input, assets, canAccessProject)).inputFingerprint) continue;
+      const snapshot = await captureRunInputs(store, project, canvas, node, canAccessProject, undefined, reviewModel(node, models));
+      const input = fingerprint(snapshot);
+      const matches = async (key: string) => take.inputFingerprint ===
+        (await takeFingerprints(store, projectId, key, assets, canAccessProject)).inputFingerprint;
+      if (!await matches(input)) {
+        const legacy = await verifiedLegacyFingerprint(store, project, canvas, node, snapshot, [take.prompt]);
+        if (!legacy || !await matches(legacy.key)) continue;
+      }
       for (const ref of assets) {
         if (ref.kind !== 'image' && ref.kind !== 'video') throw new Error('Unexpected take output');
         const absPath = await resolveInputAsset(store, ref.sourceProjectId || projectId, ref.relativePath, canAccessProject);

@@ -1,12 +1,17 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { VALID_MP3_BUFFER } from './fixtures/media.ts';
+import { createTv104Fixture } from './helpers/opendesign-workspace-fixture.ts';
+import { VALID_MP3_BUFFER, VALID_MP4_BUFFER, VALID_PNG_BUFFER } from './fixtures/media.ts';
 import { ProjectStore } from '../server/projects/store.ts';
 import { openDesignModelSupportsRequest } from '../shared/model-capabilities.ts';
+import { resolveEffectiveNodeSpecs } from '../shared/canvas-node-specs.ts';
+import { buildMediaEstimateRequest } from '../shared/media-estimate.ts';
+import type { AspectRatio, AssetRef, CanvasNode } from '../shared/types.ts';
+import { dockEstimateNode } from '../web/src/components/canvas/dockSpecChoices.ts';
 import {
   buildModeSwitchAutoModelToast,
   countNodeMediaInputs,
@@ -17,12 +22,16 @@ import {
 import {
   buildOpenDesignImagePayload,
   buildOpenDesignVideoPayload,
+  clearOpenDesignCaches,
   dedupeOpenDesignVideoReferenceImages,
   deriveOpenDesignUploadKeys,
+  generateOpenDesignVideo,
+  getAccountStatus,
   normalizeOpenDesignRow,
   OpenDesignMediaError,
   uploadOpenDesignReference,
 } from '../server/providers/opendesign.ts';
+import { estimateTextToMediaUsd } from '../server/providers/media-estimate.ts';
 import { detectBufferMimeType, knownMimeTypeFromPath, sniffBufferMimeType } from '../server/providers/media-mime.ts';
 import { isTechnicalTransportDetail } from '../shared/media-limit.ts';
 import {
@@ -213,6 +222,210 @@ describe('OpenDesign AMR media model contracts & wire parameter mapping', () => 
     );
     assert.equal(refPayload.ratio, '16:9');
   });
+
+  it('checks the catalog before rejecting standalone references on frame models', async t => {
+    const { state } = await createTv104Fixture(t);
+    const models = ['doubao-seedance-2-5-flash-261115', 'doubao-seedance-2-6-261215'];
+    state.plusModels = models.map(model => ({
+      model, kind: 'video', capabilities: { max_input_images: 2 }, recommended_capabilities: ['multi_reference'],
+    }));
+    for (const model of models) {
+      await generateOpenDesignVideo({
+        model: `opendesign:${model}`, prompt: 'walk', aspectRatio: '9:16', referenceImages: [VALID_PNG_BUFFER],
+      });
+      assert.deepEqual(state.videoSubmissions.at(-1)?.body, {
+        model, prompt: 'walk', ratio: '9:16', images: [{ role: 'reference', asset_id: 'first-frame' }],
+      });
+    }
+  });
+
+  it('keeps reference and style roles distinct from frames during a catalog outage', async t => {
+    const { state } = await createTv104Fixture(t);
+    state.mediaStatus = 503;
+    const request = { model: 'opendesign:doubao-seedance-2-5-flash-261115', prompt: 'walk', aspectRatio: '9:16' };
+    const references = [{ role: 'reference', asset_id: 'first-frame' }];
+    await assert.rejects(generateOpenDesignVideo({ ...request, referenceImages: [VALID_PNG_BUFFER] }), /参考图生视频/);
+    await generateOpenDesignVideo({ ...request, video: VALID_MP4_BUFFER, image: VALID_PNG_BUFFER });
+    assert.deepEqual(state.videoSubmissions[0].body, {
+      model: 'doubao-seedance-2-5-flash-261115', prompt: 'walk', ratio: '9:16', videos: references, images: references,
+    });
+    await generateOpenDesignVideo({
+      ...request, model: 'opendesign:doubao-seedance-2-6-flash-261215', referenceImages: [VALID_PNG_BUFFER], generateAudio: true,
+    });
+    assert.deepEqual(state.videoSubmissions[1].body, {
+      model: 'doubao-seedance-2-6-flash-261215', prompt: 'walk', ratio: '9:16', generate_audio: true, images: references,
+    });
+  });
+
+  for (const modelId of ['doubao-seedance-2-6-261215', 'doubao-seedance-2-6-flash-261215']) {
+    it(`${modelId} follows either frame and keeps the selected ratio for references`, () => {
+      const model = normalizeOpenDesignRow({
+        ...SEEDANCE_FLASH_ROW, model: modelId, recommended_capabilities: ['multi_reference'],
+      })!;
+      const input = { modelId, prompt: 'walk', aspectRatio: '9:16' };
+      for (const role of ['first_frame', 'last_frame', 'reference']) {
+        const payload = buildOpenDesignVideoPayload({ ...input, images: [{ asset_id: 'a', role }] }, model);
+        assert.equal(payload.ratio, role === 'reference' ? '9:16' : 'adaptive', role);
+      }
+      const frame = { asset_id: 'a', role: 'first_frame' };
+      assert.equal(buildOpenDesignVideoPayload({ ...input, images: [frame] }).ratio, 'adaptive');
+      assert.match(model.paramSpecs?.find(s => s.key === 'aspectRatio')?.description ?? '', /adaptive/);
+    });
+  }
+
+  it('matches estimate and generation aspect ratio for Seedance 2.6 and Flash across frame and reference inputs', async t => {
+    const { studio, state } = await createTv104Fixture(t);
+    const seedanceModels = ['doubao-seedance-2-6-261215', 'doubao-seedance-2-6-flash-261215'];
+    const freeModels = seedanceModels.map(model => ({
+      model,
+      kind: 'video',
+      recommended_capabilities: ['multi_reference'],
+      capabilities: {
+        max_input_images: 2,
+        max_input_videos: 1,
+        durations: { values: [5], default: 5 },
+        resolutions: { values: ['720p'], default: '720p' },
+        ratios: { values: ['9:16', '16:9'], default: '16:9' },
+      },
+    }));
+    state.freeModels = freeModels;
+    await studio.providers.setActiveOpenDesignWorkspace('ws_free');
+    const { accountScope } = await studio.providers.getAccountStatus();
+    const imgAsset = (id: string, role: AssetRef['role']): AssetRef => ({
+      id, kind: 'image', name: `${id}.png`, relativePath: `assets/${id}.png`, role, createdAt: '',
+    });
+    const makeVideoNode = (modelId: string, mode: string, inputAssets: AssetRef[]): CanvasNode => ({
+      id: 'vid',
+      type: 'video',
+      position: { x: 0, y: 0 },
+      data: {
+        label: 'vid',
+        nodeType: 'video',
+        status: 'idle',
+        model: `opendesign:${modelId}`,
+        mode,
+        aspectRatio: '9:16',
+        resolution: '720p',
+        durationSec: 5,
+        inputAssets,
+      },
+    });
+    const cases: Array<{
+      label: string;
+      mode: string;
+      inputAssets: AssetRef[];
+      genInput: { image?: Buffer; lastImage?: Buffer; referenceImages?: Buffer[] };
+      expectedRatio: string;
+      expectedImages: number;
+    }> = [
+      {
+        label: 'first-frame',
+        mode: 'image-to-video',
+        inputAssets: [imgAsset('first', 'first_frame')],
+        genInput: { image: VALID_PNG_BUFFER },
+        expectedRatio: 'adaptive',
+        expectedImages: 1,
+      },
+      {
+        label: 'last-frame',
+        mode: 'first-last-frame',
+        inputAssets: [imgAsset('last', 'end_frame')],
+        genInput: { lastImage: VALID_PNG_BUFFER },
+        expectedRatio: 'adaptive',
+        expectedImages: 1,
+      },
+      {
+        label: 'paired-frame',
+        mode: 'first-last-frame',
+        inputAssets: [imgAsset('first', 'first_frame'), imgAsset('last', 'end_frame')],
+        genInput: { image: VALID_PNG_BUFFER, lastImage: VALID_PNG_BUFFER },
+        expectedRatio: 'adaptive',
+        expectedImages: 2,
+      },
+      {
+        label: 'reference-only',
+        mode: 'reference-to-video',
+        inputAssets: [imgAsset('ref', 'reference')],
+        genInput: { referenceImages: [VALID_PNG_BUFFER] },
+        expectedRatio: '9:16',
+        expectedImages: 1,
+      },
+    ];
+
+    for (const modelId of seedanceModels) {
+      const descriptor = normalizeOpenDesignRow(freeModels.find(row => row.model === modelId)!)!;
+      for (const tc of cases) {
+        const estimateReq = buildMediaEstimateRequest(makeVideoNode(modelId, tc.mode, tc.inputAssets), descriptor);
+        assert.ok(estimateReq, `${modelId} ${tc.label} estimate request`);
+        const quote = await studio.providers.estimateMediaCostUsd(estimateReq, accountScope);
+        assert.equal(quote, 0.001, `${modelId} ${tc.label} quote preserved`);
+        await generateOpenDesignVideo({
+          model: `opendesign:${modelId}`,
+          prompt: 'walk',
+          aspectRatio: '9:16',
+          resolution: '720p',
+          duration: 5,
+          workspaceId: 'ws_free',
+          ...tc.genInput,
+        });
+        const estimateBody = state.estimates.at(-1)!;
+        const submitBody = state.videoSubmissions.at(-1)!.body;
+        assert.equal(estimateBody.ratio, tc.expectedRatio, `${modelId} ${tc.label} estimate ratio`);
+        assert.equal(submitBody.ratio, tc.expectedRatio, `${modelId} ${tc.label} generation ratio`);
+        assert.equal(estimateBody.ratio, submitBody.ratio, `${modelId} ${tc.label} ratio parity`);
+        assert.equal(estimateBody.resolution, submitBody.resolution, `${modelId} ${tc.label} resolution parity`);
+        assert.equal(estimateBody.duration, submitBody.duration, `${modelId} ${tc.label} duration parity`);
+        assert.equal(estimateBody.input_images, tc.expectedImages, `${modelId} ${tc.label} estimate input_images`);
+        assert.equal((submitBody.images as unknown[]).length, tc.expectedImages, `${modelId} ${tc.label} generation images`);
+      }
+    }
+
+    // Inconsistent frame flags vs image count and image-modality frame flags are rejected before hitting AMR.
+    const beforeRejected = state.estimates.length;
+    for (const bad of [
+      { model: 'opendesign:doubao-seedance-2-6-261215', duration: 5, resolution: '720p', aspectRatio: '9:16', inputImages: 0, firstFrame: true },
+      { model: 'opendesign:doubao-seedance-2-6-261215', duration: 5, resolution: '720p', aspectRatio: '9:16', inputImages: 1, firstFrame: true, lastFrame: true },
+      { model: 'opendesign:doubao-seedance-2-6-261215', resolution: '720p', aspectRatio: '9:16', firstFrame: true },
+    ]) {
+      assert.equal(await studio.providers.estimateMediaCostUsd(bad, accountScope), undefined);
+    }
+    assert.equal(state.estimates.length, beforeRejected);
+
+    // Video-conditioned estimate treats a lone firstFrame flag as a style reference, keeping the selected ratio.
+    const v2vQuote = await studio.providers.estimateMediaCostUsd({
+      model: 'opendesign:doubao-seedance-2-6-261215',
+      duration: 5,
+      resolution: '720p',
+      aspectRatio: '9:16',
+      inputImages: 1,
+      firstFrame: true,
+      inputVideoSeconds: 4,
+    }, accountScope);
+    assert.equal(v2vQuote, 0.001);
+    assert.equal(state.estimates.at(-1)!.ratio, '9:16');
+    assert.equal(state.estimates.at(-1)!.has_video_input, true);
+    assert.equal(state.estimates.at(-1)!.input_video_seconds, 4);
+  });
+
+  for (const modelId of [
+    'doubao-seedance-2-6-261215', 'doubao-seedance-2-6-flash-261215',
+    'happywan-prime', 'wan3.0-video', 'wan3.0-video-prime',
+  ]) {
+    it(`${modelId} exposes native audio and sends both toggle values`, () => {
+      const model = normalizeOpenDesignRow({ ...WAN_27_ROW, model: modelId })!;
+      assert.equal(model.supportsAudioOutput, true);
+      assert.equal(model.paramSpecs?.find(s => s.key === 'generateAudio')?.type, 'boolean');
+      const input = { modelId, prompt: 'walk', aspectRatio: '16:9' };
+      const silent = buildOpenDesignVideoPayload({ ...input, generateAudio: false }, model);
+      assert.equal(silent.generate_audio, false);
+      assert.equal(silent.ratio, '16:9');
+      const frame = buildOpenDesignVideoPayload({
+        ...input, generateAudio: true, images: [{ asset_id: 'a', role: 'first_frame' }],
+      }, model);
+      assert.equal(frame.generate_audio, true);
+      assert.equal(frame.ratio, modelId.startsWith('doubao-') ? 'adaptive' : '16:9');
+    });
+  }
 
   it('switches away from Seedance 2.5 Flash to a reference-capable model when selecting reference-to-video', () => {
     const seedance = normalizeOpenDesignRow(SEEDANCE_FLASH_ROW)!;
@@ -737,6 +950,314 @@ describe('OpenDesign AMR media model contracts & wire parameter mapping', () => 
         const regular = buildOpenDesignVideoPayload({ ...request, mode, videos }, model);
         assert.equal('omni_reference_task_type' in regular, false);
         assert.equal(regular.ratio, '16:9');
+      }
+    }
+  });
+
+  it('matches outgoing estimate and generation ratios for cinema restyles, video extensions, and fixed-ratio requests', async t => {
+    const { state } = await createTv104Fixture(t);
+    const scopeOpts = { workspaceId: 'ws_free' };
+    const cases: Array<{
+      label: string;
+      model: string;
+      mode?: 'video-to-video' | 'video-extend';
+      aspectRatio: string;
+      ratios?: { values: string[]; default: string };
+      extend?: boolean;
+      inputVideoSeconds?: number;
+      expectedRatio: string | undefined;
+    }> = [
+      {
+        label: 'cinema restyle with adaptive fallback',
+        model: 'happywan', mode: 'video-to-video', aspectRatio: '2.39:1',
+        ratios: { values: ['16:9', '9:16', 'adaptive'], default: '16:9' },
+        inputVideoSeconds: 4, expectedRatio: 'adaptive',
+      },
+      {
+        label: 'cinema restyle without adaptive omits ratio',
+        model: 'happywan', mode: 'video-to-video', aspectRatio: '2.39:1',
+        ratios: { values: ['16:9', '9:16'], default: '16:9' },
+        inputVideoSeconds: 4, expectedRatio: undefined,
+      },
+      {
+        label: 'cinema restyle with adaptive default still sends adaptive',
+        model: 'happywan', mode: 'video-to-video', aspectRatio: '2.39:1',
+        ratios: { values: ['16:9', '9:16', 'adaptive'], default: 'adaptive' },
+        inputVideoSeconds: 4, expectedRatio: 'adaptive',
+      },
+      {
+        label: 'cinema restyle when model supports 2.39:1 keeps 2.39:1',
+        model: 'happywan', mode: 'video-to-video', aspectRatio: '2.39:1',
+        ratios: { values: ['16:9', '2.39:1', 'adaptive'], default: '16:9' },
+        inputVideoSeconds: 4, expectedRatio: '2.39:1',
+      },
+      {
+        label: 'cinema restyle without catalog ratios omits ratio',
+        model: 'happywan', mode: 'video-to-video', aspectRatio: '2.39:1',
+        inputVideoSeconds: 4, expectedRatio: undefined,
+      },
+      {
+        label: 'happywan video-extend with adaptive sends adaptive',
+        model: 'happywan', mode: 'video-extend', aspectRatio: '16:9',
+        ratios: { values: ['16:9', '9:16', 'adaptive'], default: '16:9' },
+        extend: true, inputVideoSeconds: 5, expectedRatio: 'adaptive',
+      },
+      {
+        label: 'happywan video-extend without adaptive omits ratio',
+        model: 'happywan', mode: 'video-extend', aspectRatio: '16:9',
+        ratios: { values: ['16:9', '9:16'], default: '16:9' },
+        extend: true, inputVideoSeconds: 5, expectedRatio: undefined,
+      },
+      {
+        label: 'happywan video-to-video fixed 16:9 keeps 16:9 even when extend is supported',
+        model: 'happywan', mode: 'video-to-video', aspectRatio: '16:9',
+        ratios: { values: ['16:9', '9:16', 'adaptive'], default: '16:9' },
+        extend: true, inputVideoSeconds: 5, expectedRatio: '16:9',
+      },
+      {
+        label: 'ordinary text-to-video fixed 9:16 keeps 9:16',
+        model: 'happywan', aspectRatio: '9:16',
+        ratios: { values: ['16:9', '9:16', 'adaptive'], default: '16:9' },
+        expectedRatio: '9:16',
+      },
+    ];
+
+    for (const c of cases) {
+      clearOpenDesignCaches();
+      state.freeModels = [{
+        model: c.model, kind: 'video',
+        capabilities: {
+          max_input_images: 2,
+          max_input_videos: 1,
+          durations: { values: [5], default: 5 },
+          resolutions: { values: ['720p'], default: '720p' },
+          ...(c.ratios ? { ratios: c.ratios } : {}),
+        },
+        ...(c.extend ? { input_schema: { properties: { omni_reference_task_type: { enum: ['extend'] } } } } : {}),
+      }];
+      const { accountScope } = await getAccountStatus(true, scopeOpts);
+      const quote = await estimateTextToMediaUsd({
+        model: `opendesign:${c.model}`,
+        resolution: '720p',
+        aspectRatio: c.aspectRatio,
+        duration: 5,
+        generateAudio: false,
+        ...(c.inputVideoSeconds !== undefined ? { inputVideoSeconds: c.inputVideoSeconds } : {}),
+        ...(c.mode ? { mode: c.mode } : {}),
+      }, accountScope, scopeOpts);
+      assert.equal(quote, 0.001, c.label);
+      const estimate = state.estimates.at(-1)!;
+
+      await generateOpenDesignVideo({
+        model: `opendesign:${c.model}`,
+        mode: c.mode,
+        prompt: 'test',
+        aspectRatio: c.aspectRatio,
+        resolution: '720p',
+        duration: 5,
+        generateAudio: false,
+        ...(c.inputVideoSeconds !== undefined ? { video: VALID_MP4_BUFFER } : {}),
+        ...scopeOpts,
+      });
+      const submission = state.videoSubmissions.at(-1)!.body as Record<string, unknown>;
+
+      assert.equal('ratio' in estimate, c.expectedRatio !== undefined, `estimate ratio presence: ${c.label}`);
+      assert.equal('ratio' in submission, c.expectedRatio !== undefined, `submission ratio presence: ${c.label}`);
+      assert.equal(estimate.ratio, c.expectedRatio, `estimate ratio: ${c.label}`);
+      assert.equal(submission.ratio, c.expectedRatio, `submission ratio: ${c.label}`);
+      assert.equal(estimate.ratio, submission.ratio, `ratio parity: ${c.label}`);
+      if (c.mode === 'video-extend') {
+        assert.equal(submission.omni_reference_task_type, 'extend', c.label);
+      } else {
+        assert.equal('omni_reference_task_type' in submission, false, c.label);
+      }
+      if (c.inputVideoSeconds !== undefined) {
+        assert.equal(estimate.has_video_input, true, c.label);
+        assert.equal(estimate.input_video_seconds, c.inputVideoSeconds, c.label);
+      }
+    }
+
+    // Reject video mode flags on image requests or without positive inputVideoSeconds before hitting upstream.
+    const { accountScope } = await getAccountStatus(true, scopeOpts);
+    const beforeInvalid = state.estimates.length;
+    for (const invalid of [
+      { model: 'opendesign:happywan', resolution: '720p', aspectRatio: '2.39:1', mode: 'video-to-video' },
+      { model: 'opendesign:happywan', resolution: '720p', aspectRatio: '16:9', duration: 5, mode: 'video-extend' },
+      { model: 'opendesign:happywan', resolution: '720p', aspectRatio: '2.39:1', duration: 5, inputVideoSeconds: 0, mode: 'video-to-video' },
+    ]) {
+      assert.equal(await estimateTextToMediaUsd(invalid, accountScope, scopeOpts), undefined);
+    }
+    assert.equal(state.estimates.length, beforeInvalid);
+
+    // Seedance 2.6 first/last-frame requests still follow the frame while standalone references keep 9:16.
+    clearOpenDesignCaches();
+    state.freeModels = [{
+      ...SEEDANCE_FLASH_ROW,
+      model: 'doubao-seedance-2-6-261215',
+      recommended_capabilities: ['multi_reference'],
+    }];
+    await getAccountStatus(true, scopeOpts);
+    await generateOpenDesignVideo({
+      model: 'opendesign:doubao-seedance-2-6-261215', prompt: 'first', aspectRatio: '9:16',
+      resolution: '720p', duration: 5, image: VALID_PNG_BUFFER, ...scopeOpts,
+    });
+    assert.equal((state.videoSubmissions.at(-1)!.body as Record<string, unknown>).ratio, 'adaptive');
+    await generateOpenDesignVideo({
+      model: 'opendesign:doubao-seedance-2-6-261215', prompt: 'last', aspectRatio: '9:16',
+      resolution: '720p', duration: 5, lastImage: VALID_PNG_BUFFER, ...scopeOpts,
+    });
+    assert.equal((state.videoSubmissions.at(-1)!.body as Record<string, unknown>).ratio, 'adaptive');
+    await generateOpenDesignVideo({
+      model: 'opendesign:doubao-seedance-2-6-261215', prompt: 'ref', aspectRatio: '9:16',
+      resolution: '720p', duration: 5, referenceImages: [VALID_PNG_BUFFER], ...scopeOpts,
+    });
+    assert.equal((state.videoSubmissions.at(-1)!.body as Record<string, unknown>).ratio, '9:16');
+  });
+
+  it('aligns video-dock estimate and executor generation ratios for inherited cinema ratio and unsaved HappyWan preset modes', async t => {
+    const { studio, state } = await createTv104Fixture(t);
+    await studio.providers.setActiveOpenDesignWorkspace('ws_free');
+    const scopeOpts = { workspaceId: 'ws_free' };
+    const cases: Array<{
+      label: string;
+      projectRatio: AspectRatio;
+      model: string;
+      mode: string | undefined;
+      aspectRatio: AspectRatio | undefined;
+      ratios?: { values: string[]; default?: string };
+      extend?: boolean;
+      expectedRatio: string | undefined;
+      expectEffectiveRatio?: AspectRatio;
+      expectEstimateMode?: 'video-to-video' | 'video-extend';
+      expectExtendTask?: boolean;
+    }> = [
+      {
+        label: 'inherited 2.39:1 video-to-video with adaptive fallback',
+        projectRatio: '2.39:1', model: 'opendesign:happywan', mode: 'video-to-video', aspectRatio: undefined,
+        ratios: { values: ['16:9', '9:16', 'adaptive'], default: '16:9' },
+        expectedRatio: 'adaptive', expectEffectiveRatio: '2.39:1', expectEstimateMode: 'video-to-video',
+      },
+      {
+        label: 'inherited 2.39:1 v2v without adaptive omits ratio',
+        projectRatio: '2.39:1', model: 'opendesign:happywan', mode: 'v2v', aspectRatio: undefined,
+        ratios: { values: ['16:9', '9:16'], default: '16:9' },
+        expectedRatio: undefined, expectEffectiveRatio: '2.39:1', expectEstimateMode: 'video-to-video',
+      },
+      {
+        label: 'inherited 2.39:1 video-to-video when 2.39:1 is supported',
+        projectRatio: '2.39:1', model: 'opendesign:happywan', mode: 'video-to-video', aspectRatio: undefined,
+        ratios: { values: ['16:9', '2.39:1', 'adaptive'], default: '16:9' },
+        expectedRatio: '2.39:1', expectEffectiveRatio: '2.39:1', expectEstimateMode: 'video-to-video',
+      },
+      {
+        label: 'inherited 2.39:1 video-to-video without catalog ratios omits ratio',
+        projectRatio: '2.39:1', model: 'opendesign:happywan', mode: 'video-to-video', aspectRatio: undefined,
+        expectedRatio: undefined, expectEffectiveRatio: '2.39:1', expectEstimateMode: 'video-to-video',
+      },
+      {
+        label: 'inherited 16:9 when model defaults to adaptive omits ratio',
+        projectRatio: '16:9', model: 'opendesign:happywan', mode: 'video-to-video', aspectRatio: undefined,
+        ratios: { values: ['adaptive', '9:16'] },
+        expectedRatio: undefined, expectEstimateMode: 'video-to-video',
+      },
+      ...([undefined, '', '   '] as const).flatMap(mode => {
+        const tag = mode === undefined ? 'missing' : mode === '' ? 'empty' : 'whitespace';
+        return [
+          {
+            label: `HappyWan 16:9 preset with ${tag} mode and adaptive keeps 16:9`,
+            projectRatio: '9:16' as AspectRatio, model: 'alibaba/happywan/video-extend', mode, aspectRatio: '16:9' as AspectRatio,
+            ratios: { values: ['16:9', '9:16', 'adaptive'], default: '16:9' },
+            extend: true, expectedRatio: '16:9',
+          },
+          {
+            label: `HappyWan 16:9 preset with ${tag} mode and no adaptive keeps 16:9`,
+            projectRatio: '9:16' as AspectRatio, model: 'alibaba/happywan/video-extend', mode, aspectRatio: '16:9' as AspectRatio,
+            ratios: { values: ['16:9', '9:16'], default: '16:9' },
+            extend: true, expectedRatio: '16:9',
+          },
+        ];
+      }),
+      {
+        label: 'HappyWan 16:9 preset with explicit video-extend sends adaptive',
+        projectRatio: '9:16', model: 'alibaba/happywan/video-extend', mode: 'video-extend', aspectRatio: '16:9',
+        ratios: { values: ['16:9', '9:16', 'adaptive'], default: '16:9' },
+        extend: true, expectedRatio: 'adaptive', expectEstimateMode: 'video-extend', expectExtendTask: true,
+      },
+      {
+        label: 'HappyWan 16:9 preset with explicit video-extend without adaptive omits ratio',
+        projectRatio: '9:16', model: 'alibaba/happywan/video-extend', mode: 'video-extend', aspectRatio: '16:9',
+        ratios: { values: ['16:9', '9:16'], default: '16:9' },
+        extend: true, expectedRatio: undefined, expectEstimateMode: 'video-extend', expectExtendTask: true,
+      },
+    ];
+
+    for (const c of cases) {
+      clearOpenDesignCaches();
+      const row = {
+        model: 'happywan', kind: 'video',
+        capabilities: {
+          max_input_images: 2,
+          max_input_videos: 1,
+          durations: { values: [5], default: 5 },
+          resolutions: { values: ['720p'], default: '720p' },
+          ...(c.ratios ? { ratios: c.ratios } : {}),
+        },
+        ...(c.extend ? { input_schema: { properties: { omni_reference_task_type: { enum: ['extend'] } } } } : {}),
+      };
+      state.freeModels = [row];
+      const descriptor = normalizeOpenDesignRow(row)!;
+      const { accountScope } = await getAccountStatus(true, scopeOpts);
+
+      const { project, canvas } = await studio.store.createProject({ name: c.label, aspectRatio: c.projectRatio });
+      await mkdir(path.join(project.rootDir, 'assets'), { recursive: true });
+      await writeFile(path.join(project.rootDir, 'assets', 'src.mp4'), VALID_MP4_BUFFER);
+      const asset = await studio.store.registerExistingAsset(project.id, 'assets/src.mp4', { kind: 'video', durationSec: 4 });
+      const { node, canvas: updatedCanvas } = await studio.store.addNode(project.id, canvas.id, {
+        type: 'video',
+        position: { x: 0, y: 0 },
+        data: {
+          label: 'Dock video',
+          prompt: 'cinematic restyle',
+          model: c.model,
+          ...(c.mode !== undefined ? { mode: c.mode } : {}),
+          ...(c.aspectRatio !== undefined ? { aspectRatio: c.aspectRatio } : {}),
+          resolution: '720p',
+          durationSec: 5,
+          inputAssets: [asset],
+        },
+      });
+
+      const effectiveSpecs = resolveEffectiveNodeSpecs(node, {
+        canvas: updatedCanvas, model: descriptor, catalog: [descriptor],
+        projectAspectRatio: c.projectRatio, preserveInvalidSaved: true,
+      });
+      if (c.expectEffectiveRatio) assert.equal(effectiveSpecs.aspectRatio, c.expectEffectiveRatio, c.label);
+      const displayData = {
+        ...node.data,
+        ...(effectiveSpecs.mode !== undefined && !node.data.mode?.trim() ? { mode: effectiveSpecs.mode } : {}),
+        ...(effectiveSpecs.aspectRatio !== undefined ? { aspectRatio: effectiveSpecs.aspectRatio } : {}),
+        ...(effectiveSpecs.resolution !== undefined ? { resolution: effectiveSpecs.resolution } : {}),
+        ...(effectiveSpecs.durationSec !== undefined ? { durationSec: effectiveSpecs.durationSec } : {}),
+      };
+      const estimateNode = dockEstimateNode(node, { ...node, data: displayData });
+      const estimateReq = buildMediaEstimateRequest(estimateNode, descriptor, updatedCanvas, c.projectRatio, [asset]);
+      assert.ok(estimateReq, `estimate request built: ${c.label}`);
+      assert.equal(estimateReq.mode, c.expectEstimateMode, `estimate request mode: ${c.label}`);
+      const quote = await studio.providers.estimateMediaCostUsd(estimateReq, accountScope);
+      assert.equal(quote, 0.001, c.label);
+      const estimate = state.estimates.at(-1)!;
+
+      await studio.executor.runNode(project.id, canvas.id, node.id);
+      const submission = state.videoSubmissions.at(-1)!.body as Record<string, unknown>;
+      assert.equal('ratio' in estimate, c.expectedRatio !== undefined, `estimate ratio presence: ${c.label}`);
+      assert.equal('ratio' in submission, c.expectedRatio !== undefined, `submission ratio presence: ${c.label}`);
+      assert.equal(estimate.ratio, c.expectedRatio, `estimate ratio: ${c.label}`);
+      assert.equal(submission.ratio, c.expectedRatio, `submission ratio: ${c.label}`);
+      assert.equal(estimate.ratio, submission.ratio, `ratio parity: ${c.label}`);
+      if (c.expectExtendTask) {
+        assert.equal(submission.omni_reference_task_type, 'extend', c.label);
+      } else {
+        assert.equal('omni_reference_task_type' in submission, false, c.label);
       }
     }
   });

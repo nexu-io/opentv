@@ -237,6 +237,54 @@ export function probeChunkImageOrientation(buffer: Uint8Array): { orientation: n
   return { orientation: (tagged ? chunkOrientation(buffer, view, format) : undefined) ?? 1 };
 }
 
+async function readTrailingChunkOrientation(
+  handle: Awaited<ReturnType<typeof open>>,
+  fileSize: number,
+  slice: Uint8Array,
+  format: 'PNG' | 'WebP',
+): Promise<number | undefined> {
+  const png = format === 'PNG';
+  const exifTag = png ? 0x65584966 : 0x45584946; // eXIf in PNG, EXIF in RIFF.
+  const sliceView = new DataView(slice.buffer, slice.byteOffset, slice.byteLength);
+  const headerBuf = Buffer.allocUnsafe(8);
+  const headerView = new DataView(headerBuf.buffer, headerBuf.byteOffset, headerBuf.byteLength);
+  let offset = png ? 8 : 12;
+
+  while (offset + 8 <= fileSize) {
+    let tag: number;
+    let length: number;
+    if (offset + 8 <= slice.length) {
+      tag = sliceView.getUint32(offset + (png ? 4 : 0));
+      length = sliceView.getUint32(offset + (png ? 0 : 4), !png);
+    } else {
+      const { bytesRead } = await handle.read(headerBuf, 0, 8, offset);
+      if (bytesRead < 8) return undefined;
+      tag = headerView.getUint32(png ? 4 : 0);
+      length = headerView.getUint32(png ? 0 : 4, !png);
+    }
+
+    const end = offset + 8 + length;
+    const next = end + (png ? 4 : length % 2);
+    if (next > fileSize || (png && tag === 0x49454e44)) return undefined;
+
+    if (tag === exifTag) {
+      // Already parsed by probeImageBufferDimensions when the chunk (including CRC/padding) fits in the prefix.
+      if (next <= slice.length) return undefined;
+      if (length > MAX_FALLBACK_READ_BYTES) return undefined;
+      const exifBuf = Buffer.allocUnsafe(length);
+      let read = 0;
+      while (read < length) {
+        const { bytesRead } = await handle.read(exifBuf, read, length - read, offset + 8 + read);
+        if (bytesRead <= 0) return undefined;
+        read += bytesRead;
+      }
+      return parseExifOrientation(exifBuf, true);
+    }
+    offset = next;
+  }
+  return undefined;
+}
+
 export async function probeImageFileDimensions(filePath: string): Promise<ImageDimensions | undefined> {
   let handle;
   try {
@@ -254,7 +302,23 @@ export async function probeImageFileDimensions(filePath: string): Promise<ImageD
     }
     const slice = firstBuf.subarray(0, totalRead);
     const initial = probeImageBufferDimensions(slice);
-    if (initial) return initial;
+    if (initial) {
+      if (info.size > totalRead) {
+        const isPng = totalRead >= 24 && slice[0] === 0x89 && slice[1] === 0x50 && slice[2] === 0x4e &&
+          slice[3] === 0x47 && slice[4] === 0x0d && slice[5] === 0x0a && slice[6] === 0x1a && slice[7] === 0x0a &&
+          slice[12] === 0x49 && slice[13] === 0x48 && slice[14] === 0x44 && slice[15] === 0x52;
+        const isWebpExif = totalRead >= 30 && slice[0] === 0x52 && slice[1] === 0x49 && slice[2] === 0x46 &&
+          slice[3] === 0x46 && slice[8] === 0x57 && slice[9] === 0x45 && slice[10] === 0x42 && slice[11] === 0x50 &&
+          slice[12] === 0x56 && slice[13] === 0x50 && slice[14] === 0x38 && slice[15] === 0x58 && (slice[20]! & 8) !== 0;
+        if (isPng || isWebpExif) {
+          const orientation = await readTrailingChunkOrientation(handle, info.size, slice, isPng ? 'PNG' : 'WebP');
+          if (orientation !== undefined) {
+            return orientedDimensions(initial.width, initial.height, orientation);
+          }
+        }
+      }
+      return initial;
+    }
 
     // Large JPEG files can carry >64KB ICC/XMP/EXIF APP markers before SOF.
     const isJpeg = totalRead >= 2 && slice[0] === 0xff && slice[1] === 0xd8;

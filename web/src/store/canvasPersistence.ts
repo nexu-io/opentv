@@ -2,13 +2,20 @@ import type { StoreApi } from 'zustand';
 import type { CanvasDocument } from '@shared/types';
 import { api } from '../api/client';
 import type { AppState } from './useAppStore';
-import { captureDraft, draftMatches, draftScope, draftWriter, recoverDraft, type DraftKey } from './canvasDrafts';
-import { canvasBase, canvasUpdate, originals, rememberCanvasBase } from './canvasBase';
+import { captureDraft, draftMatches, draftScope, draftWriter, type DraftKey } from './canvasDrafts';
+import { canvasBase, canvasUpdate, historyUpdate, originals, rememberCanvasBase } from './canvasBase';
 import type { UnconfirmedWrite } from './writeCanvas';
 import { replayHistory } from './reconcileCanvas';
 
 declare const __OPENTV_MOUNTED__: boolean;
 const mounted = typeof __OPENTV_MOUNTED__ !== 'undefined' && __OPENTV_MOUNTED__;
+
+// Keep legacy repair off the startup path. Load before claiming a draft
+// because its IndexedDB transaction must apply the recovery synchronously.
+let recovery: typeof import('./canvasRecovery') | undefined;
+export async function loadDraftRecovery() {
+  recovery = await import('./canvasRecovery');
+}
 
 interface Context {
   get: StoreApi<AppState>['getState'];
@@ -38,7 +45,7 @@ export function matchesSavedCanvas(
 
 export function canvasPersistence({
   get, set, signal, canvasSaves, clientSaveId, deletingCanvases, acknowledged, hosted, canvasKey,
-}: Context): Pick<AppState, 'saveCanvas' | 'saveActiveCanvas' | 'restoreCanvasDraft'> {
+}: Context): Pick<AppState, 'saveCanvas' | 'saveActiveCanvas' | 'restoreCanvasDraft' | 'reconcileRecovery'> {
   const queued = new Map<string, CanvasDocument>();
   // A later edit may replace the queued snapshot before Undo/Redo reaches disk.
   const historyRestores = new Map<string, CanvasDocument>();
@@ -78,8 +85,11 @@ export function canvasPersistence({
   }
 
   return {
-    restoreCanvasDraft: (draftKey, draft, expected, confirmGroupConflict) => {
-      if (mounted) return false;
+    // Standalone can open recovered history directly. Mounted builds load
+    // reconciliation only if a save encounters a revision conflict.
+    reconcileRecovery: mounted ? undefined : replayHistory,
+    restoreCanvasDraft: (draftKey, draft, expected, confirmConflict, choosePadding) => {
+      if (mounted || !recovery) return false;
       const state = get();
       const key = canvasKey(expected.projectId, expected.id);
       const scope = draftScope(state.accountStatus);
@@ -87,16 +97,23 @@ export function canvasPersistence({
       if (signal.aborted || hosted || state.getActiveCanvas() !== expected || canvasSaves.hasUnsavedChanges(key) ||
           deletingCanvases.has(key) || !draftMatches(draftKey, scope, root, expected) ||
           !draftMatches(draftKey, scope, root, draft.canvas)) return false;
-      const recovered = recoverDraft(draft, expected);
-      if ('groupConflict' in recovered && recovered.groupConflict && !confirmGroupConflict?.()) return false;
-      const { canvas, past, future } = recovered;
+      const recovered = recovery.recoverDraft(draft, expected);
+      const conflicts = 'paddingConflicts' in recovered && recovered.paddingConflicts;
+      // Leave the orphan in place until every choice is made. A new claim
+      // checks the active canvas and reads the draft again under its lock.
+      const canvas = conflicts && choosePadding
+        ? recovery.resolvePadding(recovered.canvas, conflicts, choosePadding(conflicts))
+        : recovered.canvas;
+      if (!canvas) return false;
+      const retained = new Set(canvas.nodes.map(node => node.id));
+      const removesCards = expected.nodes.some(node => !retained.has(node.id));
+      const groupConflict = 'groupConflict' in recovered && recovered.groupConflict;
+      if ((removesCards || groupConflict) && !confirmConflict?.(removesCards)) return false;
+      const { past, future } = recovered;
       rememberCanvasBase(expected, canvas);
       set({
         canvases: { ...state.canvases, [key]: canvas },
-        reconcileRecovery: replayHistory,
-        historyPast: { ...state.historyPast, [key]: past },
-        historyFuture: { ...state.historyFuture, [key]: future },
-        canUndo: past.length > 0, canRedo: future.length > 0,
+        ...historyUpdate(state, key, past, future),
         groupSelection: false, selectedNodeIds: [], selectedNodeId: null, selectedEdgeIds: [],
       });
       void get().saveActiveCanvas();

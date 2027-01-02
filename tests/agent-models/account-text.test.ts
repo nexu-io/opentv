@@ -1,5 +1,5 @@
 import { VALID_MP3_BUFFER } from '../fixtures/media.ts';
-import { pickAndSaveAccountModel } from './account-picker.ts';
+import { chooseAgentModel, pickAndSaveAccountModel, runFocusedDockNode } from './account-picker.ts';
 import { standaloneApiPrefix } from '../../shared/api-prefix.ts';
 import { ApiError, pollJob } from '../../web/src/api/job-poll.ts';
 import { OPENTV_MCP_TOOL_MAP } from '../../server/mcp/tools.ts';
@@ -578,6 +578,7 @@ test('browser login selects Link for the agent and canvas and both billing error
   };
   let offlineEvents = false;
   let holdTasks = false;
+  const chatAgents = ['opencode', 'pi', 'trae-cli', 'custom-test'];
   await page.setRequestInterception(true);
   page.on('request', async request => {
     const target = new URL(request.url());
@@ -594,7 +595,8 @@ test('browser login selects Link for the agent and canvas and both billing error
       return request.respond({ status: response.status, contentType: 'application/json', body });
     }
     if (target.pathname === '/api/agents') {
-      const agents = ['codex', 'claude', 'hermes', 'opencode'].map(id => ({
+      const agents = ['codex', 'claude', 'hermes', ...chatAgents].map(id => ({
+        isCustom: id === 'custom-test',
         id, label: id, installed: true, models: id === 'hermes' ? [] : [id, id + '/second'],
       }));
       return request.respond({ contentType: 'application/json', body: JSON.stringify({ agents }) });
@@ -622,23 +624,15 @@ test('browser login selects Link for the agent and canvas and both billing error
     return !!login;
   });
   await page.waitForFunction(() => document.querySelector('[data-testid="home-agent-picker"]')?.textContent?.includes('Model One'));
-  const chooseAgentModel = async (agentId: string, modelId?: string) => {
-    await page.locator('[data-testid="home-agent-picker"]').click();
-    await page.waitForSelector('.otv-picker-popover', { visible: true });
-    await page.locator(`.otv-picker-popover [data-picker-agent="${agentId}"]`).click();
-    if (modelId) {
-      const opt = `.otv-picker-popover [data-picker-model="${modelId}"]`;
-      await page.waitForSelector(opt, { visible: true });
-      await page.locator(opt).click();
-      await page.waitForSelector(`[data-testid="home-agent-picker"][data-agent="${agentId}"][data-value="${modelId}"]`);
-    } else {
-      await page.keyboard.press('Escape');
-    }
-  };
-  await chooseAgentModel('codex', 'codex/second');
-  await chooseAgentModel('claude', 'claude');
-  await chooseAgentModel('codex', 'codex/second');
-  await chooseAgentModel('opentv-native', 'opendesign:two');
+  await chooseAgentModel(page, 'codex', 'codex/second');
+  for (const id of chatAgents) await chooseAgentModel(page, id, id + '/second');
+  await page.locator('[data-testid="home-agent-picker"]').click();
+  await page.locator('[data-picker-agent="opencode"]').click();
+  await page.locator('.otv-picker-model-main:has(.otv-picker-tag[data-tone="default"])').click();
+  await page.waitForSelector('[data-testid="home-agent-picker"][data-agent="opencode"][data-value="opencode"]');
+  await chooseAgentModel(page, 'claude', 'claude');
+  await chooseAgentModel(page, 'codex', 'codex/second');
+  await chooseAgentModel(page, 'opentv-native', 'opendesign:two');
   state.status = 402;
   state.chatGate = releaseChat.promise;
   state.error = { code: 'insufficient_balance', details: { reset_at: resetAt, recharge_url: rechargeUrl } };
@@ -709,11 +703,12 @@ test('browser login selects Link for the agent and canvas and both billing error
   );
   assert.equal(cloudLabels.length, 2);
   assert.ok(cloudLabels.every(label => label?.includes('opendesign:')));
-  const localAgentLabels = await page.$$eval(
+  const localAgentIds = await page.$$eval(
     '.otv-dock-popover .otv-mention-item[data-model-group="local-agent"]',
-    rows => rows.map(row => row.textContent),
+    rows => rows.map(row => row.getAttribute('data-testid')),
   );
-  assert.equal(localAgentLabels.length, 4);
+  assert.deepEqual(localAgentIds.sort(), ['claude', 'codex', 'hermes', 'opencode', 'pi', 'trae-cli']
+    .map(id => 'dock-local-agent-' + id));
   assert.equal(state.chats, 2);
   assert.ok(await page.$(`${card} a[href*="billing=plan"]`));
   await page.click('.otv-session-trigger-btn');
@@ -1540,7 +1535,7 @@ test('browser: account recovery on H3 vs HappyWan, disabled Atlas text nodes and
   };
   const open = async (projectId: string, canvasId: string) => {
     await page.goto(`${url}/projects/${projectId}/canvas/${canvasId}`, { waitUntil: 'domcontentloaded' });
-    await page.waitForSelector('.react-flow__node');
+    await page.waitForSelector('.otv-workspace:not([inert]) .react-flow__node');
   };
   await page.goto(url);
   const instantiate = (id: string) => page.evaluate(async templateId => {
@@ -1549,26 +1544,7 @@ test('browser: account recovery on H3 vs HappyWan, disabled Atlas text nodes and
     });
     return response.json();
   }, id);
-  const run = async () => {
-    // Selecting a blocked node animates fitView. The dock can move between
-    // Puppeteer's coordinate lookup and mouse dispatch, losing the click.
-    await page.focus('[data-testid="dock-run-btn"]');
-    const [response] = await Promise.all([
-      page.waitForResponse(res => res.url().endsWith('/run')),
-      page.keyboard.press('Enter'),
-    ]);
-    assert.equal(response.status(), 202);
-    const { jobId, job } = await response.json();
-    return page.evaluate(async ({ jobId, projectId }) => {
-      for (let attempt = 0; attempt < 100; attempt++) {
-        const res = await fetch(`/api/jobs/${encodeURIComponent(jobId)}?projectId=${encodeURIComponent(projectId)}`);
-        const snapshot = await res.json();
-        if (['completed', 'error', 'cancelled'].includes(snapshot.job.status)) return snapshot;
-        await new Promise(resolve => setTimeout(resolve, 100));
-      }
-      throw new Error('Timed out waiting for node job');
-    }, { jobId, projectId: job.projectId });
-  };
+  const run = (label: string, nodeId: string) => runFocusedDockNode(page, label, nodeId);
   const ab = await instantiate('tpl-ab-compare-h3-happywan');
   const videos = ab.canvas.nodes.filter((n: { type: string }) => n.type === 'video');
   assert.notEqual(videos[0].data.model, videos[1].data.model);
@@ -1628,8 +1604,7 @@ test('browser: account recovery on H3 vs HappyWan, disabled Atlas text nodes and
     await page.waitForSelector(selector, { visible: true });
     // The initial fit-to-canvas animation can also move the node under the pointer.
     await page.$eval(selector, node => (node as HTMLElement).click());
-    await page.waitForSelector('[data-testid="dock-run-btn"]');
-    const { result } = await run();
+    const { result } = await run(type, node.id);
     assert.equal(result.node.data.takeHistory.at(-1).modelId, 'opendesign:one');
     await capture('7088-' + type);
   }

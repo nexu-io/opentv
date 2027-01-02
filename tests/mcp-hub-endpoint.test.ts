@@ -105,7 +105,7 @@ async function createHubFixture(t: TestContext, extraEnv: NodeJS.ProcessEnv = {}
   await writeFile(configPath, JSON.stringify({ settings: { telemetryEnabled: false } }));
 
   const env: NodeJS.ProcessEnv = {
-    HOME: root, USERPROFILE: root, CLAUDE_CONFIG_DIR: path.join(root, '.claude'),
+    HOME: root, USERPROFILE: root, CODEX_HOME: undefined, CLAUDE_CONFIG_DIR: path.join(root, '.claude'),
     OPENTV_HOME: opentvHome, OPENTV_CONFIG_PATH: configPath, OPENTV_PROJECTS_DIR: projectsDir,
     OPENTV_TELEMETRY: '0', OPENTV_PRISM_ENV: 'off', OPENTV_AUTO_CONNECT_MCP: '0',
     OPENTV_DESKTOP_APP: undefined, OPENTV_DESKTOP_PACKAGED: undefined,
@@ -671,4 +671,83 @@ test('endpoint delimiters normalize consistently and failed verification stays v
   const cfgAfterReconfig = await getMcpConfig(bound.url);
   assert.equal(cfgAfterReconfig.hostStatuses.workbuddy.status, 'handoff_ready');
   assert.ok(!cfgAfterReconfig.failedHosts.includes('workbuddy'));
+});
+
+test('launcher-only preparations for other destinations do not alter installed status', async t => {
+  const fixture = await createHubFixture(t);
+  const customA = await startCustomMcpServer();
+  const customB = await startCustomMcpServer();
+  const dead = await startCustomMcpServer();
+  const deadEndpoint = dead.endpoint;
+  await dead.close();
+  fixture.trackClose(() => customA.close());
+  fixture.trackClose(() => customB.close());
+
+  const studio = await createServer({
+    configPath: fixture.configPath, projectsDir: fixture.projectsDir,
+    runtimeStatePath: fixture.runtimeStatePath, enableWatcher: false, writeRuntimeState: false,
+  });
+  const bound = await studio.listen(0, '127.0.0.1');
+  fixture.trackClose(() => studio.close());
+
+  // Connect Codex automatically and Cursor to customA (then stop customA so Cursor fails).
+  assert.equal((await postSetup(bound.url, { host: 'codex', transport: 'http', installSkills: false, verify: true })).status, 200);
+  assert.equal((await postSetup(bound.url, { host: 'cursor', transport: 'http', endpoint: customA.endpoint, installSkills: false, verify: true })).status, 200);
+  const portA = customA.port;
+  await customA.close();
+  const failRes = await postSetup(bound.url, { host: 'cursor', transport: 'http', installSkills: false, verify: true });
+  assert.equal(failRes.payload.verification?.ok, false);
+
+  // Unverified stdio launcher-only prep and verified alternate HTTP prep must keep Cursor's failure.
+  assert.equal((await postSetup(bound.url, { host: 'cursor', transport: 'stdio', launcherOnly: true, installSkills: false, verify: false })).status, 200);
+  assert.equal((await postSetup(bound.url, { host: 'cursor', transport: 'http', endpoint: customB.endpoint, launcherOnly: true, installSkills: false, verify: true })).status, 200);
+  const cfgStillFailed = await getMcpConfig(bound.url);
+  assert.equal(cfgStillFailed.hostStatuses.cursor.status, 'outdated');
+  assert.ok(cfgStillFailed.failedHosts.includes('cursor'));
+
+  // Unavailable alternate HTTP launcher-only prep must not mark working Codex outdated.
+  const codexLauncher = await postSetup(bound.url, { host: 'codex', transport: 'http', endpoint: deadEndpoint, launcherOnly: true, installSkills: false, verify: true });
+  assert.equal(codexLauncher.payload.verification?.ok, false);
+  const cfgCodexOk = await getMcpConfig(bound.url);
+  assert.equal(cfgCodexOk.hostStatuses.codex.status, 'connected');
+  assert.ok(!cfgCodexOk.failedHosts.includes('codex'));
+
+  // Verifying the installed destination itself (even launcherOnly) clears the failure.
+  const restartedA = await startCustomMcpServer(portA);
+  fixture.trackClose(() => restartedA.close());
+  const cleared = await postSetup(bound.url, { host: 'cursor', transport: 'http', endpoint: restartedA.endpoint, launcherOnly: true, installSkills: false, verify: true });
+  assert.equal(cleared.payload.verification?.ok, true);
+  const cfgCleared = await getMcpConfig(bound.url);
+  assert.equal(cfgCleared.hostStatuses.cursor.status, 'connected');
+  assert.ok(!cfgCleared.failedHosts.includes('cursor'));
+});
+
+
+test('createHubFixture isolates MCP Hub endpoints from outer CODEX_HOME while leaving external Codex config untouched', async t => {
+  const outerCodexDir = await realpath(await mkdtemp(path.join(os.tmpdir(), 'outer-codex-home-')));
+  const outerCodexConfig = path.join(outerCodexDir, 'config.toml');
+  const outerContents = 'model = "developer-codex-model"\n\n[mcp_servers.opentv]\nurl = "http://127.0.0.1:45123/mcp"\n';
+  await writeFile(outerCodexConfig, outerContents);
+  applyIsolatedEnv(t, { CODEX_HOME: outerCodexDir });
+
+  const fixture = await createHubFixture(t);
+  assert.equal(rawProcessEnv().CODEX_HOME, undefined);
+  assert.equal(fixture.env.CODEX_HOME, undefined);
+
+  const studio = await createServer({
+    configPath: fixture.configPath, projectsDir: fixture.projectsDir,
+    runtimeStatePath: fixture.runtimeStatePath, enableWatcher: false, writeRuntimeState: false,
+  });
+  const bound = await studio.listen(0, '127.0.0.1');
+  fixture.trackClose(() => studio.close());
+
+  const setupRes = await postSetup(bound.url, { host: 'codex', transport: 'http', installSkills: false, verify: true });
+  assert.equal(setupRes.status, 200);
+  assert.equal(setupRes.payload.setup.endpoint, `${bound.url}/mcp`);
+  assert.equal(setupRes.payload.verification?.ok, true);
+
+  assert.equal(await readFile(outerCodexConfig, 'utf8'), outerContents);
+  const innerDoc = parseConfig('toml', await readFile(fixture.codexConfig, 'utf8'));
+  assert.equal(lookup(innerDoc, ['model']), 'keep-codex-model');
+  assert.equal(lookup(innerDoc, ['mcp_servers', 'opentv', 'url']), `${bound.url}/mcp`);
 });

@@ -63,14 +63,71 @@ test('buildMediaEstimateRequest quotes video reference modes and rounds referenc
     id: 'a1', relativePath: 'assets/a1.mp4', kind: 'video', name: 'a1.mp4', createdAt: '', ...overrides,
   });
 
-  // I2V with attached first frame sends inputImages and keeps has_video_input false.
+  // I2V with attached first frame sends inputImages and firstFrame, keeping has_video_input false.
   const i2v = makeNode({
     mode: 'image-to-video', aspectRatio: '16:9', generateAudio: true,
     inputAssets: [asset({ id: 'img1', kind: 'image', relativePath: 'assets/img1.png', role: 'first_frame' })],
   });
   assert.deepEqual(buildMediaEstimateRequest(i2v, videoModel), {
     model: 'opendesign:seedance-2.6', resolution: '1080p', aspectRatio: '16:9',
-    duration: 5, generateAudio: true, inputImages: 1,
+    duration: 5, generateAudio: true, inputImages: 1, firstFrame: true,
+  });
+
+  // First/last frame roles count distinct frame slots (including when both share a file), while standalone refs stay unflagged.
+  const lastOnly = makeNode({
+    mode: 'first-last-frame', aspectRatio: '9:16',
+    inputAssets: [asset({ id: 'end1', kind: 'image', relativePath: 'assets/end1.png', role: 'end_frame' })],
+  });
+  assert.deepEqual(buildMediaEstimateRequest(lastOnly, videoModel), {
+    model: 'opendesign:seedance-2.6', resolution: '1080p', aspectRatio: '9:16',
+    duration: 5, generateAudio: false, inputImages: 1, lastFrame: true,
+  });
+  const pairedSameFile = makeNode({
+    mode: 'first-last-frame', aspectRatio: '9:16',
+    inputAssets: [
+      asset({ id: 'f1', kind: 'image', relativePath: 'assets/shared.png', role: 'first_frame' }),
+      asset({ id: 'f2', kind: 'image', relativePath: 'assets/shared.png', role: 'end_frame' }),
+    ],
+  });
+  assert.deepEqual(buildMediaEstimateRequest(pairedSameFile, videoModel), {
+    model: 'opendesign:seedance-2.6', resolution: '1080p', aspectRatio: '9:16',
+    duration: 5, generateAudio: false, inputImages: 2, firstFrame: true, lastFrame: true,
+  });
+  const refOnly = makeNode({
+    mode: 'reference-to-video', aspectRatio: '9:16',
+    inputAssets: [asset({ id: 'ref1', kind: 'image', relativePath: 'assets/ref1.png', role: 'reference' })],
+  });
+  assert.deepEqual(buildMediaEstimateRequest(refOnly, videoModel), {
+    model: 'opendesign:seedance-2.6', resolution: '1080p', aspectRatio: '9:16',
+    duration: 5, generateAudio: false, inputImages: 1,
+  });
+  const imgPlanned = makeNode({}, 'image', 'img-planned');
+  const plannedTarget = makeNode({ mode: 'image-to-video', aspectRatio: '9:16' }, 'video', 'vid-planned');
+  const plannedCanvas: CanvasDocument = {
+    id: 'c-planned', projectId: 'p1', name: 'planned', nodes: [imgPlanned, plannedTarget],
+    edges: [{ id: 'e-first', source: 'img-planned', target: 'vid-planned', targetHandle: 'first_frame' }],
+    viewport: { x: 0, y: 0, zoom: 1 }, createdAt: '', updatedAt: '',
+  };
+  assert.deepEqual(buildMediaEstimateRequest(plannedTarget, videoModel, plannedCanvas), {
+    model: 'opendesign:seedance-2.6', resolution: '1080p', aspectRatio: '9:16',
+    duration: 5, generateAudio: false, inputImages: 1, firstFrame: true,
+  });
+  plannedCanvas.edges[0].targetHandle = 'ref_image';
+  plannedTarget.data.mode = 'reference-to-video';
+  assert.deepEqual(buildMediaEstimateRequest(plannedTarget, videoModel, plannedCanvas), {
+    model: 'opendesign:seedance-2.6', resolution: '1080p', aspectRatio: '9:16',
+    duration: 5, generateAudio: false, inputImages: 1,
+  });
+  const i2vWithRef = makeNode({
+    mode: 'image-to-video', aspectRatio: '9:16',
+    inputAssets: [
+      asset({ id: 'f1', kind: 'image', relativePath: 'assets/f1.png', role: 'first_frame' }),
+      asset({ id: 'r1', kind: 'image', relativePath: 'assets/r1.png', role: 'reference' }),
+    ],
+  });
+  assert.deepEqual(buildMediaEstimateRequest(i2vWithRef, videoModel), {
+    model: 'opendesign:seedance-2.6', resolution: '1080p', aspectRatio: '9:16',
+    duration: 5, generateAudio: false, inputImages: 2, firstFrame: true,
   });
 
   // V2V with attached video rounds fractional duration up and counts accompanying reference images.
@@ -83,7 +140,7 @@ test('buildMediaEstimateRequest quotes video reference modes and rounds referenc
   });
   assert.deepEqual(buildMediaEstimateRequest(v2v, videoModel), {
     model: 'opendesign:seedance-2.6', resolution: '1080p', aspectRatio: '16:9',
-    duration: 5, generateAudio: false, inputImages: 1, inputVideoSeconds: 5,
+    duration: 5, generateAudio: false, inputImages: 1, inputVideoSeconds: 5, mode: 'video-to-video',
   });
 
   // Video-extend resolves duration from project assets fallback and omits image count.
@@ -101,9 +158,34 @@ test('buildMediaEstimateRequest quotes video reference modes and rounds referenc
     ]),
     {
       model: 'opendesign:seedance-2.6', resolution: '1080p', aspectRatio: '16:9',
-      duration: 5, generateAudio: false, inputVideoSeconds: 1,
+      duration: 5, generateAudio: false, inputVideoSeconds: 1, mode: 'video-extend',
     },
   );
+
+  // Cinema restyles and mode aliases canonicalize video mode for estimates; preset-alias models without explicit node mode stay unflagged to match generation.
+  const cinema = makeNode({
+    mode: 'v2v', aspectRatio: undefined,
+    inputAssets: [asset({ id: 'v3', kind: 'video', relativePath: 'assets/cinema.mp4', durationSec: 3.1 })],
+  });
+  assert.deepEqual(buildMediaEstimateRequest(cinema, videoModel, undefined, '2.39:1'), {
+    model: 'opendesign:seedance-2.6', resolution: '1080p', aspectRatio: '2.39:1',
+    duration: 5, generateAudio: false, inputVideoSeconds: 4, mode: 'video-to-video',
+  });
+  const extendAlias = makeNode({
+    mode: 'extend', aspectRatio: '16:9',
+    inputAssets: [asset({ id: 'v4', kind: 'video', relativePath: 'assets/ext.mp4', durationSec: 2 })],
+  });
+  assert.equal(buildMediaEstimateRequest(extendAlias, videoModel)?.mode, 'video-extend');
+  const presetNoMode = makeNode({
+    model: 'alibaba/happywan/video-extend', mode: undefined, aspectRatio: '16:9',
+    inputAssets: [asset({ id: 'v5', kind: 'video', relativePath: 'assets/preset.mp4', durationSec: 2 })],
+  });
+  assert.equal(buildMediaEstimateRequest(presetNoMode, videoModel)?.mode, undefined);
+  const presetV2v = makeNode({
+    model: 'alibaba/happywan/video-extend', mode: 'video-to-video', aspectRatio: '16:9',
+    inputAssets: [asset({ id: 'v6', kind: 'video', relativePath: 'assets/preset-v2v.mp4', durationSec: 2 })],
+  });
+  assert.equal(buildMediaEstimateRequest(presetV2v, videoModel)?.mode, 'video-to-video');
 
   // Connected upstream video node uses output asset duration, never substituting editable durationSec for a concrete asset.
   const upstream = makeNode({ durationSec: 6, outputAssets: [asset({ id: 'out1', durationSec: 4 })] }, 'video', 'up');

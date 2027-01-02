@@ -61,11 +61,27 @@ test('an interrupted canvas save survives renderer loss, offers recovery, restor
   await failed;
   await first.close({ runBeforeUnload: false });
   assert.equal((await store.getCanvas(project.id, canvas.id)).nodes.length, 1);
+  const cancelled = await open(route);
+  await cancelled.waitForSelector(selector);
+  const button = '[data-testid="canvas-draft-restore"]';
+  const prompt = new Promise<string>(resolve => {
+    cancelled.once('dialog', dialog => {
+      resolve(dialog.message());
+      void dialog.dismiss();
+    });
+  });
+  await cancelled.locator(button).click();
+  assert.match(await prompt, /remove saved cards/);
+  await cancelled.waitForSelector(button + ':enabled');
+  await cancelled.close({ runBeforeUnload: false });
+  assert.equal((await store.getCanvas(project.id, canvas.id)).nodes[0]?.id, node.id);
+
   const reopened = await open(route);
   await reopened.waitForSelector(selector);
   await reopened.waitForSelector('[data-testid="canvas-draft-restore"]');
   if (screenshots) await reopened.screenshot({ path: path.join(screenshots, 'recovery.png') });
   const saved = () => reopened.waitForResponse(res => res.url() === endpoint && res.request().method() === 'PUT' && res.ok());
+  reopened.once('dialog', dialog => dialog.accept());
   const restored = saved();
   await reopened.locator('[data-testid="canvas-draft-restore"]').click();
   await restored;
@@ -361,6 +377,7 @@ for (const action of ['restore', 'discard']) {
     }, button);
     assert.deepEqual(requests, { requests: 1, disabled: true });
     if (screenshots && action === 'restore') await page.screenshot({ path: path.join(screenshots, 'busy.png') });
+    if (action === 'restore') page.once('dialog', dialog => dialog.accept());
     await page.evaluate(() => (window as Window & { resumeDraft?: () => void }).resumeDraft?.());
     await page.waitForSelector(button, { hidden: true });
   });

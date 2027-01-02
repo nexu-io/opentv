@@ -85,7 +85,7 @@ import {
   inspectLocalAgent,
   saveCustomAgent,
 } from './agents/discovery.ts';
-import { confirmRun, reviewRun } from './workflows/run-review.ts';
+import { confirmRun, reconcileCanvasPatch, reviewRun } from './workflows/run-review.ts';
 import type { RunConfirmation } from '../shared/run-review.ts';
 import { type ExpectedVideoSpecs, parseWorkflowScope } from '../shared/workflow-scope.ts';
 import { validFirstTurn, type CreateSessionInput, type UpdateAgentSessionPatch } from '../shared/agent-session-utils.ts';
@@ -1103,21 +1103,15 @@ export async function createServer(
     const { canvas } = await store.mutateCanvas(
       projectId,
       canvasId,
-      (existing) => ({
-        patch: {
-          ...(body.name !== undefined ? { name: body.name } : {}),
-          ...(body.nodes !== undefined
-            ? { nodes: executor.mergeClientCanvasNodes(existing, body.nodes, body.historyRestore === true) }
-            : {}),
-          ...(body.edges !== undefined ? { edges: body.edges } : {}),
-          ...(body.groups !== undefined ? { groups: body.groups } : {}),
-          ...(body.viewport !== undefined ? { viewport: body.viewport } : {}),
-          ...(body.consistencyLock !== undefined
-            ? { consistencyLock: body.consistencyLock }
-            : {}),
-        },
-        meta: undefined,
-      }),
+      (existing) => reconcileCanvasPatch(
+        store,
+        projectId,
+        existing,
+        body,
+        body.nodes !== undefined ? executor.mergeClientCanvasNodes(existing, body.nodes, body.historyRestore === true) : undefined,
+        id => canReadProject(c, id),
+        providers,
+      ),
       { expectedRevision, preserveLipsyncConflicts: body.preserveLipsyncConflicts === true },
     );
     emitEvent({
@@ -1735,13 +1729,14 @@ export async function createServer(
       let canvas = await store.getCanvas(projectId, canvasId);
 
       const timeline = body.timeline;
+      const effectiveKeepClipAudio = timeline?.keepClipAudio ?? body.keepClipAudio ?? true;
       let absAudios: StitchAudioInput[] = [];
       let editorSettings: ReturnType<typeof editorRenderSettings> | undefined;
       const useEditorCaptions = body.burnSubtitles !== false && timeline?.burnSubtitles !== false;
       let subtitleCues: SubtitleCue[] | undefined = body.subtitles;
       let storyboardShots: Parameters<typeof buildEditorSrt>[0] = [];
 
-      const { compareCanvasPosition, matchStitchAssets, resolveStitchShots, stitchSources } = await import('../shared/stitch-sources.ts');
+      const { compareCanvasPosition, matchStitchAssets, orderStitchAudioTracks, resolveStitchShots, stitchSources } = await import('../shared/stitch-sources.ts');
       const plan = stitchSources(canvas, body);
       if (plan.blocked) {
         const names = plan.scope === 'connected' ? plan.missingNodes.map(n => n.data.label || n.id) : [];
@@ -1771,17 +1766,14 @@ export async function createServer(
           resolvedSrt = buildSrtFromCues(subtitleCues);
         }
       } else if (plan.scope === 'connected') {
-        const resolved = await executor.resolveEditorStitchInputs(
-          project, canvas, body.nodeId!, signal, id => canReadProject(c, id),
-        );
+        const resolved = await executor.resolveEditorStitchInputs(project, canvas, body.nodeId!, signal, id => canReadProject(c, id), effectiveKeepClipAudio, timeline?.fps ?? body.fps);
         editorSettings = editorRenderSettings(resolved.editorNode.data, project.aspectRatio);
         absClips.push(...resolved.clips);
         const explicitEmptyAudio = Array.isArray(body.audioPaths) && body.audioPaths.length === 0;
         absAudios = explicitEmptyAudio ? [] : resolved.audioTracks;
         // Explicit subtitle inputs (including an empty list) replace automatic editor captions.
-        if (useEditorCaptions && body.generateSrt !== false
-          && resolvedSrt === undefined && subtitleCues === undefined && resolved.shots.length) {
-          resolvedSrt = await buildEditorSrt(resolved.shots, absClips, signal, sourceProbes);
+        if (useEditorCaptions && body.generateSrt !== false && resolvedSrt === undefined && subtitleCues === undefined && resolved.shots.length) {
+          resolvedSrt = await buildEditorSrt(resolved.shots, absClips, signal, sourceProbes, { keepClipAudio: effectiveKeepClipAudio, fps: timeline?.fps ?? body.fps ?? editorSettings.fps });
         }
       } else {
         const clipRelPaths = plan.paths;
@@ -1804,30 +1796,24 @@ export async function createServer(
           absClips.push({ path: abs });
         }
 
-        const rawAudios: StitchAudioInput[] = [];
+        const rawAudios: Array<StitchAudioInput & { overflowOrder?: number }> = [];
         for (const entry of audioSources) {
-          const { role, clipIndex, omitted } = audioTrack(entry.node, entry.asset);
+          const { role, clipIndex, omitted, overflowOrder } = audioTrack(entry.node, entry.asset);
           if (omitted && !Array.isArray(body.audioPaths)) continue;
-          const abs = !options.canAccessProject && path.isAbsolute(entry.path)
-            ? entry.path
-            : await resolveStitchAsset(() => store.resolveAssetAbsolutePath(projectId, entry.path));
-          rawAudios.push({
-            path: abs, role,
-            ...(clipIndex !== undefined ? { clipIndex } : {}),
-            volume: role === 'bgm' ? 0.25 : 1.0,
-          });
+          const abs = !options.canAccessProject && path.isAbsolute(entry.path) ? entry.path : await resolveStitchAsset(() => store.resolveAssetAbsolutePath(projectId, entry.path));
+          rawAudios.push({ path: abs, role, volume: role === 'bgm' ? 0.25 : 1.0, ...(clipIndex !== undefined ? { clipIndex } : {}), ...(overflowOrder !== undefined ? { overflowOrder } : {}) });
         }
         signal?.throwIfAborted();
-        // Sequential alignment advances a shared voice cursor. Sort only indexed voice slots,
-        // leaving explicit standalone files, music and sound effects in their original places.
-        const indexedVoice = (track: StitchAudioInput) => track.role === 'voiceover' && track.clipIndex !== undefined;
-        const voices = rawAudios.filter(indexedVoice).sort((a, b) => a.clipIndex! - b.clipIndex!);
-        let nextVoice = 0;
-        absAudios = await ffmpegMedia.alignSequentialAudioTracks(
-          absClips,
-          rawAudios.map(track => indexedVoice(track) ? voices[nextVoice++] : track),
-          signal,
-        );
+        const orderedAudios = orderStitchAudioTracks(rawAudios).map(({ path: p, role, clipIndex, preferredClipIndex, fitBeforeClipIndex, packBeforeNextClip, packIfTruncated, allowEarlierGap, standalone, origIndex, volume }): StitchAudioInput => ({
+          path: p, role, volume,
+          ...(clipIndex !== undefined ? { clipIndex } : {}),
+          ...(preferredClipIndex !== undefined ? { preferredClipIndex } : {}),
+          ...(fitBeforeClipIndex !== undefined ? { fitBeforeClipIndex } : {}),
+          ...(packBeforeNextClip ? { packBeforeNextClip } : {}),
+          ...(packIfTruncated ? { packIfTruncated } : {}),
+          ...(allowEarlierGap ? { allowEarlierGap } : {}), ...(standalone ? { standalone } : {}), ...(origIndex !== undefined ? { origIndex } : {}),
+        }));
+        absAudios = await ffmpegMedia.alignSequentialAudioTracks(absClips, orderedAudios, signal, { keepClipAudio: effectiveKeepClipAudio, fps: timeline?.fps ?? body.fps ?? 24 });
       }
 
       signal?.throwIfAborted();
@@ -1842,7 +1828,6 @@ export async function createServer(
           ? editorSettings
           : dimensionsForAspectRatio(effectiveAspectRatio);
       const effectiveFps = timeline?.fps ?? body.fps ?? editorSettings?.fps ?? 24;
-      const effectiveKeepClipAudio = timeline?.keepClipAudio ?? body.keepClipAudio ?? true;
 
       const outName = body.outputName?.trim()
         ? body.outputName.trim().endsWith('.mp4')
@@ -1857,12 +1842,8 @@ export async function createServer(
       const newVideo = inVideoDir && !existsSync(absOutputPath);
       const newSidecar = inVideoDir && !existsSync(sidecarPath);
 
-      if (!resolvedSrt && subtitleCues?.length) {
-        resolvedSrt = buildSrtFromCues(subtitleCues);
-      }
-      if (!resolvedSrt && storyboardShots.length) {
-        resolvedSrt = await buildEditorSrt(storyboardShots, absClips, signal, sourceProbes);
-      }
+      if (!resolvedSrt && subtitleCues?.length) resolvedSrt = buildSrtFromCues(subtitleCues);
+      if (!resolvedSrt && storyboardShots.length) resolvedSrt = await buildEditorSrt(storyboardShots, absClips, signal, sourceProbes, { keepClipAudio: effectiveKeepClipAudio, fps: effectiveFps });
 
       const jobId = submittedId ?? `stitch-${randomUUID()}`;
       const startedAt = new Date().toISOString();
@@ -3304,7 +3285,7 @@ export async function createServer(
           : await probeStdio(result.transportConfig as any)
         : null;
       if (!result.dryRun) {
-        verificationFailures.record(result, verification);
+        verificationFailures.record({ ...result, launcherOnly: Boolean(body.launcherOnly) }, verification);
         if (!body.launcherOnly && verification?.ok !== false) {
           failedMcpHosts = failedMcpHosts.filter(host => host !== result.host);
         }

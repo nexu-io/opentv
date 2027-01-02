@@ -7,6 +7,7 @@ import { FrameInput, FrameConflict, useRunInput } from './RunInput';
 import { connectedSources, timelineSources } from '@shared/stitch-sources';
 import { timelineStitchOptions } from '../workbenches/videoeditor/timelinePreflight';
 import { connectedStitchHint, StitchNotice } from '../common/StitchNotice';
+import { FalReferenceHint } from './FalReferenceHint';
 import { DockImageMask } from './DockImageMask';
 import { LoginButton } from '../common/LoginButton';
 import { alternativeModelPatch } from '../../../../shared/model-alternatives.ts';
@@ -90,7 +91,7 @@ import {
   validateCanvasNodeMediaHealth,
 } from '@shared/node-validation';
 import { resolveEffectiveNodeSpecs } from '@shared/canvas-node-specs';
-import { dockSpecChoices, reconcileDockSelection } from './dockSpecChoices';
+import { dockEstimateNode, dockSpecChoices, reconcileDockSelection } from './dockSpecChoices';
 import {
   canonicalizeVideoMode,
   isModelAvailable,
@@ -874,11 +875,8 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
   const activeCanvasId = useAppStore((s) => s.activeCanvasId);
   const projectAspectRatio = useAppStore(s => s.getActiveProject()?.aspectRatio);
   const activeProjectEntities = useAppStore((s) => s.getActiveProject()?.entities);
-  const canvasMediaHealth = useAppStore((s) =>
-    activeProjectId && activeCanvasId
-      ? s.canvasMediaHealth[`${activeProjectId}:${activeCanvasId}`]
-      : undefined,
-  );
+  const canvasMediaHealth = useAppStore(s => activeProjectId && activeCanvasId
+    ? s.canvasMediaHealth[canvasKey(activeProjectId, activeCanvasId)] : undefined);
   const refreshCanvasMediaHealth = useAppStore((s) => s.refreshCanvasMediaHealth);
   const selectNodeTake = useAppStore((s) => s.selectNodeTake);
   const takes = node.data.takeHistory ?? [];
@@ -2081,7 +2079,7 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
   );
   const costId = React.useId();
   const estimate = useDockCostLabel({
-    node: effectiveSpecNode, canvas, models, modelId, model: effectiveModel, promptLength: billableLength, atlasHasApiKey,
+    node: dockEstimateNode(node, effectiveSpecNode), canvas, models, modelId, model: effectiveModel, promptLength: billableLength, atlasHasApiKey,
     retryCount: media.retry && media.retry !== 'error' && media.retry.state === 'partial' ? media.retry.remaining : undefined,
     blocked: isRunBlocked || !!recoverEdit || (hasScriptShots && selectedMode === 'manual'), catalogReady: nodeModelCheck.catalogState === 'ready',
   });
@@ -3363,6 +3361,8 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
             )}
           </div>
         )}
+        {!embedded && !isRunning && !media.retry && !isRunBlocked && !validationIssue && node.type === 'image' &&
+          effectiveModel?.providerKind === 'fal' && <FalReferenceHint node={node} model={effectiveModel} />}
         {invalidUpscale && <div role="alert" className="otv-muted">{upscaleWarning}</div>}
         {takes[currentTake]?.upscaleNeedsReview && <div role="alert" className="otv-muted">{translations.videoUpscale.checkOutput}</div>}
         {!nodeModelCheck.ready && !catalogPending && nodeModelCheck.kind !== 'input_image_rejected' && (

@@ -34,6 +34,7 @@ type Batch = Scope & {
   storyboardFingerprint?: string;
   expand?: ImageExpand;
 };
+export type { Batch as ImageOrder };
 
 export function imageLedger(root: string, canvasId: string, nodeId: string) {
   return path.join(root, '.opentv', 'images', digest(JSON.stringify([canvasId, nodeId])));

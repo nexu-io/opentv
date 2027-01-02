@@ -133,6 +133,7 @@ test('a failed edit survives renderer loss before PAC and account startup finish
   const restore = '[data-testid="canvas-draft-restore"]';
   await reopened.waitForSelector(restore);
   const saved = reopened.waitForResponse(r => r.url() === endpoint && r.request().method() === 'PUT' && r.ok());
+  reopened.once('dialog', dialog => dialog.accept());
   await reopened.locator(restore).click();
   await saved;
   assert.equal((await server.store.getCanvas(project.id, canvas.id)).nodes.length, 0);

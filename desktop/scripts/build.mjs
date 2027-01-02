@@ -13,6 +13,7 @@ import { createHash, createPublicKey } from 'node:crypto';
 import roots from '../config/runtime-config-roots.json' with { type: 'json' };
 import { build } from 'esbuild';
 import { mainBrand } from './main-brand.mjs';
+import { mainPackageVersion } from './main-package.mjs';
 import { access, chmod, copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { vela } from './check-vela.mjs';
@@ -61,7 +62,7 @@ await build({
 });
 const mainBuild = await build({
   ...common,
-  plugins: [mainBrand, {
+  plugins: [mainBrand, mainPackageVersion, {
     name: 'diagnostics-zip',
     setup(builder) {
       builder.onResolve({ filter: /^jszip$/ }, () => ({ path: './diagnosticsZip.mjs', external: true }));
@@ -89,6 +90,8 @@ const mainBuild = await build({
 });
 assert.ok(!Object.hasOwn(mainBuild.metafile.inputs, '../shared/brand.json'),
   'Main must use the projected brand constants, including through shared modules');
+assert.ok((mainBuild.metafile.inputs['../package.json']?.bytes ?? 0) < 128,
+  'Main must use the projected package version, not the full root package.json');
 // Execute the emitted module. Source tests alone miss interop errors
 // in split ESM chunks that would break NSIS update checks at runtime.
 const publisher = Object.entries(mainBuild.metafile.outputs)
@@ -158,8 +161,12 @@ const { metafile } = await build({
   outExtension: { '.js': '.mjs' },
   format: 'esm',
   splitting: true,
-  // The UMD factory hides relative require calls from esbuild.
-  alias: { 'jsonc-parser': 'jsonc-parser/lib/esm/main.js' },
+  alias: {
+    // The UMD factory hides relative require calls from esbuild.
+    'jsonc-parser': 'jsonc-parser/lib/esm/main.js',
+    // Pi only uses parse for frontmatter. Share the server's YAML parser instead of bundling two patch versions.
+    yaml: fileURLToPath(import.meta.resolve('yaml')),
+  },
   // Use pi's embedded module loader and jiti/static, which bundles Babel
   // instead of requiring ../dist/babel.cjs relative to a generated chunk.
   ...environment,
