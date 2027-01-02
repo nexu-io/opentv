@@ -161,8 +161,7 @@ export function buildSrtFromShots(
     if (shot.lines) {
       for (const line of shot.lines) {
         const startSec = cursor + Math.max(0, line.startSec);
-        const endSec = cursor + Math.min(dur, line.endSec);
-        cues.push({ startSec, endSec, text: line.text });
+        cues.push({ startSec, endSec: cursor + Math.min(dur, line.endSec), text: line.text });
       }
       cursor += dur;
       continue;
