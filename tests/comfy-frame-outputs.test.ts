@@ -63,9 +63,11 @@ for (const engine of ['comfyui', 'freevideo']) {
         const { pathname, searchParams } = new URL(url);
         if (pathname === '/upload/image') return Response.json({ name: 'frame.png' });
         if (pathname === '/prompt') return Response.json({ prompt_id: 'job' });
-        if (pathname === '/history/job') return Response.json({ job: { outputs: {
-          a: entry(0), b: fault === 'missing' ? undefined : entry(1), c: entry(2),
-        } } });
+        if (pathname === '/history/job') {
+          const outputs = fault === 'leading' ? { b: entry(1), a: entry(0), c: entry(2) }
+            : { a: entry(0), b: fault === 'missing' ? undefined : entry(1), c: entry(2) };
+          return Response.json({ job: { outputs } });
+        }
         assert.equal(pathname, '/view');
         const i = colors.findIndex(color => color + '.mp4' === searchParams.get('filename'));
         if (i === 1 && fault === '502') return new Response(null, { status: 502 });
@@ -73,18 +75,27 @@ for (const engine of ['comfyui', 'freevideo']) {
         const bytes = i === 1 && fault === 'corrupt' ? movies[i].subarray(0, 32) : movies[i];
         return new Response(new Uint8Array(bytes));
       });
-      const complete = async () => {
-        fault = '';
+      const complete = async (order = '') => {
+        fault = order;
         assert.deepEqual((await run()).outputs.map(file => file.savedPath), paths);
         assert.deepEqual(await read(), movies);
       };
-      for (const class_type of ['CustomMP4Saver', 'CustomSaver']) for (const port of ['video_frames', 'custom_port']) {
+      for (const [class_type, port, declared] of [
+        ['CustomMP4Saver', 'video_frames', true], ['CustomMP4Saver', 'custom_port', true],
+        ['CustomSaver', 'video_frames', true], ['CustomSaver', 'custom_port', true],
+        ['VideoCombine', 'images', false], ['AnimateDiffCombine', 'custom_port', false],
+      ] as const) {
         const middle = saver(class_type, port);
         graph({ a: other, b: middle, c: other });
         await complete();
-        const previous = [...movies].reverse();
+        // Reporting first does not make an unfamiliar exporter the primary.
+        if (!declared) await complete('leading');
+        const previous = [movies[2], movies[0], movies[1]];
         await Promise.all(paths.map((path, i) => writeFile(path, previous[i])));
-        for (fault of ['missing', '502', 'empty', 'corrupt']) {
+        // Only a declared saver can reserve a slot when history omits the node altogether.
+        const faults = ['502', 'empty', 'corrupt'];
+        if (declared) faults.push('missing');
+        for (fault of faults) {
           await assert.rejects(run(), fault === '502' ? /HTTP 502/ : { code: 'LOCAL_OUTPUT_INVALID' });
           assert.deepEqual(await read(), previous);
         }
@@ -92,9 +103,11 @@ for (const engine of ['comfyui', 'freevideo']) {
         graph({ a: saver('VHS_VideoCombine', 'images', 'first'), b: middle });
         await assert.rejects(check(), /LAST_FRAME/);
       }
-      graph({ a: other, b: saver('CustomMP4Saver', 'images', 'first'), c: other });
-      await assert.rejects(run(), { code: 'LOCAL_OUTPUT_INVALID' });
-      assert.deepEqual(await read(), movies);
+      for (const last of [other, saver('VideoCombine', 'images')]) {
+        graph({ a: other, b: saver('CustomMP4Saver', 'images', 'first'), c: last });
+        await assert.rejects(run(), { code: 'LOCAL_OUTPUT_INVALID' });
+        assert.deepEqual(await read(), movies);
+      }
     });
   }
 

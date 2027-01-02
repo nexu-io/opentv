@@ -394,20 +394,22 @@ function missingFrame(nodes: Iterable<ComfyNode>, frameLiteral: ReturnType<typeo
   }
 }
 
-// Before the collector chooses saved files over temporary ones, discard
-// unrelated graph nodes. Keep synthetic IDs used by single-output adapters.
-export function frameDownloads(items: ComfyHistoryOutputItem[], opts: ComfyPromptOptions) {
+// A checked primary anchors a saved or temporary batch. Keep its potential
+// movie companions in history order even when the graph cannot identify their
+// exporter. Only the graph can qualify a primary, never a history label.
+export function frameDownloads(items: ComfyHistoryOutputItem[], opts: ComfyPromptOptions,
+  isVideoCandidate: (item: ComfyHistoryOutputItem) => boolean) {
   const selection = opts.frameOutputs;
   if (!selection) return items;
-  const candidates = items.filter(({ nodeIds }) => !nodeIds ||
-    nodeIds.some(id => !Object.hasOwn(opts.workflow, id) || selection.checked.has(id)));
-  if (opts.preferGif) {
-    const requested = candidates.filter(item => item.nodeIds?.some(id => selection.primary.has(id)));
-    if (requested.length && requested.every(item => item.type === 'temp')) {
-      if (!requested.some(item => item.nodeIds?.some(id => selection.temporaryGifs.has(id)))) return requested;
-      return candidates.filter(item => item.type === 'temp' &&
-        item.nodeIds?.some(id => selection.temporaryGifs.has(id) || selection.temporaryMovies.has(id)));
-    }
+  const requested = items.filter(item => item.type !== 'input' && item.nodeIds?.some(id => selection.primary.has(id)));
+  const batches = new Set(requested.map(item => item.type === 'temp'));
+  const candidates = items.filter(item => !item.nodeIds ||
+    item.nodeIds.some(id => !Object.hasOwn(opts.workflow, id) || selection.checked.has(id)) ||
+    (batches.has(item.type === 'temp') && isVideoCandidate(item)));
+  if (opts.preferGif && requested.length && requested.every(item => item.type === 'temp')) {
+    if (!requested.some(item => item.nodeIds?.some(id => selection.temporaryGifs.has(id)))) return requested;
+    return candidates.filter(item => item.type === 'temp' &&
+      item.nodeIds?.some(id => selection.temporaryGifs.has(id) || selection.temporaryMovies.has(id)));
   }
   return candidates;
 }

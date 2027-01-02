@@ -1,5 +1,5 @@
 import { trackVideoBatch } from './comfy-video-batch.ts';
-import type { ComfyPromptOptions } from './comfy-workflow.ts';
+import { frameDownloads, type ComfyPromptOptions } from './comfy-workflow.ts';
 import { isMap, isSeq, parseDocument } from 'yaml';
 import { STATUS_CODES } from 'node:http';
 import path from 'node:path';
@@ -667,12 +667,17 @@ function couldBeVideo(item: ComfyHistoryOutputItem) {
   return kind ? kind === 'video' : !videoSidecars.has(ext);
 }
 
+function isVideoCandidate(item: ComfyHistoryOutputItem) {
+  return item[conflictingSlot] || couldBeVideo(item);
+}
+
 // Preview files can expire independently. Only fall back to them if no saved result succeeded.
 export async function collectComfyOutputs(
   items: ComfyHistoryOutputItem[], image: boolean, signal: AbortSignal | undefined,
   download: (item: ComfyHistoryOutputItem) => Promise<{ response: Response; sourceUrl: string }>,
   opts?: ComfyPromptOptions,
 ) {
+  if (!image && opts) items = frameDownloads(items, opts, isVideoCandidate);
   const saved = items.filter(item => item.type !== 'input' && item.type !== 'temp');
   const previews = items.filter(item => item.type === 'temp');
   let downloadError: Error | undefined, invalidOutput: Error | undefined, previewError: Error | undefined;
@@ -686,7 +691,7 @@ export async function collectComfyOutputs(
     let missingOutput: Error | undefined;
     for (const item of batch) {
       const { filename } = item;
-      let checkSlot = image ? couldBeImage(item) : item[conflictingSlot] || couldBeVideo(item);
+      let checkSlot = image ? couldBeImage(item) : isVideoCandidate(item);
       const slot = tracking?.slot(item, checkSlot);
       let file;
       try {

@@ -4,7 +4,7 @@ import { checkLocalImageEndpoint, LocalImageError, localImageFetch } from './loc
 import { downloadLocalImage, readLocalImageOutputs } from './local-image-output.ts';
 import { withComfyPromptCancellation } from './comfy-cancel.ts';
 import { localFailure, localFileFailure, localResponseError } from './local-diagnostics.ts';
-import { buildComfyImageWorkflow, prepareComfyImageWorkflow, prepareComfyVideoWorkflow, frameDownloads, type ComfyPromptOptions, type PreparedImageWorkflow, type VideoFrameInputs } from './comfy-workflow.ts';
+import { buildComfyImageWorkflow, prepareComfyImageWorkflow, prepareComfyVideoWorkflow, type ComfyPromptOptions, type PreparedImageWorkflow, type VideoFrameInputs } from './comfy-workflow.ts';
 import { BRAND } from '../../shared/brand.ts';
 import { probeComfyVideo, localModelCount } from './local-probe.ts';
 import { fetchLocalOutput } from './local-output-download.ts';
@@ -490,8 +490,7 @@ async function runComfyPromptAndDownload(opts: ComfyPromptOptions): Promise<Loca
   });
 
   if (opts.frameOutputs?.forHistory) opts = { ...opts, frameOutputs: opts.frameOutputs.forHistory(outputItems) };
-  const items = frameDownloads(outputItems, opts);
-  const result = await collectComfyOutputs(items, !!opts.preferImages, opts.signal, async item => {
+  const result = await collectComfyOutputs(outputItems, !!opts.preferImages, opts.signal, async item => {
     const qs = new URLSearchParams({
       filename: item.filename,
       subfolder: item.subfolder || '',
