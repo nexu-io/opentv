@@ -221,6 +221,21 @@ for (const engine of ['comfyui', 'freevideo']) {
     assert.deepEqual(calls, ['/object_info']);
   });
 
+  for (const reversed of [false, true]) {
+    const excluded = { FreeVideoGenerate: generator({ model: [['', 'MiniMax-H3-Ref2VA']] }) };
+    const fallback = { FreeVideoMiniMaxH3: generator({ first_frame: ['IMAGE'] }) };
+    const nodes = reversed ? { ...fallback, ...excluded } : { ...excluded, ...fallback };
+    const order = reversed ? 'fallback first' : 'excluded dropdown first';
+    test(engine + ' keeps a default-model fallback after a Ref2VA-only dropdown, ' + order, async t => {
+      const { run, calls, prompts } = await fixture(t, engine, nodes);
+      assert.equal((await run('local/minimax-h3-fl2va')).modelId, 'local/minimax-h3-fl2va');
+      assert.deepEqual(calls, ['/object_info', 'dispatch', '/upload/image', '/prompt', '/history/job', '/view']);
+      const node = Object.values(prompts[0]).find(n => n.class_type === 'FreeVideoMiniMaxH3');
+      assert.ok(node);
+      assert.equal(node.inputs.model, 'local/minimax-h3-fl2va');
+    });
+  }
+
   test(engine + ' keeps an excluded dropdown when the empty dropdown comes later', async t => {
     const { run, calls, prompts } = await fixture(t, engine, {
       FreeVideoMiniMaxH3: generator({ first_frame: ['IMAGE'], model: [['other']] }),

@@ -235,9 +235,8 @@ export async function comfyVideoPlan(base: string, headers: Record<string, strin
         // An excluded node's checkpoint list says nothing about another
         // generator that can accept the shared image with a STRING or default model.
         if (candidate.choices) continue;
-        // A later STRING field can still take a non-shared request after an
-        // earlier dropdown missed. Any other unlisted node stays skipped.
-        if ((firstError?.code === 'local_video_engine_not_ready' || missedModel) && !images?.sharedFirst && !candidate.freeText) continue;
+        // A later STRING field or a generator with no model list can still
+        // take the request after an earlier dropdown missed.
         // ComfyUI drops undeclared literals. Only a FreeVideo STRING field gets
         // the custom ID here. An unlisted standard loader uses its built-in default.
         if (!builtInVideoVariant(model) && !(freeVideoNode && candidate.freeText)) continue;
