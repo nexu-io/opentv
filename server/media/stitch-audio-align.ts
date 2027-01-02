@@ -82,7 +82,12 @@ export function planSequentialAudioTimings(
     };
     for (let k = 0; k < tr.length; k++) {
       const i = ord ? ord[k] : k, t = tr[i];
-      if (t.startSec !== undefined) { out[i] = t; continue; }
+      if (t.startSec !== undefined) {
+        const { scheduledEndSec, ...track } = t;
+        vs = Math.max(vs, scheduledEndSec ?? 0);
+        out[i] = track;
+        continue;
+      }
       if (t.role === 'bgm') { out[i] = { ...t, startSec: 0, volume: t.volume ?? 0.25, loop: t.loop ?? true }; continue; }
       if (t.role === 'sfx') {
         const s = (t.clipIndex !== undefined ? st[t.clipIndex] : undefined) ?? st[si] ?? fb.get(i) ?? vs;

@@ -184,6 +184,7 @@ import { lazyRemake, mountLazyRemake } from './remake/lazy.ts';
 import { lazyInteractive, mountLazyInteractive } from './interactive/lazy.ts';
 import { HttpJobs, archiveDisposition, operationFailure, type JobLimits } from './workflows/http-jobs.ts';
 import { editorDimensions, editorRenderSettings } from './workflows/editor-render.ts';
+import { orderStoryboardAudio } from './workflows/editor-shots.ts';
 import { NodeValidationError, WorkflowExecutor } from './workflows/executor.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -1735,8 +1736,9 @@ export async function createServer(
       const useEditorCaptions = body.burnSubtitles !== false && timeline?.burnSubtitles !== false;
       let subtitleCues: SubtitleCue[] | undefined = body.subtitles;
       let storyboardShots: Parameters<typeof buildEditorSrt>[0] = [];
+      const replacesCaptions = Boolean(resolvedSrt?.trim() || subtitleCues?.length);
 
-      const { compareCanvasPosition, matchStitchAssets, orderStitchAudioTracks, resolveStitchShots, stitchSources } = await import('../shared/stitch-sources.ts');
+      const { compareCanvasPosition, matchStitchAssets, resolveStitchShots, stitchSources } = await import('../shared/stitch-sources.ts');
       const plan = stitchSources(canvas, body);
       if (plan.blocked) {
         const names = plan.scope === 'connected' ? plan.missingNodes.map(n => n.data.label || n.id) : [];
@@ -1766,10 +1768,10 @@ export async function createServer(
           resolvedSrt = buildSrtFromCues(subtitleCues);
         }
       } else if (plan.scope === 'connected') {
-        const resolved = await executor.resolveEditorStitchInputs(project, canvas, body.nodeId!, signal, id => canReadProject(c, id), effectiveKeepClipAudio, timeline?.fps ?? body.fps);
+        const explicitEmptyAudio = Array.isArray(body.audioPaths) && body.audioPaths.length === 0;
+        const resolved = await executor.resolveEditorStitchInputs(project, canvas, body.nodeId!, signal, id => canReadProject(c, id), effectiveKeepClipAudio, timeline?.fps ?? body.fps, replacesCaptions, explicitEmptyAudio);
         editorSettings = editorRenderSettings(resolved.editorNode.data, project.aspectRatio);
         absClips.push(...resolved.clips);
-        const explicitEmptyAudio = Array.isArray(body.audioPaths) && body.audioPaths.length === 0;
         absAudios = explicitEmptyAudio ? [] : resolved.audioTracks;
         // Explicit subtitle inputs (including an empty list) replace automatic editor captions.
         if (useEditorCaptions && body.generateSrt !== false && resolvedSrt === undefined && subtitleCues === undefined && resolved.shots.length) {
@@ -1804,16 +1806,9 @@ export async function createServer(
           rawAudios.push({ path: abs, role, volume: role === 'bgm' ? 0.25 : 1.0, ...(clipIndex !== undefined ? { clipIndex } : {}), ...(overflowOrder !== undefined ? { overflowOrder } : {}) });
         }
         signal?.throwIfAborted();
-        const orderedAudios = orderStitchAudioTracks(rawAudios).map(({ path: p, role, clipIndex, preferredClipIndex, fitBeforeClipIndex, packBeforeNextClip, packIfTruncated, allowEarlierGap, standalone, origIndex, volume }): StitchAudioInput => ({
-          path: p, role, volume,
-          ...(clipIndex !== undefined ? { clipIndex } : {}),
-          ...(preferredClipIndex !== undefined ? { preferredClipIndex } : {}),
-          ...(fitBeforeClipIndex !== undefined ? { fitBeforeClipIndex } : {}),
-          ...(packBeforeNextClip ? { packBeforeNextClip } : {}),
-          ...(packIfTruncated ? { packIfTruncated } : {}),
-          ...(allowEarlierGap ? { allowEarlierGap } : {}), ...(standalone ? { standalone } : {}), ...(origIndex !== undefined ? { origIndex } : {}),
-        }));
-        absAudios = await ffmpegMedia.alignSequentialAudioTracks(absClips, orderedAudios, signal, { keepClipAudio: effectiveKeepClipAudio, fps: timeline?.fps ?? body.fps ?? 24 });
+        const timing = { keepClipAudio: effectiveKeepClipAudio, fps: timeline?.fps ?? body.fps ?? 24 };
+        const orderedAudios = await orderStoryboardAudio(rawAudios, absClips, signal, timing, replacesCaptions ? null : shots);
+        absAudios = await ffmpegMedia.alignSequentialAudioTracks(absClips, orderedAudios, signal, timing);
       }
 
       signal?.throwIfAborted();

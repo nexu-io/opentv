@@ -1,4 +1,4 @@
-import { cloneConnections } from './clone-connections.ts';
+import { cloneConnections, remapScriptShots } from './clone-connections.ts';
 import { visitCanvasMedia } from './canvas-assets.ts';
 import { copyFile, link, mkdir, rm, readdir, readFile, realpath, stat, inLibrary } from './project-files.ts';
 import { captureFirstEditImages, collectCanvasReferencedPaths, collectSafePaths, collectSessionAssetPaths, compression, compressedStream, lightweightAssets, listArchiveAssetFiles, mapAssetIndex, resolvePaddedAsset, rewriteCanvasEditSources, sessionDocument, type EditSourceRef } from './archive-output.ts';
@@ -807,10 +807,9 @@ async function importCanvas(
     for (const key of ['lastJobId', 'videoOrderCheck', 'errorMessage']) delete cloned.data[key];
     return { ...cloned, id: newId };
   });
+  remapScriptShots(remappedNodes, idMap);
   return store.createCanvas(projectId, {
     name: opts.name?.trim() || sourceCanvas.name || parsedMeta.name || (await store.creationNames(opts.locale)).template,
-    nodes: remappedNodes,
-    ...cloneConnections(sourceCanvas, idMap),
-    agentSource: opts.agentSource,
+    nodes: remappedNodes, ...cloneConnections(sourceCanvas, idMap), agentSource: opts.agentSource,
   });
 }
