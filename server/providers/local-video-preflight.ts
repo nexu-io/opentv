@@ -230,6 +230,9 @@ export async function comfyVideoPlan(base: string, headers: Record<string, strin
         if (candidate.emptyList) missedModel = true;
         continue;
       }
+      // A generator that declares a prompt and no image input cannot take
+      // this request. Legacy catalogs that omit prompt metadata still can.
+      if (candidate.missingImage && (firstError || missedModel)) continue;
       if (!model || (candidate.listed && candidate.inputsKnown)) return candidate.plan;
       if (!candidate.listed && (best || firstError || missedModel)) {
         // An excluded node's checkpoint list says nothing about another
@@ -300,10 +303,11 @@ function planGenerator(catalog: ComfyObjectInfo | undefined, freeVideoNode: stri
   // Check shared Ref2VA fallbacks even without a checkpoint list.
   // Legacy catalogs may omit all inputs except the checkpoint.
   const input = catalog?.[generator]?.input;
-  if (images && !inputsKnown && (match !== undefined || images.sharedFirst) &&
-    (input?.required?.prompt || input?.optional?.prompt)) {
+  const declaresPrompt = !!(input?.required?.prompt || input?.optional?.prompt);
+  if (images && !inputsKnown && (match !== undefined || images.sharedFirst) && declaresPrompt) {
     throw new LocalVideoError('invalid_request', undefined, imageSlots.find(name => images[name]));
   }
+  const missingImage = !!(images && imageSlots.some(name => images[name]) && !inputsKnown && declaresPrompt);
   const checkpoint = match ?? fallback;
   // Require a shared-image node's dropdown to include the proposed checkpoint.
   // Generic dropdown entries can leave model resolution inconclusive.
@@ -311,7 +315,7 @@ function planGenerator(catalog: ComfyObjectInfo | undefined, freeVideoNode: stri
     throw new LocalVideoError('model', undefined, 'MiniMax H3 REF2VA');
   }
   const modelSlot = catalog && images && !freeVideoNode ? loaderModelSlot(catalog) : 0;
-  return { plan: { freeVideoNode, output, checkpoint, modelSlot, omitImage }, choices, freeText, emptyList, listed: match !== undefined, inputsKnown };
+  return { plan: { freeVideoNode, output, checkpoint, modelSlot, omitImage }, choices, freeText, emptyList, missingImage, listed: match !== undefined, inputsKnown };
 }
 
 export async function probeVideoNodes(base: string, headers: Record<string, string>, signal: AbortSignal) {

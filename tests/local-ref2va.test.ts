@@ -236,6 +236,36 @@ for (const engine of ['comfyui', 'freevideo']) {
     });
   }
 
+  test(engine + ' stops before upload when the only fallback declares a prompt and no image input', async t => {
+    const { run, calls } = await fixture(t, engine, {
+      FreeVideoGenerate: generator({ first_frame: ['IMAGE'], model: [['MiniMax-H3-Ref2VA']] }),
+      FreeVideoMiniMaxH3: generator({ prompt: ['STRING'] }),
+    });
+    await assert.rejects(run('local/minimax-h3-fl2va'), { code: 'local_video_engine_not_ready' });
+    assert.deepEqual(calls, ['/object_info']);
+  });
+
+  test(engine + ' stops before upload when a STRING fallback declares a prompt and no image input', async t => {
+    const { run, calls } = await fixture(t, engine, {
+      FreeVideoGenerate: generator({ first_frame: ['IMAGE'], model: [['MiniMax-H3-Ref2VA']] }),
+      FreeVideoMiniMaxH3: generator({ prompt: ['STRING'], model: ['STRING'] }),
+    });
+    await assert.rejects(run('local/minimax-h3-fl2va'), { code: 'local_video_engine_not_ready' });
+    assert.deepEqual(calls, ['/object_info']);
+  });
+
+  test(engine + ' keeps a legacy checkpoint fallback that omits prompt metadata', async t => {
+    const { run, calls, prompts } = await fixture(t, engine, {
+      FreeVideoGenerate: generator({ first_frame: ['IMAGE'], model: [['MiniMax-H3-Ref2VA']] }),
+      FreeVideoMiniMaxH3: { output: ['VIDEO'], input: { required: { model: [['MiniMax-H3-FL2VA']] } } },
+    });
+    assert.equal((await run('local/minimax-h3-fl2va')).modelId, 'local/minimax-h3-fl2va');
+    assert.deepEqual(calls, ['/object_info', 'dispatch', '/upload/image', '/prompt', '/history/job', '/view']);
+    const node = Object.values(prompts[0]).find(n => n.class_type === 'FreeVideoMiniMaxH3');
+    assert.ok(node);
+    assert.equal(node.inputs.model, 'MiniMax-H3-FL2VA');
+  });
+
   test(engine + ' keeps an excluded dropdown when the empty dropdown comes later', async t => {
     const { run, calls, prompts } = await fixture(t, engine, {
       FreeVideoMiniMaxH3: generator({ first_frame: ['IMAGE'], model: [['other']] }),
