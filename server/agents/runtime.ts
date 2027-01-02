@@ -2729,11 +2729,11 @@ ${choiceHint}
       case 'write_canvas_file': {
         const rel = String(args.relativePath || '');
         const { canvasScriptPath } = await import('./pi-tools.ts');
-        const resolved = await canvasScriptPath(projectDir, rel);
+        const { readProjectTextFile } = await import('./project-read.ts');
         if (name === 'read_canvas_file') {
-          const content = await readFile(resolved, 'utf8');
-          return { result: { relativePath: rel, content } };
+          return { result: { relativePath: rel, content: await readProjectTextFile(projectDir, rel) } };
         }
+        const resolved = await canvasScriptPath(projectDir, rel);
         const nextContent = String(args.content || '');
         let prevContent = '';
         let existed = false;

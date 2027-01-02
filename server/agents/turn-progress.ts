@@ -180,13 +180,20 @@ export class TurnProgress {
   }
 
   readPage(args: Data): Data {
-    const page = typeof args.callId === 'string' && this.pages.get(args.callId);
+    const callId = typeof args.callId === 'string' ? args.callId : '';
+    const page = callId ? this.pages.get(callId) : undefined;
+    if (!page) {
+      return { error: 'Unknown callId for this turn. Use readMore.callId from a truncated tool result of the current turn.' };
+    }
     const offset = args.offset ?? 0;
-    if (!page || typeof offset !== 'number' || !Number.isInteger(offset) || offset < 0 || offset >= page.length) {
-      return { error: 'Unknown result or invalid offset for this turn.' };
+    if (typeof offset !== 'number' || !Number.isInteger(offset) || offset < 0) {
+      return { error: `Invalid offset: use an integer from 0 to ${page.length} for this result.` };
+    }
+    if (offset > page.length) {
+      return { error: `Offset ${offset} is past the end of this result (${page.length} chars). Start at offset 0 and follow nextOffset.` };
     }
     const end = offset + 2048;
-    return { callId: args.callId, offset, text: page.slice(offset, end), nextOffset: end < page.length ? end : null };
+    return { callId, offset, text: page.slice(offset, end), nextOffset: end < page.length ? end : null };
   }
 
   // Wait for ALL replies to a model message before adding progress. Compaction
