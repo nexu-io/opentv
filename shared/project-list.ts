@@ -11,6 +11,7 @@ export interface ProjectListResponse {
   warnings?: string[];
   issues?: ProjectListIssue[];
   draftScope?: string;
+  recoveryScope?: string;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -39,7 +40,7 @@ export function hasValidProjectMetadata(value: unknown) {
 }
 
 export function normalizeProjectList(data: ProjectListResponse | ProjectMetadata[]) {
-  const { projects, issues, warnings, draftScope } = Array.isArray(data) ? { projects: data } : data;
+  const { projects, issues, warnings, draftScope, recoveryScope } = Array.isArray(data) ? { projects: data } : data;
   if (!Array.isArray(projects)) throw new Error('Invalid project list');
   const diagnostics = issues?.length ? [...issues] : warnings?.map((): ProjectListIssue => ({ code: 'read_error' })) ?? [];
   const readable = projects.filter(project => {
@@ -47,5 +48,5 @@ export function normalizeProjectList(data: ProjectListResponse | ProjectMetadata
     diagnostics.push({ code: 'invalid_schema' });
     return false;
   });
-  return { projects: readable, issues: diagnostics, ...(draftScope && { draftScope }) };
+  return { projects: readable, issues: diagnostics, ...(draftScope && { draftScope }), ...(typeof recoveryScope === 'string' && { recoveryScope }) };
 }

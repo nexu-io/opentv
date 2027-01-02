@@ -9,6 +9,7 @@ const pending = new WeakMap<Preferences, Map<string, string>>();
 
 export interface StartupHomePrompt {
   peerChange?: boolean;
+  recoveryScope?: string | null; // null invalidates even a project response still in flight.
   value?: string;
   saved?: (key: string) => string | null;
   save?: (owner: AccountStatus | string) => void;
@@ -63,7 +64,7 @@ export function startupHomePrompt(preferences: Preferences, startup: StartupHome
     if (startup.resolved) return;
     startup.save ??= owner => {
       // After an account change in another tab, only a signed-out result may take this text.
-      if (startup.peerChange && (typeof owner === 'string' ? owner !== 'local' : owner.signedIn)) return;
+      if (startup.peerChange && (typeof owner === 'string' ? owner !== 'local' && owner !== 'recovery.unassigned' : owner.signedIn)) return;
       // A later account response must not reassign an edit already bound to a local workspace.
       startup.save = undefined;
       const [scope, key] = typeof owner === 'string'

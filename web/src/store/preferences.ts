@@ -31,9 +31,11 @@ export function localPreferences(storage?: Pick<Storage, 'getItem' | 'setItem' |
   // Keep user and workspace identifiers out of physical storage keys. Read the
   // current record on each write so another tab's drafts are preserved.
   const draftRecord = physical('homeDrafts');
-  function readDrafts() {
+  // Saving or dismissing a recovery must never rewrite the workspace draft record.
+  const recordFor = (key: string) => key.startsWith('homeDraft.recovery.') ? physical('homeRecoveries') : draftRecord;
+  function readDrafts(record = draftRecord) {
     const drafts = new Map<string, string>();
-    const saved = getStorage().getItem(draftRecord);
+    const saved = getStorage().getItem(record);
     if (saved) {
       try {
         for (const entry of JSON.parse(saved)) {
@@ -60,7 +62,14 @@ export function localPreferences(storage?: Pick<Storage, 'getItem' | 'setItem' |
       }
     },
     get(key) {
-      if (key.startsWith('homeDraft.')) return readDrafts().get(key) ?? null;
+      if (key.startsWith('homeDraft.')) {
+        const record = recordFor(key);
+        const current = readDrafts(record).get(key);
+        if (record === draftRecord) return current ?? null;
+        // Older versions kept locked writing in homeDrafts. Never discard a newer copy.
+        const legacy = readDrafts().get(key);
+        return [...new Set([legacy, current])].filter(Boolean).join('\n\n') || null;
+      }
       const target = getStorage();
       const value = target.getItem(physical(key));
       if (value !== null) return value;
@@ -81,11 +90,16 @@ export function localPreferences(storage?: Pick<Storage, 'getItem' | 'setItem' |
     set(key, value) {
       const target = getStorage();
       if (!key.startsWith('homeDraft.')) return target.setItem(physical(key), value);
-      const drafts = readDrafts();
+      const record = recordFor(key);
+      const drafts = readDrafts(record);
       if (value) drafts.set(key, value);
       else drafts.delete(key);
-      if (drafts.size) target.setItem(draftRecord, JSON.stringify([...drafts]));
-      else target.removeItem(draftRecord);
+      if (drafts.size) target.setItem(record, JSON.stringify([...drafts]));
+      else target.removeItem(record);
+      if (record !== draftRecord) {
+        const legacy = readDrafts();
+        if (legacy.delete(key)) target.setItem(draftRecord, JSON.stringify([...legacy]));
+      }
     },
     snapshotDrafts() {
       const local = this.get('homeDraft');

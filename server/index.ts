@@ -657,11 +657,11 @@ export async function createServer(
   // ==================== PROJECTS ====================
 
   // A locked keychain must not hold up the canvas. Let any migration finish in the background.
-  const startupDraftScope = (c: Context) => !options.canAccessProject && c.req.header('X-OpenTV-Draft-Scope') === '1'
-    ? Promise.race([providers.getCanvasDraftScope(), delay(400, undefined, { ref: false })]).catch(() => undefined)
+  const startupDraftScope = (c: Context, hint?: (scope: string) => void) => !options.canAccessProject && c.req.header('X-OpenTV-Draft-Scope') === '1'
+    ? Promise.race([providers.getCanvasDraftScope(hint), delay(400, undefined, { ref: false })]).catch(() => undefined)
     : undefined;
 
-  api.get('/projects', c => projectListResponse(c, store, clientProject, startupDraftScope(c)));
+  api.get('/projects', c => projectListResponse(c, store, clientProject, startupDraftScope));
 
   api.post('/projects', c => store.withProjectCreation(async () => {
     const body = (await c.req.json().catch(() => ({}))) as {

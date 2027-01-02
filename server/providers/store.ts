@@ -1106,8 +1106,8 @@ export class ProviderService {
     return { ...status, mode };
   }
 
-  async getCanvasDraftScope() {
-    return localCanvasDraftScope(await this.getOpenDesignScopeOptions());
+  async getCanvasDraftScope(onRecoveryScope?: (scope: string) => void) {
+    return localCanvasDraftScope(await this.getOpenDesignScopeOptions(), onRecoveryScope);
   }
 
   async getAgentSessionIdentity() {

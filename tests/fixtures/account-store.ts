@@ -16,7 +16,7 @@ export async function storeFixture(t: TestContext) {
       location: { origin: 'http://localhost' },
       setTimeout(callback: () => Promise<void>) { timers.push(callback); },
     },
-    localStorage: { getItem: (k: string) => storage.get(k), setItem: (k: string, v: string) => storage.set(k, v) },
+    localStorage: { getItem: (k: string) => storage.get(k), setItem: (k: string, v: string) => storage.set(k, v), removeItem: (k: string) => storage.delete(k) },
   };
   for (const [key, value] of Object.entries(stubs)) {
     const previous = Object.getOwnPropertyDescriptor(globalThis, key);

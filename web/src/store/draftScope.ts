@@ -6,14 +6,23 @@ export function agentDraftScope(account: AccountStatus | null) {
   return JSON.stringify([account.userId || account.email || account.accountScope, account.workspaceId]);
 }
 
+// A locked keychain or an expired session hides who is signed in. Neither confirms a guest.
+export function homeOwnerUnknown(account: AccountStatus | null) {
+  return !account || (!account.signedIn && Boolean(account.credentialError || account.reauthRequired));
+}
+
 // A locked keychain cannot confirm a guest or identify a workspace.
 export const unassignedHomeDraft = 'homeDraft.recovery.unassigned';
 
 // The hosted shell stores these logical draft slots in one session-only record.
 export function homeDraftKey(account: AccountStatus | null) {
   if (!account) return;
-  if (!account.signedIn) return account.credentialError === 'KEYCHAIN_UNAVAILABLE' ? unassignedHomeDraft : 'homeDraft';
+  if (!account.signedIn) return homeOwnerUnknown(account) ? unassignedHomeDraft : 'homeDraft';
   return account.userId || account.email ? 'homeDraft.' + agentDraftScope(account) : undefined;
+}
+
+export function agentDraftKey(projectId?: string | null, canvasId?: string, sessionId?: string) {
+  return JSON.stringify([projectId, canvasId, sessionId]);
 }
 
 // Staged files, mentions and unsaved text must follow the same Home draft.

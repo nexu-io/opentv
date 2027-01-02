@@ -272,6 +272,7 @@ export const en = {
     projectSwitcher: 'Switch or Open Project',
   },
   home: {
+    recoveredWriting: 'Recovered writing from startup', removeRecovery: 'Delete recovered copy',
     announcement: '1/10 Cost Cinema Production · MiniMax H3 $0.015/s & HappyWan $0.045/s live now',
     viewModels: 'Explore 1/10-Cost Models',
     newCanvasTitle: 'New Canvas',

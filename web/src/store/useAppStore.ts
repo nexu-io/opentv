@@ -19,6 +19,7 @@ import { useSyncExternalStore } from 'react';
 import type { Preferences } from './preferences';
 import type { CreateProjectInput } from './createProject';
 import type { StartupHomePrompt } from '../components/home/homePrompt';
+import { beginPeerHomeChange, recheckHomeOwner, saveHomeRecovery, settleHomeOwner, startupOwnerLookup } from './homeRecovery';
 import { agentDraftScope } from './draftScope';
 import { createUiPreferencesSync } from './uiPreferencesSync';
 import { createStore, useStore, type StoreApi } from 'zustand';
@@ -197,9 +198,6 @@ export function normalizeSettingsSection(section?: string): SettingsSection {
 
 export type { CanvasHistorySnapshot } from './canvasHistory';
 
-export function agentDraftKey(projectId?: string | null, canvasId?: string, sessionId?: string) {
-  return JSON.stringify([projectId, canvasId, sessionId]);
-}
 export type DrawerKind = 'nodes' | 'materials' | 'assets' | 'add' | 'tools' | null;
 export type AgentDockMode = 'sidebar' | 'floating' | 'closed';
 export type CanvasToolMode = 'select' | 'pan';
@@ -1000,7 +998,7 @@ export interface AppState extends ConfirmationState {
   deleteProvider: (providerId: string) => Promise<void>;
   testProvider: typeof api.testProvider;
   refreshModels: (opts?: { manual?: true | string; modality?: ModelDescriptor['modality']; providerId?: string; q?: string; refresh?: boolean }) => Promise<boolean>;
-  refreshAccount: (refresh?: boolean, opts?: { skipModels?: boolean; fromOtherTab?: boolean }) => Promise<AccountStatus | null>;
+  refreshAccount: (refresh?: boolean, opts?: { skipModels?: boolean; fromOtherTab?: boolean; homeReturn?: boolean; failedLogin?: boolean }) => Promise<AccountStatus | null>;
   selectOpenDesignWorkspace: (workspaceId: string) => Promise<AccountStatus | null>;
   loginOpenDesign: (opts?: { hookId?: OpenTvHookId; entryId?: string; inlineError?: boolean }) => Promise<boolean>;
   logoutOpenDesign: () => Promise<void>;
@@ -1134,7 +1132,7 @@ export const planLabel = (state: AppState) =>
 
 export const ACCOUNT_CHANGE_KEY = 'opentv.accountChanged';
 
-export { agentDraftScope, homeDraftKey } from './draftScope';
+export { agentDraftKey, agentDraftScope, homeDraftKey } from './draftScope';
 
 function productLocale(locale: string): Locale {
   return matchLanguage(locale) ?? 'en-US';
@@ -1236,15 +1234,6 @@ function createAppStore(
 
   const { hasUnsavedChanges } = canvasSaves;
   let pendingAccountChange: Promise<unknown> | undefined;
-  // Until the peer account resolves, new keystrokes have no verified owner unless a workspace is confirmed.
-  function beginPeerHomeChange() {
-    const { accountStatus, startupDraftScope, startupHomePrompt } = store.getState();
-    if (mountedBuild || accountStatus || startupDraftScope) return;
-    // Text already stored for an owner stays there. Other text waits in place for the result.
-    if (startupHomePrompt.resolved) store.setState({ startupHomePrompt: { peerChange: true } });
-    else startupHomePrompt.peerChange = true;
-  }
-
   let changeSequence = 0;
   function notifyAccountChange(key = ACCOUNT_CHANGE_KEY, phase = 'updated') {
     if (capabilities !== standalone || signal.aborted) return;
@@ -1805,7 +1794,7 @@ function createAppStore(
           const { accountStatus, billing } = accountR.value.data;
           // Only the initial lookup can assign an unscoped edit to a signed-in owner.
           if (!get().accountStatus && !get().bootstrapped && accountStatus.signedIn) get().startupHomePrompt.save?.(accountStatus);
-          set({ accountStatus, startupHomePrompt: {}, ...(billingAtStart === billingVersion && { billing }) });
+          set({ accountStatus, ...(billingAtStart === billingVersion && { billing }) });
         }
         if (mountedBuild || host) return;
         const currentState = get();
@@ -1937,8 +1926,10 @@ function createAppStore(
     const request = ++projectsRequest;
     set({ projectsLoaded: false });
     try {
-      const { projects, issues, draftScope } = await api.listProjects(needsDraftScope(get()));
+      const { projects, issues, draftScope, recoveryScope } = await api.listProjects(needsDraftScope(get()));
       if (request !== projectsRequest) return;
+      const startup = get().startupHomePrompt;
+      if (!mountedBuild && request === 1 && recoveryScope && !draftScope && needsDraftScope(get()) && startup.recoveryScope === undefined && startup.value === undefined) startup.recoveryScope = recoveryScope;
       const fetchedIds = new Set(projects.map(project => project.id));
       // Keep new local projects across failed reads, but retire previously listed entries.
       const localOnly = get().projects.filter(p => !listedIds.has(p.id) && !fetchedIds.has(p.id));
@@ -3612,23 +3603,29 @@ function createAppStore(
   },
 
   refreshAccount: async (refresh, opts) => {
-    if (opts?.fromOtherTab) beginPeerHomeChange();
+    if (!mountedBuild && opts?.fromOtherTab) beginPeerHomeChange(store);
     if (pendingAccountChange) await pendingAccountChange.catch(() => null);
     if (signal.aborted) return null;
     const version = ++accountRequest;
     const summary = billingVersion;
+    if (!mountedBuild && opts?.homeReturn) await startupOwnerLookup(store);
+    if (!mountedBuild && (signal.aborted || version !== accountRequest)) return get().accountStatus;
     const result = await accountSnapshot(capabilities, refresh);
     if (version !== accountRequest) return get().accountStatus;
-    if (!result.ok) {
+    // After a failed sign-in, unassigned text stays in the composer unless the session is signed out.
+    if (!result.ok || (!mountedBuild && opts?.failedLogin && result.data.accountStatus.signedIn && get().startupHomePrompt.save)) {
       if (opts?.fromOtherTab && get().loginNotice === 'starting') set({ loginNotice: undefined });
       return null;
     }
     const { accountStatus, billing } = result.data;
+    const state = get();
+    if (!mountedBuild && opts?.homeReturn && state.bootstrapped && !state.accountStatus && !state.startupDraftScope && !loginAttempt) {
+      saveHomeRecovery(state.preferences, state.startupHomePrompt, accountStatus);
+    }
     const changed = accountAccessChanged(get().accountStatus, accountStatus);
     if (opts?.fromOtherTab && (!accountStatus.loginPending || get().accountStatus?.loginId !== accountStatus.loginId)) stopLoginPoll?.();
     set(state => ({
       ...accountUpdate(state, accountStatus),
-      ...(!state.accountStatus ? { startupHomePrompt: {} } : {}),
       ...(opts?.fromOtherTab && !accountStatus.loginPending ? loginOutcome(accountStatus) : {}),
       billing: summary === billingVersion ? billing : state.billing,
     }));
@@ -3669,7 +3666,7 @@ function createAppStore(
     if (!get().standalone && (fromOtherTab || !pendingCheckout)) return;
     if (fromOtherTab) {
       ++accountRequest;
-      beginPeerHomeChange();
+      if (!mountedBuild) beginPeerHomeChange(store);
     }
     if (pendingAccountChange) await pendingAccountChange.catch(() => null);
     if (signal.aborted) return;
@@ -3677,13 +3674,13 @@ function createAppStore(
     const returning = pendingCheckout;
     pendingCheckout = false;
     if (returning && checkout) await checkout.sync();
-    else await get().refreshAccount(true, { skipModels: !returning, fromOtherTab });
+    else await get().refreshAccount(true, { skipModels: !returning, fromOtherTab, homeReturn: !fromOtherTab });
   },
 
   beginPeerLogin: () => {
     if (mountedBuild || !get().standalone || pendingAccountChange || get().accountStatus?.signedIn) return false;
     ++accountRequest;
-    beginPeerHomeChange();
+    beginPeerHomeChange(store);
     set({ loginNotice: 'starting', loginIncomplete: false });
     stopLoginPoll?.();
     return true;
@@ -3752,6 +3749,7 @@ function createAppStore(
     if (!result.ok) {
       if (localLogin) set({ loginNotice: opts?.inlineError ? undefined : 'network_error' });
       else if (!opts?.inlineError) reportCapabilityError(result.error);
+      if (localLogin) await recheckHomeOwner(store, () => version === accountRequest && !signal.aborted);
       return false;
     }
     const { account, started } = result.data;
@@ -4590,6 +4588,7 @@ function createAppStore(
   handleAppEvent: (event) => {
     const state = get();
     if (event.type === 'account:updated') {
+      if (!mountedBuild) state.startupHomePrompt.recoveryScope = null;
       if (!state.standalone || state.accountStatus?.signedIn) return;
       if (stopLoginPoll?.isActive()) {
         // A focus check started before credentials landed may still be in flight.
@@ -4846,9 +4845,8 @@ function createAppStore(
     }
     const before = previous.accountStatus;
     const next = state.accountStatus;
-    if (!mountedBuild && !next && state.startupDraftScope && !previous.startupDraftScope) state.startupHomePrompt.save?.(state.startupDraftScope);
-    // Any first signed-out result takes the text. The same update may already have replaced the prompt.
-    if (!before && next && !next.signedIn) previous.startupHomePrompt.save?.(next);
+    if (!mountedBuild && state.standalone) settleHomeOwner(store, state, previous);
+    else if (!before && next && !next.signedIn) previous.startupHomePrompt.save?.(next);
     if (before !== next && (agentDraftScope(before) !== agentDraftScope(next) ||
         before?.accountScope !== next?.accountScope)) {
       accountLifetime.abort();

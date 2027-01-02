@@ -646,10 +646,15 @@ for (const outcome of ['fails', 'confirms the workspace', 'changes the workspace
 const guest = { signedIn: false };
 const waiting = { ...guest, connectorInstalled: true, loginPending: true, loginId: 'own' };
 const unavailable = { ...guest, connectorInstalled: false };
-for (const { event, key, during, result, clear } of [
+const locked = { ...unavailable, credentialError: 'KEYCHAIN_UNAVAILABLE', error: 'Keychain unavailable' };
+for (const { event, key, during, result, clear, httpError, keychainLocked } of [
   { event: 'a peer login fails', key: 'opentv.loginChanged', result: { ...guest, loginCreateFailed: true } },
   { event: 'a peer login is cancelled', key: 'opentv.loginChanged', during: { ...guest, loginPending: true, loginId: 'peer' }, result: guest },
   { event: 'a peer logout ends signed out', key: 'opentv.accountChanged', result: guest },
+  { event: 'login returns HTTP 500', result: guest, httpError: true },
+  { event: 'login returns HTTP 500', result: guest, httpError: true, clear: true },
+  { event: 'login returns HTTP 500 and keychain is locked', result: locked, httpError: true, keychainLocked: true },
+  { event: 'login returns HTTP 500 and keychain is locked', result: locked, httpError: true, keychainLocked: true, clear: true },
   { event: 'its own login fails', result: unavailable },
   { event: 'its own login fails', result: unavailable, clear: true },
   { event: 'its own login keeps waiting', result: waiting },
@@ -674,6 +679,7 @@ for (const { event, key, during, result, clear } of [
       if (pathname === '/api/projects' && request.method() === 'GET') return json({ projects: [] });
       if (pathname === '/api/account/status' || pathname === '/api/account/login') {
         await (search || request.method() === 'POST' ? refresh.promise : startup);
+        if (httpError && pathname === '/api/account/login') return request.respond(failedResponse);
         return json({ account });
       }
       return request.continue();
@@ -687,8 +693,11 @@ for (const { event, key, during, result, clear } of [
     async function answer(status: object) {
       account = status;
       const answered = page.waitForResponse(response => response.url().includes(key ? '/api/account/status?' : '/api/account/login'));
+      const checked = keychainLocked ? page.waitForResponse(response => response.url().includes('/api/account/status?refresh=true')) : undefined;
       refresh.resolve();
-      await answered;
+      const response = await answered;
+      if (httpError) assert.equal(response.status(), 500);
+      if (checked) await (await checked).text();
       await page.waitForSelector(home + '[data-draft-ready="true"]');
     }
     const value = () => page.$eval(home, el => (el as HTMLTextAreaElement).value);
@@ -726,10 +735,10 @@ for (const { event, key, during, result, clear } of [
       await page.keyboard.press('Backspace');
     } else if (key !== 'opentv.loginChanged') await page.type(home, ' during');
     await answer(result);
-    if (!clear) await page.type(home, ' after');
-    const kept = clear ? '' : 'before during after';
+    if (!clear && !httpError) await page.type(home, ' after');
+    const kept = clear ? '' : httpError ? 'before during' : 'before during after';
     assert.equal(await value(), kept);
-    assert.equal(await reopen(guest), kept);
+    assert.equal(await reopen(guest), keychainLocked ? 'old guest draft' : kept);
     assert.equal(await reopen(creator), 'workspace draft');
   });
 }
@@ -897,4 +906,233 @@ test('featured template failures explain the next step and show only bounded det
   await page.goto(url + '/featured?lang=zh');
   await page.locator('[data-testid="remix-template-custom-test"]').click();
   await checkFailure(page, creationFailure['zh-CN'].template, false);
+});
+
+test('Home retries a failed startup lookup without assigning edits to an unconfirmed owner', { timeout: 60000 }, async t => {
+  const studio = await openStudio(t);
+  if (!studio) return;
+  const { page, url } = studio;
+  const home = '[data-testid="home-composer-input"]';
+  const peer = await page.browserContext().newPage();
+  await peer.goto(url + '/api/projects');
+  await page.bringToFront();
+  const peerSession = await peer.createCDPSession();
+  await peerSession.send('DOMStorage.enable');
+  let changes = 0;
+  const original = { signedIn: true, userId: 'creator', workspaceId: 'one' };
+  const other = { ...original, workspaceId: 'two' };
+  const proposed = { ...other, workspaceConfirmationRequired: true };
+  const unresolved = { signedIn: true, userId: original.userId, billingWorkspaceUnresolved: true };
+  let account: object = original;
+  let scope: string | undefined;
+  let projects: ReturnType<typeof Promise.withResolvers<void>> | undefined;
+  let failure: ReturnType<typeof Promise.withResolvers<void>> | undefined;
+  await page.setRequestInterception(true);
+  page.on('request', async request => {
+    const { pathname, search } = new URL(request.url());
+    if (pathname === '/api/projects') {
+      if (projects) await projects.promise;
+      return request.respond({ contentType: 'application/json', body: JSON.stringify({ projects: [], draftScope: scope }) });
+    }
+    if (pathname !== '/api/account/status') return request.continue();
+    if (failure && !search) {
+      await failure.promise;
+      return request.respond({ status: 503, contentType: 'application/json', body: '{}' });
+    }
+    return request.respond({ contentType: 'application/json', body: JSON.stringify({ account }) });
+  });
+  const ready = () => page.waitForSelector(home + '[data-draft-ready="true"]');
+  const value = () => page.$eval(home, el => (el as HTMLTextAreaElement).value);
+  account = unresolved;
+  await page.goto(url);
+  await ready();
+  await page.type(home, 'unresolved draft');
+  account = other;
+  await page.goto(url);
+  await ready();
+  await page.type(home, 'other draft');
+  account = original;
+  await page.goto(url);
+  await ready();
+  await page.type(home, 'old');
+  for (const { confirmed, clear, target, expected, peerChanged } of [
+    { confirmed: false, clear: false, target: other, expected: 'other draft' },
+    { confirmed: false, clear: true, target: other, expected: 'other draft' },
+    { confirmed: false, clear: false, target: other, expected: 'other draft', peerChanged: true },
+    { confirmed: false, clear: true, target: other, expected: 'other draft', peerChanged: true },
+    { confirmed: false, clear: false, target: proposed, expected: 'other draft' },
+    { confirmed: false, clear: true, target: proposed, expected: 'other draft' },
+    { confirmed: false, clear: false, target: unresolved, expected: 'unresolved draft' },
+    { confirmed: false, clear: true, target: unresolved, expected: 'unresolved draft' },
+    { confirmed: true, clear: false, target: original, expected: 'replacement' },
+    { confirmed: true, clear: true, target: original, expected: '' },
+  ]) {
+    account = original;
+    scope = confirmed ? JSON.stringify([original.userId, original.workspaceId]) : undefined;
+    projects = Promise.withResolvers<void>();
+    failure = Promise.withResolvers<void>();
+    await page.goto(url, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector(home + '[data-draft-ready="false"]');
+    await page.type(home, 'replacement');
+    if (clear) {
+      await page.$eval(home, el => (el as HTMLTextAreaElement).select());
+      await page.keyboard.press('Backspace');
+    }
+    const failed = page.waitForResponse(r => r.url().endsWith('/api/account/status') && r.status() === 503);
+    failure.resolve();
+    await (await failed).text();
+    failure = undefined;
+    projects.resolve();
+    projects = undefined;
+    if (confirmed) await ready();
+    account = target;
+    const refreshed = page.waitForResponse(r => r.url().includes('/api/account/status?refresh=true'));
+    // Exercise the account-change notification and ordinary focus retry independently.
+    if (peerChanged) await peerSession.send('DOMStorage.setDOMStorageItem', {
+      storageId: { securityOrigin: new URL(url).origin, isLocalStorage: true },
+      key: 'opentv.accountChanged', value: `updated:peer:${++changes}`,
+    });
+    else await page.evaluate(() => {
+      const frame = document.body.appendChild(document.createElement('iframe'));
+      frame.contentWindow?.focus();
+      window.focus();
+      frame.remove();
+    });
+    assert.equal((await refreshed).status(), 200);
+    await ready();
+    assert.equal(await value(), expected);
+    scope = undefined;
+    await page.goto(url);
+    await ready();
+    assert.equal(await value(), expected);
+    if (target !== original) {
+      account = original;
+      await page.goto(url);
+      await ready();
+      assert.equal(await value(), 'old');
+    }
+  }
+});
+
+test('Home recovers early writing separately after a 503 only for a matching workspace', { timeout: 45000 }, async t => {
+  const studio = await openStudio(t);
+  if (!studio) return;
+  const { page, url } = studio;
+  const home = '[data-testid="home-composer-input"]';
+  const recovery = '[data-testid="home-recovered-draft"]';
+  const ready = () => page.waitForSelector(home + '[data-draft-ready="true"]');
+  const value = () => page.$eval(home, el => (el as HTMLTextAreaElement).value);
+  const original = { signedIn: true, userId: 'creator', workspaceId: 'A', accountScope: 'session-A', activeWorkspace: { workspaceId: 'A' } };
+  let account = original;
+  let failure: ReturnType<typeof Promise.withResolvers<void>> | undefined;
+  await page.setRequestInterception(true);
+  page.on('request', async request => {
+    const { pathname, search } = new URL(request.url());
+    const json = (body: object) => request.respond({ contentType: 'application/json', body: JSON.stringify(body) });
+    if (pathname === '/api/projects') return json({ projects: [], recoveryScope: original.accountScope });
+    if (pathname !== '/api/account/status') return request.continue();
+    if (failure && !search) {
+      await failure.promise;
+      return request.respond({ status: 503, contentType: 'application/json', body: '{}' });
+    }
+    return json({ account });
+  });
+  await page.goto(url);
+  await ready();
+  await page.type(home, 'workspace draft');
+  failure = Promise.withResolvers<void>();
+  const projects = page.waitForResponse(r => r.url().endsWith('/api/projects'));
+  await page.goto(url, { waitUntil: 'domcontentloaded' });
+  await (await projects).text();
+  await page.waitForSelector(home + '[data-draft-ready="false"]');
+  await page.type(home, 'unassigned writing');
+  const failed = page.waitForResponse(r => r.status() === 503 && r.url().endsWith('/api/account/status'));
+  failure.resolve();
+  await (await failed).text();
+  failure = undefined;
+  await page.evaluate(() => {
+    const frame = document.body.appendChild(document.createElement('iframe'));
+    frame.contentWindow?.focus();
+    window.focus();
+    frame.remove();
+  });
+  await ready();
+  assert.equal(await value(), 'workspace draft');
+  const recovered = () => page.$eval(recovery, el => (el as HTMLTextAreaElement).value);
+  assert.equal(await recovered(), 'unassigned writing');
+  await page.locator(home).fill('later edit');
+  account = { ...original, userId: 'another', accountScope: 'another-session' };
+  await page.reload();
+  await ready();
+  assert.equal(await value(), '');
+  assert.equal(await page.$(recovery), null);
+  account = { ...original, workspaceId: 'B', accountScope: 'session-B', activeWorkspace: { workspaceId: 'B' } };
+  await page.reload();
+  await ready();
+  assert.equal(await value(), '');
+  assert.equal(await page.$(recovery), null);
+  account = original;
+  await page.reload();
+  await ready();
+  assert.equal(await value(), 'later edit');
+  assert.equal(await recovered(), 'unassigned writing');
+  await page.click('details:has([data-testid="home-recovered-draft"]) summary');
+  await page.click('[data-testid="home-dismiss-recovery"]');
+  await page.reload();
+  await ready();
+  assert.equal(await value(), 'later edit');
+  assert.equal(await page.$(recovery), null);
+});
+
+test('Home keeps text typed behind a locked keychain apart from the guest draft', { timeout: 45000 }, async t => {
+  const studio = await openStudio(t);
+  if (!studio) return;
+  const { page, url } = studio;
+  const home = '[data-testid="home-composer-input"]';
+  const recovery = '[data-testid="home-recovered-draft"]';
+  const ready = () => page.waitForSelector(home + '[data-draft-ready="true"]');
+  const value = (selector = home) => page.$eval(selector, el => (el as HTMLTextAreaElement).value);
+  let account: object = guest;
+  let startup = Promise.resolve();
+  await page.setRequestInterception(true);
+  page.on('request', async request => {
+    const { pathname } = new URL(request.url());
+    const json = (body: object) => request.respond({ contentType: 'application/json', body: JSON.stringify(body) });
+    if (pathname === '/api/projects') return json({ projects: [] });
+    if (pathname !== '/api/account/status') return request.continue();
+    await startup;
+    return json({ account });
+  });
+  await page.goto(url);
+  await ready();
+  await page.type(home, 'guest draft');
+  account = locked;
+  const answer = Promise.withResolvers<void>();
+  startup = answer.promise;
+  await page.goto(url, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector(home + '[data-draft-ready="false"]');
+  await page.type(home, 'early');
+  const answered = page.waitForResponse(r => r.url().includes('/api/account/status'));
+  answer.resolve();
+  await (await answered).text();
+  await page.type(home, ' text');
+  assert.equal(await value(), 'early text');
+  await page.reload();
+  await ready();
+  assert.equal(await value(), 'early text');
+  assert.equal(await page.$(recovery), null);
+  account = { signedIn: true, userId: 'creator', workspaceId: 'A' };
+  await page.reload();
+  await ready();
+  assert.equal(await value(), '');
+  assert.equal(await page.$(recovery), null);
+  account = guest;
+  await page.reload();
+  await ready();
+  await page.click('details:has(' + recovery + ') summary');
+  await page.click('[data-testid="home-dismiss-recovery"]');
+  await page.reload();
+  await ready();
+  assert.equal(await value(), 'guest draft');
+  assert.equal(await page.$(recovery), null);
 });

@@ -40,14 +40,17 @@ export async function readRegistry(
 
 export async function projectListResponse(
   c: Context, store: ProjectStore, clientProject: (project: ProjectMetadata) => unknown,
-  draftScope?: Promise<string | undefined>,
+  startupScope?: (c: Context, hint: (scope: string) => void) => Promise<string | undefined> | undefined,
 ) {
+  let recoveryScope: string | undefined;
+  const draftScope = startupScope?.(c, scope => { recoveryScope = scope; });
+  if (draftScope) c.header('Cache-Control', 'no-store');
   const warnings = new Set<string>();
   const issues: ProjectListIssue[] = [];
   try {
     const projects = await store.listProjects(message => warnings.add(message), issue => issues.push(issue));
     return c.json({
-      projects: projects.map(clientProject), warnings: warnings.size ? [...warnings] : undefined, issues, draftScope: await draftScope,
+      projects: projects.map(clientProject), warnings: warnings.size ? [...warnings] : undefined, issues, draftScope: await draftScope, recoveryScope,
     });
   } catch (error) {
     if (error instanceof LibraryError) throw error;

@@ -1,6 +1,6 @@
 import { parseVideoTokenRates, withoutPrice } from './catalog-pricing.ts';
 import { confirmedMediaQuote, CREDITS_PER_USD } from '../../shared/media-estimate.ts';
-import { draftScope } from '../../shared/canvas-drafts.ts';
+import { startupDraft } from './startup-draft.ts';
 import { currentGeneration, generationStep } from '../generation-tracking.ts';
 export type { BeforeVideoDispatch, VideoQueueStateEvent } from './opendesign-video-options.ts';
 import { buildRetryIdempotencyKey, dedupeOpenDesignVideoReferenceImages, videoSubmission, type OpenDesignVideoOptions } from './opendesign-video-options.ts';
@@ -860,15 +860,13 @@ async function resolveLegacyCredentials(strict: boolean): Promise<{
 
 // A deep link can open before PAC permits whoami or workspace discovery.
 // Only bind new writes here. Recovery still requires the full account status.
-export async function localCanvasDraftScope(options: GetAccountStatusOptions) {
+export async function localCanvasDraftScope(options: GetAccountStatusOptions, onRecoveryScope?: (scope: string) => void) {
+  const prior = cachedStatus;
   const { profile } = await resolveActiveCredentials(true);
   if (pendingLogin || profile?.pendingLogin) return;
-  if (!profile) return draftScope({ signedIn: false });
-  const userId = nonEmptyString(profile.user?.id);
-  if (!userId || !nonEmptyString(profile.controlKey)) return;
-  // An implicit default workspace can only be identified by the remote lookup.
-  const { workspaceId } = resolveWorkspaceSelection(userId, options);
-  if (workspaceId) return draftScope({ signedIn: true, userId, workspaceId });
+  const { workspaceId } = resolveWorkspaceSelection(nonEmptyString(profile?.user?.id), options);
+  const current = prior === cachedStatus && !isRejectedProfile(prior?.tokenHash, profile?.runtimeKey);
+  return startupDraft(profile, workspaceId, current ? prior : null, buildSelectionKey(options), ACCOUNT_CACHE_TTL_MS, onRecoveryScope);
 }
 
 function isRejectedProfile(tokenHash: string | undefined, runtimeKey: unknown) {

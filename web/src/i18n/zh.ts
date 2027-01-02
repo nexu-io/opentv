@@ -271,6 +271,7 @@ export const zh = {
     projectSwitcher: '切换或打开项目',
   },
   home: {
+    recoveredWriting: '启动时恢复的文本', removeRecovery: '删除恢复的副本',
     announcement: '1/10 成本影视级制作 · MiniMax H3 $0.015/s & HappyWan $0.045/s 已接入',
     viewModels: '查看 1/10 价模型',
     newCanvasTitle: '新建画布创作',
