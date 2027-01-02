@@ -1,7 +1,12 @@
 import { composePrompt, imageRequestPrompt } from './run-prompt.ts';
 import { imageAspectRatio } from '../../shared/image-ratios.ts';
 import { priorState } from '../remake/production-review.ts';
-import { transientExecutionKeys } from './node-status.ts';
+import { getAllSelectedPresetIds } from '../../shared/node-presets.ts';
+import {
+  createExecutionDigestIndex, matchesStaleCleanEvidence, sameMediaSelection,
+  tagServerPropagatedStale, transientExecutionKeys, type StaleEvidence,
+} from './node-status.ts';
+export { tagServerPropagatedStale };
 import { imageInputKey } from '../../shared/rejected-image.ts';
 import { isVideoEditOrder, workflowEditOrders } from '../../shared/video-order-inputs.ts';
 import { fluxVideo, type VideoUpscaleReview } from '../../shared/video-upscale.ts';
@@ -293,6 +298,156 @@ export async function clearRevertedStale(
   return changed ? nodes : canvas.nodes;
 }
 
+function explicitAspectRatio(value: unknown): string | undefined {
+  return typeof value === 'string' && value.length > 0 && value !== 'auto' && value !== 'adaptive'
+    ? value
+    : undefined;
+}
+
+async function isProvenOutdated(
+  store: ProjectStore,
+  project: ProjectMetadata,
+  canvas: CanvasDocument,
+  node: CanvasNode,
+  take: NodeTake,
+  newerTakes: readonly NodeTake[] = [],
+  evidence: StaleEvidence = { aspectRatio: true, prompt: true, imageInputs: true },
+): Promise<boolean> {
+  const { data } = node;
+  const currentRatio = explicitAspectRatio(data.aspectRatio);
+  const takeRatio = explicitAspectRatio(take.aspectRatio);
+  if (evidence.aspectRatio && currentRatio && takeRatio && currentRatio !== takeRatio &&
+      !newerTakes.some(newer => explicitAspectRatio(newer.aspectRatio) === currentRatio)) {
+    return true;
+  }
+  const hasLock = Boolean(canvas.consistencyLock?.locked);
+  const adaptation = Boolean(project.adaptationMeta && project.tags?.includes('adaptation'));
+  if (evidence.prompt && !adaptation && !hasLock && !getAllSelectedPresetIds(data.presets).length &&
+      typeof take.prompt === 'string' && take.prompt.trim().length > 0) {
+    const parts = upstreamTextParts(executionEntries(canvas, node), undefined, node.type, canvas);
+    const expectedPrompt = await composePrompt(store, project, canvas, node, parts);
+    if (expectedPrompt !== take.prompt.trim() &&
+        !newerTakes.some(newer => typeof newer.prompt === 'string' && newer.prompt.trim() === expectedPrompt)) {
+      return true;
+    }
+  }
+  if (evidence.imageInputs && node.type === 'video' && !hasLock) {
+    const order = project.videoOrders?.findLast(
+      item => item.canvasId === canvas.id && item.nodeId === node.id && item.take?.id === take.id && item.imageInputs,
+    );
+    if (order?.imageInputs && order.imageInputs.key !== '[]') {
+      const currentKey = imageInputKey(canvas, node, isVideoEditOrder(order) ? undefined : project.entities);
+      if (currentKey !== order.imageInputs.key) {
+        const matchesNewer = newerTakes.some(newer => {
+          const newerOrder = project.videoOrders?.findLast(
+            item => item.canvasId === canvas.id && item.nodeId === node.id && item.take?.id === newer.id,
+          );
+          return Boolean(newerOrder) && (newerOrder!.imageInputs?.key ?? '[]') === currentKey;
+        });
+        if (!matchesNewer) return true;
+      }
+    }
+  }
+  return false;
+}
+
+export async function retainOutdatedWarnings(
+  store: ProjectStore,
+  projectId: string,
+  existing: CanvasDocument,
+  canvas: CanvasDocument,
+  historyRestore = false,
+): Promise<CanvasNode[]> {
+  if (!store.mediaBatches || historyRestore) return canvas.nodes;
+  const existingById = new Map(existing.nodes.map(node => [node.id, node]));
+  const candidates: Array<{
+    index: number; node: CanvasNode; prev: CanvasNode; take: NodeTake; newerTakes: NodeTake[];
+  }> = [];
+  for (const [index, node] of canvas.nodes.entries()) {
+    if (node.data.stale || !['image', 'video'].includes(node.type)) continue;
+    const prev = existingById.get(node.id);
+    if (!prev?.data.stale || (prev.data.status !== 'completed' && prev.data.status !== 'error')) continue;
+    if (!sameMediaSelection(prev.data, node.data)) continue;
+    const history = prev.data.takeHistory ?? [];
+    const rawIndex = prev.data.activeTakeIndex ?? -1;
+    const activeIndex = rawIndex < 0 ? history.length + rawIndex : rawIndex;
+    const take = history.at(rawIndex);
+    const newerTakes = activeIndex >= 0 && activeIndex < history.length - 1 ? history.slice(activeIndex + 1) : [];
+    if (take) candidates.push({ index, node, prev, take, newerTakes });
+  }
+  if (!candidates.length) return canvas.nodes;
+
+  const project = await store.getProject(projectId);
+  const existingIndex = createExecutionDigestIndex(existing, project.aspectRatio);
+  const nextIndex = createExecutionDigestIndex(canvas, project.aspectRatio);
+  const eligible: Array<(typeof candidates)[number] & { evidence: StaleEvidence }> = [];
+  for (const candidate of candidates) {
+    if (typeof candidate.prev.data.staleCleanDigest !== 'string') continue;
+    const prevEv = existingIndex.evidence(candidate.node.id);
+    const nextEv = nextIndex.evidence(candidate.node.id);
+    if (!prevEv || !nextEv || prevEv.full !== nextEv.full) continue;
+    const evidence = matchesStaleCleanEvidence(candidate.prev.data.staleCleanDigest, nextEv);
+    if (evidence) eligible.push({ ...candidate, evidence });
+  }
+  if (!eligible.length) return canvas.nodes;
+
+  const retainNode = (node: CanvasNode, prev: CanvasNode): CanvasNode => ({
+    ...node,
+    data: {
+      ...node.data,
+      stale: true,
+      staleReason: prev.data.staleReason,
+      staleSince: prev.data.staleSince,
+      ...(typeof prev.data.staleCleanDigest === 'string' ? { staleCleanDigest: prev.data.staleCleanDigest } : {}),
+    },
+  });
+
+  let changed = false;
+  const nodes = [...canvas.nodes];
+  const retainedIds = new Set<string>();
+  const remaining: typeof eligible = [];
+  for (const candidate of eligible) {
+    if (await isProvenOutdated(store, project, canvas, candidate.node, candidate.take, candidate.newerTakes, candidate.evidence)) {
+      nodes[candidate.index] = retainNode(candidate.node, candidate.prev);
+      retainedIds.add(candidate.node.id);
+      changed = true;
+    } else {
+      remaining.push(candidate);
+    }
+  }
+  if (remaining.length && retainedIds.size) {
+    const deps = withReferenceDependencies(canvas, project.entities);
+    const outgoingBySource = new Map<string, string[]>();
+    for (const edge of deps.edges) {
+      let targets = outgoingBySource.get(edge.source);
+      if (!targets) {
+        targets = [];
+        outgoingBySource.set(edge.source, targets);
+      }
+      targets.push(edge.target);
+    }
+    const remainingById = new Map(remaining.map(candidate => [candidate.node.id, candidate]));
+    const visited = new Set<string>(retainedIds);
+    const queue = [...retainedIds];
+    for (let i = 0; i < queue.length; i++) {
+      const targets = outgoingBySource.get(queue[i]);
+      if (!targets) continue;
+      for (const targetId of targets) {
+        if (visited.has(targetId)) continue;
+        visited.add(targetId);
+        const candidate = remainingById.get(targetId);
+        if (candidate) {
+          nodes[candidate.index] = retainNode(candidate.node, candidate.prev);
+          retainedIds.add(targetId);
+          changed = true;
+        }
+        queue.push(targetId);
+      }
+    }
+  }
+  return changed ? nodes : canvas.nodes;
+}
+
 export async function reconcileCanvasPatch(
   store: ProjectStore,
   projectId: string,
@@ -301,6 +456,7 @@ export async function reconcileCanvasPatch(
   mergedNodes: CanvasNode[] | undefined,
   canAccessProject: ProjectAccess,
   providers: ProviderService,
+  historyRestore = false,
 ) {
   const nextCanvas: CanvasDocument = {
     ...existing,
@@ -311,8 +467,14 @@ export async function reconcileCanvasPatch(
     ...(body.viewport !== undefined ? { viewport: body.viewport } : {}),
     ...(body.consistencyLock !== undefined ? { consistencyLock: body.consistencyLock } : {}),
   };
-  const nodes = mergedNodes !== undefined || body.edges !== undefined || body.consistencyLock !== undefined
-    ? await clearRevertedStale(store, projectId, nextCanvas, canAccessProject, providers)
+  const retained = mergedNodes !== undefined
+    ? await retainOutdatedWarnings(store, projectId, existing, nextCanvas, historyRestore)
+    : undefined;
+  const resolvedCanvas = retained !== undefined && retained !== nextCanvas.nodes
+    ? { ...nextCanvas, nodes: retained }
+    : nextCanvas;
+  const nodes = retained !== undefined || body.edges !== undefined || body.consistencyLock !== undefined
+    ? await clearRevertedStale(store, projectId, resolvedCanvas, canAccessProject, providers)
     : undefined;
   return {
     patch: {

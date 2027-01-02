@@ -55,6 +55,7 @@ import { extractVideoPosterFrame } from '../media/ffmpeg.ts';
 import { probeImageBufferDimensions, probeImageFileDimensions } from '../media/image-dimensions.ts';
 import { takeKey, takeUsage } from './analytics.ts';
 import { imageProvenance, storedAssetIndex, storedCanvas } from './asset-paths.ts';
+import { stampStaleCleanDigests } from '../workflows/node-status.ts';
 import { assetIndexDocument, PROJECT_SCHEMA_VERSION, ProjectSchemaError, readProjectFile } from './schema.ts';
 
 export { buildAssetUrl };
@@ -1026,15 +1027,13 @@ export class ProjectStore {
     if (patch.groups !== undefined && (!Array.isArray(patch.groups) || patch.groups.length !== groups?.length)) {
       throw new ProjectSchemaError('Invalid canvas groups. Use an empty array to clear groups.');
     }
-    const updated: CanvasDocument = attachCanvasRevision({
-      ...existing,
-      ...patch,
-      ...(groups !== undefined && { groups }),
-      schemaVersion: PROJECT_SCHEMA_VERSION,
-      id: existing.id,
-      projectId: project.id,
-      updatedAt: now,
-    });
+    const candidate: CanvasDocument = {
+      ...existing, ...patch, ...(groups !== undefined && { groups }),
+      schemaVersion: PROJECT_SCHEMA_VERSION, id: existing.id, projectId: project.id, updatedAt: now,
+    };
+    const stamp = patch.nodes !== undefined || patch.edges !== undefined || patch.consistencyLock !== undefined;
+    const nodes = stamp ? stampStaleCleanDigests(existing, candidate, project.aspectRatio, this.mediaBatches) : candidate.nodes;
+    const updated: CanvasDocument = attachCanvasRevision(nodes === candidate.nodes ? candidate : { ...candidate, nodes });
     if (patch.edges && !options?.preserveLipsyncConflicts) validateNewLipsyncConnections(updated, existing.edges);
 
     this.notifyWrite(project.id);

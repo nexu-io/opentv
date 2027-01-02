@@ -4,7 +4,7 @@ import { expiredVideoSubmission } from '../../shared/video-order-inputs.ts';
 import { refreshVideoRetry, restoreOrderFailure } from './restore-order-failure.ts';
 import { CanvasTransitionLedger, computeProtectedNodeIds, type CanvasTransitionKind } from './canvas-transitions.ts';
 import { recoveryWarning, nodeFailure, VideoOrderConfirmationError } from './failure-summary.ts';
-import { classifyNodeStatusPatch, finishUnstartedJob, retainOrderState, settledIdleStatus, staleErrorUpdates } from './node-status.ts';
+import { classifyNodeStatusPatch, finishUnstartedJob, retainOrderState, settledIdleStatus, staleErrorUpdates, tagServerPropagatedStale } from './node-status.ts';
 import { inputImageMessage, inputImageCode } from '../../shared/content-policy.ts';
 import { imageInputSnapshot, sameImageInputs } from '../../shared/rejected-image.ts';
 import type { ReferenceReview } from '../../shared/video-references.ts';
@@ -702,6 +702,7 @@ export class WorkflowExecutor {
     expectedJobId?: string | ((node: CanvasNode) => string),
     revision = new ExecutionRevision(),
     runId?: string,
+    onBefore?: (latest: CanvasDocument) => void,
   ): Promise<CanvasDocument> {
     const { canvas, meta } = await this.withCanvasWriteQueue(projectId, canvasId, async () => {
       let beforeRev: string | undefined;
@@ -723,6 +724,7 @@ export class WorkflowExecutor {
             if (owner && existing.data.lastJobId && existing.data.lastJobId !== owner) {
               return { patch: {}, meta: { updatedNode: null } };
             }
+            onBefore?.(latest);
             const resolvedStatus = typeof status === 'function' ? status(existing) : status;
             const extra = typeof patch === 'function' ? patch(existing) : patch;
             transitionKind = classifyNodeStatusPatch(extra);
@@ -871,48 +873,26 @@ export class WorkflowExecutor {
   }
 
   private async propagateDownstreamStale(
-    projectId: string,
-    canvas: CanvasDocument,
-    sourceNodeId: string,
-    reason: string,
-    revision = new ExecutionRevision(),
-    runId?: string,
+    projectId: string, canvas: CanvasDocument, sourceNodeId: string, reason: string,
+    revision = new ExecutionRevision(), runId?: string, beforeCanvas?: CanvasDocument,
   ): Promise<{ canvas: CanvasDocument; staleIds: string[] }> {
-    const preview = markDownstreamStale(
-      canvas.nodes,
-      canvas.edges,
-      [sourceNodeId],
-      reason,
-    );
-    if (preview.staleIds.length === 0) {
-      return { canvas, staleIds: [] };
-    }
-
+    const preview = markDownstreamStale(canvas.nodes, canvas.edges, [sourceNodeId], reason);
+    if (preview.staleIds.length === 0) return { canvas, staleIds: [] };
+    const projectAspectRatio = beforeCanvas ? (await this.store.getProject(projectId)).aspectRatio : undefined;
     const { canvas: updatedCanvas, meta: staleIds } = await this.withCanvasWriteQueue(
-      projectId,
-      canvas.id,
-      async () => {
+      projectId, canvas.id, async () => {
         let beforeRev: string | undefined;
         let markedIds: string[] = [];
         const result = await revision.write(expectedRevision =>
-          this.store.mutateCanvas(
-            projectId,
-            canvas.id,
-            (latestCanvas) => {
-              beforeRev = latestCanvas.revision;
-              const marked = markDownstreamStale(
-                latestCanvas.nodes,
-                latestCanvas.edges,
-                [sourceNodeId],
-                reason,
-              );
-              markedIds = marked.staleIds;
-              return {
-                patch: marked.staleIds.length > 0 ? { nodes: marked.nodes } : {},
-                meta: marked.staleIds,
-              };
-            },
-            {
+          this.store.mutateCanvas(projectId, canvas.id, (latestCanvas) => {
+            beforeRev = latestCanvas.revision;
+            const marked = markDownstreamStale(latestCanvas.nodes, latestCanvas.edges, [sourceNodeId], reason);
+            markedIds = marked.staleIds;
+            return {
+              patch: marked.staleIds.length > 0 ? { nodes: tagServerPropagatedStale(latestCanvas.nodes, marked, beforeCanvas, projectAspectRatio) } : {},
+              meta: marked.staleIds,
+            };
+          }, {
               expectedRevision,
               onCanvasCommit: (committed) => {
                 if (markedIds.length > 0) {
@@ -1688,10 +1668,12 @@ export class WorkflowExecutor {
       const { outputAssets, outputMetadataSource } = attached ?? await saveVideoOutputs(this.store, projectId, canvasId, nodeId, order.take,
         [{ buffer: buffer!, mimeType: 'video/mp4' }]);
       const recovery = videoRecovery(project, order, node, this.store.mediaBatches);
+      let beforeCanvas = canvas;
       canvas = await this.setNodeStatus(projectId, canvasId, nodeId,
         recovery.historyOnly ? existing => existing.data.status ?? 'idle' : 'completed',
-        existing => restoredVideoPatch(existing.data, order, outputAssets, outputMetadataSource, recovery), undefined, revision);
-      if (!recovery.historyOnly) canvas = (await this.propagateDownstreamStale(projectId, canvas, nodeId, '上游视频已更新', revision)).canvas;
+        existing => restoredVideoPatch(existing.data, order, outputAssets, outputMetadataSource, recovery), undefined, revision, undefined,
+        latest => { beforeCanvas = latest; });
+      if (!recovery.historyOnly) canvas = (await this.propagateDownstreamStale(projectId, canvas, nodeId, '上游视频已更新', revision, undefined, beforeCanvas)).canvas;
       emitEvent({ type: 'canvas:updated', projectId, canvasId, payload: { canvas } });
     }
     const saved = deliveredVideoTake(canvas, order, this.store.mediaBatches);
@@ -1943,11 +1925,11 @@ export class WorkflowExecutor {
     };
     let savedTakeCost = 0;
     let savedBatchTake = false;
-    let pendingStale = false;
+    let pendingStale = false, beforeOutputCanvas: CanvasDocument | undefined;
     const markOutputChanged = async (updated: CanvasDocument) => {
       pendingStale = false;
       const label = updated.nodes.find(n => n.id === nodeId)?.data.label || effectiveNode.type;
-      const result = await this.propagateDownstreamStale(project.id, updated, nodeId, `上游节点「${label}」已更新`, revision, runId);
+      const result = await this.propagateDownstreamStale(project.id, updated, nodeId, `上游节点「${label}」已更新`, revision, runId, beforeOutputCanvas);
       if (result.staleIds.length) emitEvent({
         type: 'canvas:updated', projectId: project.id, canvasId: updated.id, payload: { canvas: result.canvas },
       });
@@ -2116,7 +2098,8 @@ export class WorkflowExecutor {
         };
         const total = (job.totalCostUsd ?? 0) + (take.costUsd ?? 0);
         canvas = await this.setNodeStatus(project.id, canvas.id, nodeId, batch?.historyOnly ? existing => existing.data.status : 'running',
-          existing => batch?.historyOnly ? batch.recoveredTake(existing, take) : intermediateTake(existing, take, total), ownerJobId, revision, runId);
+          existing => batch?.historyOnly ? batch.recoveredTake(existing, take) : intermediateTake(existing, take, total), ownerJobId, revision, runId,
+          latest => { if (!batch?.historyOnly) beforeOutputCanvas ??= latest; });
         if (videoOrder && this.store.mediaBatches) deliveredVideoTake(canvas, videoOrder);
         succeededCount++;
         pendingStale = !batch?.historyOnly;
@@ -2921,6 +2904,7 @@ export class WorkflowExecutor {
           staleSince: undefined,
         }),
         ownerJobId, revision, runId,
+        latest => { if (!batch?.historyOnly) beforeOutputCanvas ??= latest; },
       );
       if (videoOrder && this.store.mediaBatches) deliveredVideoTake(canvas, videoOrder);
       batch?.committed(canvas);
@@ -3110,7 +3094,7 @@ export class WorkflowExecutor {
       nodeId,
       { activeTakeIndex: takeIndex },
     );
-    let ignoredStaleSeq = false;
+    let ignoredStaleSeq = false, beforeCanvas: CanvasDocument | undefined;
     const { canvas: updatedCanvas, meta: updatedNode } = await this.store.mutateCanvas<CanvasNode>(
       projectId,
       canvas.id,
@@ -3174,6 +3158,7 @@ export class WorkflowExecutor {
           reconcileAudioNodeModelUpdate(existing.data, dataPatch, models);
         }
         const nextNode = { ...existing, data: { ...existing.data, ...dataPatch } };
+        beforeCanvas = current;
         return {
           patch: { nodes: current.nodes.map(node => node.id === nodeId ? nextNode : node) },
           meta: nextNode,
@@ -3185,13 +3170,8 @@ export class WorkflowExecutor {
       return { node: updatedNode, canvas: updatedCanvas, ignored: true };
     }
     const nodeLabel = updatedNode.data.label || updatedNode.type;
-    const stalePropagated = await this.propagateDownstreamStale(
-      projectId,
-      updatedCanvas,
-      nodeId,
-      `上游节点「${nodeLabel}」已切换至版本 v${takeIndex + 1}`,
-      new ExecutionRevision(updatedCanvas.revision),
-    );
+    const stalePropagated = await this.propagateDownstreamStale(projectId, updatedCanvas, nodeId,
+      `上游节点「${nodeLabel}」已切换至版本 v${takeIndex + 1}`, new ExecutionRevision(updatedCanvas.revision), undefined, beforeCanvas);
     const nextCanvas = stalePropagated.canvas;
     const nextNode = nextCanvas.nodes.find((n) => n.id === nodeId) ?? updatedNode;
     emitEvent({

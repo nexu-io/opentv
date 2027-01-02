@@ -85,7 +85,7 @@ import {
   inspectLocalAgent,
   saveCustomAgent,
 } from './agents/discovery.ts';
-import { confirmRun, reconcileCanvasPatch, reviewRun } from './workflows/run-review.ts';
+import { confirmRun, reconcileCanvasPatch, reviewRun, tagServerPropagatedStale } from './workflows/run-review.ts';
 import type { RunConfirmation } from '../shared/run-review.ts';
 import { type ExpectedVideoSpecs, parseWorkflowScope } from '../shared/workflow-scope.ts';
 import { validFirstTurn, type CreateSessionInput, type UpdateAgentSessionPatch } from '../shared/agent-session-utils.ts';
@@ -1110,7 +1110,7 @@ export async function createServer(
         body,
         body.nodes !== undefined ? executor.mergeClientCanvasNodes(existing, body.nodes, body.historyRestore === true) : undefined,
         id => canReadProject(c, id),
-        providers,
+        providers, body.historyRestore === true,
       ),
       { expectedRevision, preserveLipsyncConflicts: body.preserveLipsyncConflicts === true },
     );
@@ -1993,7 +1993,7 @@ export async function createServer(
               staleReason,
             );
             return {
-              patch: marked.staleIds.length > 0 ? { nodes: marked.nodes } : {},
+              patch: marked.staleIds.length > 0 ? { nodes: tagServerPropagatedStale(latest.nodes, marked) } : {},
               meta: marked.staleIds,
             };
           });
