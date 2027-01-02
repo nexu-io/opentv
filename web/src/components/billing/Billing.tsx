@@ -455,6 +455,7 @@ function useWallet() {
     // Browser authorization can outlive the login POST and its local lock.
     if (!signedIn && loginInProgress(useAppStore.getState())) return;
     const entryId = createTrackingEntryId();
+    const entryOccurredAt = new Date().toISOString();
     const blocked = !wallet?.canRecharge || !scope || stale || workspaceConfirmationRequired;
     trackUiClick('pricing', 'top_up', {
       entry_id: entryId,
@@ -530,6 +531,8 @@ function useWallet() {
           clientOperationId,
           ...(previousOperationId ? { previousOperationId } : {}),
           locale,
+          entryId,
+          entryOccurredAt,
         }),
       });
       if (controller !== polling.current) {

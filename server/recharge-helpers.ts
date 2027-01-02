@@ -27,6 +27,8 @@ export const selectionSchema = z.object({
   clientOperationId: z.string().regex(UUID_RE).optional(),
   previousOperationId: z.string().regex(UUID_RE).optional(),
   locale: z.string().trim().min(1).max(32).optional(),
+  entryId: z.string().trim().min(1).max(128).optional(),
+  entryOccurredAt: z.string().datetime().optional(),
 }).strict();
 
 export const directRechargeResponseSchema = z.object({

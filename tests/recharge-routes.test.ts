@@ -163,8 +163,33 @@ test('direct checkout calls Cloud desktop-recharges with expected user header, s
   assert.equal(f.requests.length, 2);
 });
 
-test('console checkoutMode falls back to auth/intents with mode=intent', async t => {
+test('direct checkout forwards optional entryId and entryOccurredAt when provided', async t => {
+  const f = fixture(t, 'direct');
+  const entryId = '550e8400-e29b-41d4-a716-446655440099';
+  const entryOccurredAt = '2026-12-21T06:00:00.000Z';
+  const res = await f.open(20, 'A', {
+    clientOperationId: CLIENT_OP_1,
+    locale: 'zh-CN',
+    entryId,
+    entryOccurredAt,
+  });
+  assert.equal(res.status, 200);
+  const createReq = f.requests.splice(0)[2];
+  assert.deepEqual(await createReq.json(), {
+    amountUsd: '20',
+    clientOperationId: CLIENT_OP_1,
+    locale: 'zh-CN',
+    source: 'opentv',
+    entry: 'desktop_pricing',
+    entryId,
+    entryOccurredAt,
+  });
+});
+
+test('console checkoutMode falls back to auth/intents with mode=intent and OpenTV attribution query params', async t => {
   const f = fixture(t, 'console');
+  const explicitEntryId = '550e8400-e29b-41d4-a716-446655440100';
+  const explicitEntryAt = '2026-12-21T06:15:00.000Z';
   for (const amount of [20, 40, 100, 200, 400, 10, 123, 1000]) {
     const response = await f.open(amount);
     assert.equal(response.status, 200);
@@ -175,8 +200,35 @@ test('console checkoutMode falls back to auth/intents with mode=intent', async t
     const intent = calls[2];
     assert.equal(intent.url, OPENDESIGN_API_URL + '/api/v1/auth/intents');
     assert.equal(intent.headers.get('authorization'), 'Bearer mock-control');
-    assert.deepEqual(await intent.json(), { target: '/api-keys?workspaceId=A&billing=recharge&rechargeAmount=' + amount });
+    const body = await intent.json() as { target: string };
+    assert.ok(body.target.startsWith('/api-keys?'), `unexpected target: ${body.target}`);
+    const params = new URLSearchParams(body.target.slice('/api-keys?'.length));
+    assert.equal(params.get('workspaceId'), 'A');
+    assert.equal(params.get('billing'), 'recharge');
+    assert.equal(params.get('rechargeAmount'), String(amount));
+    assert.equal(params.get('od_origin'), 'opentv');
+    assert.equal(params.get('od_entry_source'), 'opentv_pricing_modal_recharge');
+    assert.ok(params.get('od_entry_id')?.trim(), 'expected generated od_entry_id');
+    assert.ok(Number.isFinite(Date.parse(params.get('od_entry_at') ?? '')), 'expected ISO od_entry_at');
+    assert.equal(params.get('utm_source'), 'opentv');
+    assert.equal(params.get('utm_medium'), 'desktop_app');
+    assert.equal(params.get('utm_campaign'), 'opentv_pricing');
+    assert.equal(params.get('utm_content'), 'pricing_modal_recharge');
   }
+
+  // Caller-supplied entryId and entryOccurredAt are preserved on the internal intent target.
+  const explicitRes = await f.open(100, 'A', {
+    entryId: explicitEntryId,
+    entryOccurredAt: explicitEntryAt,
+  });
+  assert.equal(explicitRes.status, 200);
+  const explicitIntent = f.requests.splice(0)[2];
+  const explicitBody = await explicitIntent.json() as { target: string };
+  const explicitParams = new URLSearchParams(explicitBody.target.slice('/api-keys?'.length));
+  assert.equal(explicitParams.get('od_entry_id'), explicitEntryId);
+  assert.equal(explicitParams.get('od_entry_at'), explicitEntryAt);
+  // External login URL keeps only intentId and never exposes marketing parameters.
+  assert.equal(rechargeIntentUrl('browser-id'), 'https://open-design.ai/cloud/login?intentId=browser-id');
 });
 
 test('blocks cross-site and cross-origin localhost write requests with 403 and non-JSON Content-Type with 415', async t => {
