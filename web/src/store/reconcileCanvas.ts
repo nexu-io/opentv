@@ -125,8 +125,34 @@ export function historyState({ nodes, edges, groups, fields }: CanvasHistorySnap
 }
 
 export function replayHistory(current: CanvasDocument, snapshot: CanvasHistorySnapshot) {
-  const { edit, inverse } = historyEdit(current, snapshot);
   const base = snapshot.recoveryBase;
+  if (base && !('name' in base) && snapshot.groupEdit?.copy) {
+    // A later edit may have given this card a new owner or connections.
+    // If removing it would erase that work, leave the entire copy alone.
+    const kept = new Set(snapshot.nodes.map(n => n.id));
+    const removed = base.nodes.filter(n => !kept.has(n.id));
+    if (removed.length) {
+      const ids = new Set(removed.map(n => n.id));
+      const written = groupOwners(snapshot.groupEdit.groups);
+      const live = groupOwners(current.groups);
+      const links = ({ edges }: CanvasHistorySnapshot) => edges.filter(e => ids.has(e.source) || ids.has(e.target));
+      if (!sameJson(removed, current.nodes.filter(n => ids.has(n.id))) ||
+          removed.some(n => written.get(n.id) !== live.get(n.id)) || !sameJson(links(base), links(current))) {
+        const state = historyState(current);
+        const inverse: CanvasHistorySnapshot = { ...state, recoveryBase: state };
+        return { edit: current, inverse };
+      }
+    }
+    // Merge only nodes and edges, then let the group rules restore membership
+    // and per-side padding against the merged graph.
+    const graph = ({ nodes, edges }: Pick<CanvasDocument, 'nodes' | 'edges'>) => ({ ...current, nodes, edges, groups: undefined });
+    const merged = reconcileCanvas(graph(current), graph(snapshot), graph(base));
+    const result = historyEdit(current, { ...snapshot, nodes: merged.nodes, edges: merged.edges });
+    result.inverse.recoveryBase = historyState(result.edit);
+    return result;
+  }
+
+  const { edit, inverse } = historyEdit(current, snapshot);
   if (!base) return { edit, inverse };
   if ('name' in base) {
     // Replay the difference between the conflict alternatives over the live canvas.

@@ -27,8 +27,9 @@ import { completeGroups, includesWholeGroup, normalizeGroups } from '@shared/can
 import type { GroupPlacement, Measurements } from '@shared/group-placement';
 import { canvasPersistence, matchesSavedCanvas } from './canvasPersistence';
 import type { CanvasDraft, DraftKey } from './canvasDrafts';
+import type { PaddingConflict, PaddingSource } from './canvasRecovery';
 import { watchCanvasCache, withoutCanvases } from './canvasCache';
-import { canvasUpdate, nodeSelectionChange, rememberCanvasBase } from './canvasBase';
+import { canvasUpdate, historyUpdate, nodeSelectionChange, rememberCanvasBase } from './canvasBase';
 import { groupHistory, historyEdit, remainingHistory, type CanvasHistorySnapshot } from './canvasHistory';
 import type { replayHistory } from './reconcileCanvas';
 import { canvasSaves as standaloneSaves, createCanvasSaves } from './canvasSaves';
@@ -749,7 +750,11 @@ export function confirmCanvasLeave() {
 export interface AppState extends ConfirmationState {
   canvasSaves: ReturnType<typeof createCanvasSaves>;
   confirmCanvasLeave: () => Promise<boolean>;
-  restoreCanvasDraft: (key: DraftKey, draft: CanvasDraft, expected: CanvasDocument, confirmGroupConflict?: () => boolean) => boolean;
+  restoreCanvasDraft: (
+    key: DraftKey, draft: CanvasDraft, expected: CanvasDocument,
+    confirmConflict?: (removesCards: boolean) => boolean,
+    choosePadding?: (changes: PaddingConflict[]) => PaddingSource[] | undefined,
+  ) => boolean;
   uiEvents: EventTarget;
   preferences: Preferences;
   startupHomePrompt: StartupHomePrompt;
@@ -1285,6 +1290,14 @@ function createAppStore(
     }
   });
 
+  function canvasSelection(state: AppState, key: string | null) {
+    return {
+      selectedNodeId: null, groupSelection: false, selectedNodeIds: [], selectedEdgeIds: [],
+      canUndo: !!key && !!state.historyPast[key]?.length,
+      canRedo: !!key && !!state.historyFuture[key]?.length,
+    };
+  }
+
   function stepHistory(undo: boolean) {
     const state = store.getState();
     const current = state.getActiveCanvas();
@@ -1294,20 +1307,17 @@ function createAppStore(
     const future = state.historyFuture[key] ?? [];
     const snapshot = undo ? past.at(-1) : future[0];
     if (!snapshot) return;
-
-    const { edit: restored, inverse } = snapshot.recoveryBase
+    const { edit, inverse } = snapshot.recoveryBase
       ? state.reconcileRecovery!(current, snapshot)
       : historyEdit(current, snapshot);
-    restored.updatedAt = new Date().toISOString();
-    const nextPast = undo ? remainingHistory(current, snapshot, past.slice(0, -1)) : [...past, inverse].slice(-50);
-    const nextFuture = undo ? [inverse, ...future].slice(0, 50) : remainingHistory(current, snapshot, future.slice(1));
-    store.setState({
-      ...canvasUpdate(state, key, restored),
-      historyPast: { ...state.historyPast, [key]: nextPast },
-      historyFuture: { ...state.historyFuture, [key]: nextFuture },
-      canUndo: nextPast.length > 0, canRedo: nextFuture.length > 0,
-      selectedEdgeIds: [],
-    });
+    // Retire a skipped edit without saving, rebasing older commands or offering its inverse.
+    const rest = undo ? past.slice(0, -1) : future.slice(1);
+    if (edit === current) return store.setState(historyUpdate(state, key, undo ? rest : past, undo ? future : rest));
+    const remaining = remainingHistory(current, snapshot, rest);
+    const history = historyUpdate(state, key, undo ? remaining : [...past, inverse].slice(-50),
+      undo ? [inverse, ...future].slice(0, 50) : remaining);
+    edit.updatedAt = new Date().toISOString();
+    store.setState({ ...canvasUpdate(state, key, edit), ...history, selectedEdgeIds: [] });
     void state.saveCanvas(current.projectId, current.id, false, true);
   }
 
@@ -1997,13 +2007,8 @@ function createAppStore(
           viewMode: 'canvas',
           canvases: { ...state.canvases, ...canvasMap },
           canvasMediaHealth: { ...state.canvasMediaHealth, [key]: uncheckedMediaHealth },
-          selectedNodeId: null,
-          groupSelection: false,
-          selectedNodeIds: [],
-          selectedEdgeIds: [],
+          ...canvasSelection(state, key),
           syncState: 'synced',
-          canUndo: (state.historyPast[key]?.length ?? 0) > 0,
-          canRedo: (state.historyFuture[key]?.length ?? 0) > 0,
         };
       });
       void get().refreshCanvasMediaHealth(projectId, targetCanvasId);
@@ -2054,12 +2059,7 @@ function createAppStore(
       openProjectIds: nextOpen,
       activeProjectId: nextActive,
       activeCanvasId: nextCanvasId,
-      selectedNodeId: null,
-      groupSelection: false,
-      selectedNodeIds: [],
-      selectedEdgeIds: [],
-      canUndo: nextKey ? (state.historyPast[nextKey]?.length ?? 0) > 0 : false,
-      canRedo: nextKey ? (state.historyFuture[nextKey]?.length ?? 0) > 0 : false,
+      ...canvasSelection(state, nextKey),
       viewMode: 'canvas',
     });
     return { wasActive, nextProjectId: nextActive, nextCanvasId };
@@ -2237,13 +2237,8 @@ function createAppStore(
           viewMode: opts?.preserveViewMode ? state.viewMode : 'canvas',
           canvases: { ...state.canvases, [key]: canvas },
           canvasMediaHealth: { ...state.canvasMediaHealth, [key]: uncheckedMediaHealth },
-          selectedNodeId: null,
-          groupSelection: false,
-          selectedNodeIds: [],
-          selectedEdgeIds: [],
+          ...canvasSelection(state, key),
           syncState: 'synced',
-          canUndo: (state.historyPast[key]?.length ?? 0) > 0,
-          canRedo: (state.historyFuture[key]?.length ?? 0) > 0,
         };
       });
       void get().refreshCanvasMediaHealth(projectId, canvasId);
@@ -2378,12 +2373,7 @@ function createAppStore(
       nodes: current!.nodes, edges: current!.edges, groups: current!.groups,
     });
     const nextPast = [...(historyPast[key] ?? []), snap].slice(-50);
-    set((state) => ({
-      historyPast: { ...state.historyPast, [key]: nextPast },
-      historyFuture: { ...state.historyFuture, [key]: [] },
-      canUndo: true,
-      canRedo: false,
-    }));
+    set(state => historyUpdate(state, key, nextPast, []));
   },
 
   undo: () => stepHistory(true),

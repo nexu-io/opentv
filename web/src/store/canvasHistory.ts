@@ -2,7 +2,15 @@ import { defaultPadding, normalizeGroups } from '../../../shared/canvas-groups.t
 import type { CanvasDocument, CanvasEdge, CanvasGroup, CanvasNode } from '@shared/types';
 import { markGridSplit, restoreGridSplit } from './gridSplitEdit';
 
+export interface EarlierResize {
+  id: string;
+  side: keyof typeof defaultPadding;
+  from: number;
+  to: number;
+}
+
 export interface CanvasHistorySnapshot {
+  earlierResizes?: EarlierResize[];
   recoveryBase?: Pick<CanvasHistorySnapshot, 'nodes' | 'edges' | 'groups' | 'fields'> | CanvasDocument;
   gridSplit?: { ids: string[]; action: 'remove' | 'restore' };
   groups?: CanvasDocument['groups'];
@@ -63,12 +71,10 @@ function restorePadding(before: CanvasGroup['padding'], written: CanvasGroup['pa
   for (const side of sides) {
     if (saved[side] === base[side]) next[side] = prev[side];
   }
-  const restored = !before && sides.every(side => next[side] === defaultPadding[side]) ? undefined : next;
   // If undo would not change any numeric margin, keep whether the live padding
   // is explicit or implicit so the frame stays anchored the same way.
-  const restoredMargins = restored ?? defaultPadding;
-  if (sides.every(side => restoredMargins[side] === saved[side])) return live;
-  return restored;
+  if (samePadding(next, saved)) return live;
+  return !before && samePadding(next, defaultPadding) ? undefined : next;
 }
 
 // A remote margin can equal the value written by an earlier group edit. Once a
@@ -133,18 +139,13 @@ export function restoreGroupEdit(current: CanvasDocument, snapshot: CanvasHistor
     }
     // Revert only fields that still have the value written by this command.
     if (edit && base && saved) {
-      for (const key of ['name', 'color', 'padding'] as const) {
-        if (key === 'padding') {
-          // Padding objects can list the same sides in a different order.
-          if (samePadding(base.padding, saved.padding)) next.padding = group.padding;
-          // A rename or other command that never changed padding must keep the
-          // live margins, including whether those margins are explicit or implicit.
-          else if (!samePadding(group.padding, base.padding)) {
-            next.padding = restorePadding(group.padding, base.padding, saved.padding);
-          }
-          continue;
-        }
-        if (JSON.stringify(base[key]) === JSON.stringify(saved[key])) Reflect.set(next, key, group[key]);
+      if (base.name === saved.name) next.name = group.name;
+      if (base.color === saved.color) next.color = group.color;
+      // A rename or other command that never changed padding must keep
+      // the live margins, including whether they are explicit or implicit.
+      if (samePadding(base.padding, saved.padding)) next.padding = group.padding;
+      else if (!samePadding(group.padding, base.padding)) {
+        next.padding = restorePadding(group.padding, base.padding, saved.padding);
       }
     }
     return [next];

@@ -1,15 +1,14 @@
 import { desktopCanvasDrafts } from '../host';
 import {
-  decodeDraft, historyDepth, maxDraftBytes as maxBytes, draftRetention as retention, maxDrafts, validGraph, type CanvasDraft, type DraftKey,
+  decodeDraft, historyDepth, maxDraftBytes as maxBytes, draftRetention as retention, maxDrafts, type CanvasDraft, type DraftKey,
 } from '../../../shared/canvas-drafts.ts';
 export { draftScope, draftMatches, decodeDraft, type CanvasDraft, type DraftKey } from '../../../shared/canvas-drafts.ts';
 import { localPreferences, type Preferences } from './preferences';
-import { normalizeGroups } from '../../../shared/canvas-groups.ts';
-import { historyState, reconcileWithConflicts } from './reconcileCanvas';
-import { recoveryFields } from './canvasHistory';
+export { recoverDraft, recoveryHistory } from './canvasRecovery';
 import { sameJson } from './sameJson';
+import { defaultPadding } from '../../../shared/canvas-groups.ts';
 import type { CanvasDocument } from '@shared/types';
-import type { CanvasHistorySnapshot } from './useAppStore';
+import type { CanvasHistorySnapshot, EarlierResize } from './canvasHistory';
 
 // A PUT can commit before its ACK reaches the renderer. Only the server's
 // write metadata may differ. In particular, revision alone omits viewport.
@@ -18,6 +17,36 @@ export function draftAlreadySaved(draft: CanvasDocument, saved: CanvasDocument) 
 }
 
 const snapshots = new WeakMap<CanvasHistorySnapshot, string>();
+
+// Retain only the changed sides of explicit resizes that would otherwise
+// fall outside the draft. These are comparisons, not extra Undo commands.
+function omittedResizes(steps: CanvasHistorySnapshot[]) {
+  const changes = new Map<string, EarlierResize>();
+  for (const step of steps) {
+    const edit = step.groupEdit;
+    if (!edit || edit.copy || !Array.isArray(step.groups) || !Array.isArray(edit.groups) || !Array.isArray(edit.moved)) continue;
+    // groupHistory can record cloned positions even if no card moved.
+    if (edit.moved.length) {
+      const positions = new Map(step.nodes.map(n => [n.id, n.position]));
+      if (edit.moved.some(n => !n || !sameJson(positions.get(n.id), n.position))) continue;
+    }
+    const previous = new Map(step.groups.map(g => [g?.id, g]));
+    for (const group of edit.groups) {
+      const before = previous.get(group?.id);
+      if (!group || !before || !sameJson(before.nodeIds, group.nodeIds)) continue;
+      for (const side of ['left', 'top', 'right', 'bottom'] as const) {
+        const from = (before.padding ?? defaultPadding)[side];
+        const to = (group.padding ?? defaultPadding)[side];
+        if (from === to) continue;
+        const key = side + ':' + group.id;
+        const last = changes.get(key);
+        // Combine successive resizes only when their endpoints agree.
+        changes.set(key, { id: group.id, side, from: last?.to === from ? last.from : from, to });
+      }
+    }
+  }
+  return [...changes.values()];
+}
 
 // History snapshots are immutable. Avoid serializing the same large graph
 // on every keystroke. Prefer the current document over its base and history.
@@ -46,84 +75,16 @@ export function encodeDraft(canvas: CanvasDocument, past: CanvasHistorySnapshot[
   }
   const undo = recent(past.slice(-historyDepth).reverse()).reverse();
   const redo = recent(future.slice(0, historyDepth));
+  const trimmed = past.length - undo.length;
+  if (!before && !canvas.revision && trimmed && past.slice(trimmed).some(s => s.groupEdit?.copy) && !past[trimmed].earlierResizes) {
+    const changes = omittedResizes(past.slice(0, trimmed));
+    if (changes.length) {
+      const extra = ',"earlierResizes":' + JSON.stringify(changes);
+      // Keep the cached snapshot immutable. Never displace a retained step.
+      if (fits(extra)) undo[0] = undo[0].slice(0, -1) + extra + '}';
+    }
+  }
   return '{"canvas":' + doc + before + ',"past":[' + undo.join(',') + '],"future":[' + redo.join(',') + ']}';
-}
-
-export function recoveryHistory(current: CanvasDocument, recoveryBase: CanvasDocument) {
-  return [{
-    recoveryBase, nodes: current.nodes, edges: current.edges,
-    ...(current.groups && { groups: current.groups }), fields: recoveryFields(current),
-  }];
-}
-
-export function recoverDraft(raw: CanvasDraft, current: CanvasDocument) {
-  const base = raw.base && repairGroups(raw.base);
-  // On conflict, replay no deletion for a damaged group. Its latest members
-  // may exist only in the remote document, outside the draft's node set.
-  const fallback = base && raw.canvas.revision !== current.revision ? base.groups : current.groups;
-  const canvas = repairGroups(raw.canvas, fallback);
-  function repairHistory(items: CanvasHistorySnapshot[], undo: boolean) {
-    if (!items.every(validGroupEdit)) return [];
-    const legacy = items.some(item => item.fields && item.recoveryBase === undefined);
-    const repaired: CanvasHistorySnapshot[] = [];
-    // Walk outwards from the draft. Only the immediate neighbour describes
-    // the other end of a step. Ordinary snapshots omit canvas-level fields.
-    let previous: CanvasHistorySnapshot = { ...canvas, fields: recoveryFields(canvas) };
-    for (const entry of undo ? [...items].reverse() : items) {
-      const item = repairGroups(entry, current.groups);
-      if (item.fields !== undefined && (typeof item.fields?.name !== 'string' || item.groupEdit)) break;
-      const recorded = item.recoveryBase;
-      if (recorded !== undefined) {
-        if (!validGraph(recorded)) break;
-        const fields = 'name' in recorded ? recorded : recorded.fields;
-        if (item.fields && typeof fields?.name !== 'string') break;
-        // Inheriting later groups here would make Undo treat them as deletions.
-        repaired.push({ ...item, recoveryBase: repairGroups(recorded) });
-      } else if (legacy && !item.groupEdit) {
-        if (item.fields && !previous.fields) break;
-        repaired.push({ ...item, recoveryBase: historyState(previous) });
-      } else repaired.push(item);
-      previous = item;
-    }
-    return undo ? repaired.reverse() : repaired;
-  }
-  const draft = {
-    ...raw,
-    canvas,
-    base,
-    past: repairHistory(raw.past, true),
-    future: repairHistory(raw.future, false),
-  };
-  if (draft.canvas.revision === current.revision) {
-    // The revision omits viewport changes saved by other editors.
-    const before = draft.base?.viewport;
-    const local = draft.canvas.viewport;
-    if (draft.base && before?.x === local?.x && before?.y === local?.y && before?.zoom === local?.zoom) {
-      return { ...draft, canvas: { ...draft.canvas, viewport: current.viewport } };
-    }
-    return draft;
-  }
-  // A background job may have added outputs since the crash. Avoid replaying
-  // old undo entries across revisions. Undo only the changes made by recovery.
-  const result = draft.base ? reconcileWithConflicts(draft.canvas, current, draft.base) :
-    { canvas: { ...draft.canvas, revision: current.revision } };
-  return { ...result, past: recoveryHistory(current, result.canvas), future: [] };
-}
-
-// Only an explicit empty array means "ungroup all". Wait for the disk snapshot
-// before repairing damage so valid local groups and unrelated saved groups survive.
-function repairGroups<T extends CanvasHistorySnapshot>(graph: T, saved?: CanvasDocument['groups']): T {
-  if (graph.groups === undefined && !saved?.length) return graph;
-  const groups = normalizeGroups(graph.groups, graph.nodes);
-  const intact = Array.isArray(graph.groups) && graph.groups.length === groups.length;
-  return { ...graph, groups: intact || !saved?.length ? groups : normalizeGroups([...groups, ...saved], graph.nodes) };
-}
-
-function validGroupEdit({ groupEdit, nodes }: CanvasHistorySnapshot) {
-  if (groupEdit === undefined) return true;
-  return Array.isArray(groupEdit?.groups) && normalizeGroups(groupEdit.groups, nodes).length === groupEdit.groups.length &&
-    Array.isArray(groupEdit.moved) && groupEdit.moved.every(n => typeof n?.id === 'string' &&
-      Number.isFinite(n.position?.x) && Number.isFinite(n.position?.y));
 }
 
 let connection: Promise<IDBDatabase> | undefined;

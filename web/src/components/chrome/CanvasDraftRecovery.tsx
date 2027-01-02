@@ -7,6 +7,9 @@ import { api } from '../../api/client';
 import { PortalContainer } from '../../productRoot';
 import { buildWorkspacePath } from '../../router/paths';
 import { availableDrafts, claimDraft, draftAlreadySaved, draftMatches, draftScope, readDraft, discardOrphan, type CanvasDraft, type DraftKey } from '../../store/canvasDrafts';
+import { loadDraftRecovery } from '../../store/canvasPersistence';
+import type { PaddingConflict, PaddingSource } from '../../store/canvasRecovery';
+import { sameJson } from '../../store/sameJson';
 import { useAppStore } from '../../store/useAppStore';
 import { useI18n } from '../../store/useI18n';
 
@@ -21,6 +24,9 @@ export function CanvasDraftRecovery() {
   const restore = useAppStore(s => s.restoreCanvasDraft);
   const pushToast = useAppStore(s => s.pushToast);
   const [offer, setOffer] = useState<{ key: DraftKey; draft: CanvasDraft }>();
+  const [layout, setLayout] = useState<{
+    current: typeof current; conflicts: PaddingConflict[]; choices: (PaddingSource | undefined)[];
+  }>();
   const pending = useRef(false);
   const [busy, setBusy] = useState(false);
   const [dismissed, setDismissed] = useState<string>();
@@ -30,6 +36,7 @@ export function CanvasDraftRecovery() {
 
   useEffect(() => {
     setOffer(undefined);
+    setLayout(undefined);
     if (!scope || !eligible) return;
     const lookup = new AbortController();
     async function findDraft(account: string) {
@@ -70,6 +77,7 @@ export function CanvasDraftRecovery() {
   const { key, draft } = offer;
   if (!home && (!current || !draftMatches(key, scope, project.rootDir, current))) return null;
   const conflict = current?.revision !== draft.canvas.revision;
+  const review = current && current === layout?.current ? layout : undefined;
   const dismiss = () => setDismissed(location.key);
   async function decide(discard: boolean) {
     if (pending.current) return;
@@ -82,10 +90,19 @@ export function CanvasDraftRecovery() {
       }
       if (discard) await discardOrphan(key);
       else if (current) {
+        await loadDraftRecovery();
         let cancelled = false;
-        const claimed = await claimDraft(key, latest => restore(key, latest, current, () => {
-          cancelled = !window.confirm(copy.restoreGroupConflict);
+        const claimed = await claimDraft(key, latest => restore(key, latest, current, removesCards => {
+          cancelled = !window.confirm(removesCards ? copy.restoreMissingCards : copy.restoreGroupConflict);
           return !cancelled;
+        }, conflicts => {
+          // The draft may have changed while the lock was released.
+          if (review && sameJson(conflicts, review.conflicts) && review.choices.every(choice => choice !== undefined)) {
+            return review.choices;
+          }
+          cancelled = true;
+          setLayout({ current, conflicts, choices: conflicts.map(() => undefined) });
+          return undefined;
         }));
         if (cancelled) return;
         if (!claimed) pushToast(copy.blocked, 'error');
@@ -112,17 +129,48 @@ export function CanvasDraftRecovery() {
             <div className="otv-modal-body otv-confirm-body">
               <strong style={{ overflowWrap: 'anywhere' }}>{project.name} / {draft.canvas.name}</strong>
               <Dialog.Description className="otv-confirm-description">
-                {home ? copy.home : conflict ? (draft.base ? copy.conflict : copy.replace) : copy.same}
+                {review ? copy.paddingConflict : home ? copy.home : conflict ? (draft.base ? copy.conflict : copy.replace) : copy.same}
               </Dialog.Description>
+              {review && (
+                <table className="otv-confirm-description">
+                  <thead>
+                    <tr>
+                      <th scope="col" style={{ textAlign: 'left' }}>{copy.padding}</th>
+                      <th scope="col">{copy.saved}</th>
+                      <th scope="col">{copy.draft}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {review.conflicts.map((change, i) => (
+                      <tr key={i}>
+                        <th scope="row" style={{ textAlign: 'left' }}>{change.name || change.id} · {copy.side[change.side]}</th>
+                        {(['saved', 'draft'] as const).map(source => (
+                          <td key={source} style={{ whiteSpace: 'nowrap', textAlign: 'center' }}>
+                            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--od-space-4)' }}>
+                              <input type="radio" name={`padding-${i}`} value={source} disabled={busy}
+                                aria-label={`${change.name || change.id} · ${copy.side[change.side]} · ${copy[source]} ${change[source]}`}
+                                checked={review.choices[i] === source}
+                                onChange={() => setLayout({ ...review, choices: review.choices.map((v, j) => j === i ? source : v) })} />
+                              {change[source]}
+                            </label>
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
             </div>
             <div className="otv-modal-footer">
               <Button type="button" variant="secondary" size="sm" disabled={busy} onClick={dismiss}>{copy.later}</Button>
-              {!home && (
+              {!review && !home && (
                 <Button type="button" variant="ghost" size="sm" data-testid="canvas-draft-discard"
                   disabled={busy} onClick={() => void decide(true)}>{copy.discard}</Button>
               )}
               <Button type="button" variant="primary" size="sm" data-testid={home ? 'canvas-draft-open' : 'canvas-draft-restore'}
-                disabled={busy} onClick={() => void decide(false)}>{home ? copy.open : copy.restore}</Button>
+                disabled={busy || review?.choices.includes(undefined)} onClick={() => void decide(false)}>
+                {home ? copy.open : copy.restore}
+              </Button>
             </div>
           </Dialog.Popup>
         </Dialog.Viewport>

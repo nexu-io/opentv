@@ -1,6 +1,6 @@
 import type { CanvasDocument } from '@shared/types';
 import { includesWholeGroup } from '../../../shared/canvas-groups.ts';
-import type { AppState } from './useAppStore';
+import type { AppState, CanvasHistorySnapshot } from './useAppStore';
 
 export function nodeSelectionChange(state: AppState, canvas: CanvasDocument | undefined, ids: string[], fromGroup: boolean) {
   const valid = canvas && new Set(canvas.nodes.map(n => n.id));
@@ -20,6 +20,15 @@ export function canvasUpdate(state: AppState, key: string, canvas: CanvasDocumen
   return {
     canvases: { ...state.canvases, [key]: canvas },
     ...(active && state.selectedNodeIds.length && nodeSelectionChange(state, canvas, state.selectedNodeIds, state.groupSelection)),
+  };
+}
+
+// Always publish both stacks and their availability together for the active canvas.
+export function historyUpdate(state: AppState, key: string, past: CanvasHistorySnapshot[], future: CanvasHistorySnapshot[]) {
+  return {
+    historyPast: { ...state.historyPast, [key]: past },
+    historyFuture: { ...state.historyFuture, [key]: future },
+    canUndo: past.length > 0, canRedo: future.length > 0,
   };
 }
 

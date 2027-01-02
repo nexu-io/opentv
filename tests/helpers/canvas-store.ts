@@ -16,7 +16,8 @@ export async function loadCanvasStore(t: TestContext) {
     window: { confirm: () => true, matchMedia: () => ({ matches: false }), setTimeout() {}, clearTimeout() {} },
   });
   const { useAppStore, initializeStore, loadCanvasClipboard } = await server.ssrLoadModule('/src/store/useAppStore.ts');
-  await loadCanvasClipboard();
+  const { loadDraftRecovery } = await server.ssrLoadModule('/src/store/canvasPersistence.ts');
+  await Promise.all([loadCanvasClipboard(), loadDraftRecovery()]);
   session = initializeStore({ get: () => null, set() {} });
   const { api, ApiError } = await server.ssrLoadModule('/src/api/client.ts');
   const { canvasSaves } = await server.ssrLoadModule('/src/store/canvasSaves.ts');
