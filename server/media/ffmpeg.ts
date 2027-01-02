@@ -189,15 +189,15 @@ function clipSpan(
   const ts = c.trimStartSec ?? 0, t0 = Math.max(0, ts);
   const tr = c.trimEndSec !== undefined && c.trimEndSec > 0 ? Math.max(0.2, c.trimEndSec - ts) : undefined;
   const req = tr !== undefined ? tr / s : c.durationSec && c.durationSec > 0 ? c.durationSec : undefined;
+  if (st && tr === undefined && req !== undefined && req < 1 / st.f) return [1 / st.f, 1 / st.f, 1]; // Avoid audio-only segments.
   const pic = p && (p.videoDurationSec && p.videoDurationSec > 0 ? p.videoDurationSec : p.durationSec);
   if (!pic || !(pic > 0)) return req !== undefined ? [req, req, undefined] : undefined;
   let v = Math.min(Math.max(0, pic + (p.videoStartSec ?? 0) - t0) / s, req ?? Infinity), a = v, n: number | undefined;
   const ad = streamEnd(p.audioDurationSec, p.audioStartSec, p.durationSec);
   const kt = keep && p.hasAudio && c.muted !== true && !hasTr && (tr !== undefined || nonFinal);
   if (kt && ad > 0) {
-    const cd = Math.min(Math.max(0, ad - t0) / s, req ?? Infinity);
-    if (tr !== undefined) v = Math.max(v, cd);
-    a = Math.max(v, cd);
+    a = Math.max(v, Math.min(Math.max(0, ad - t0) / s, req ?? Infinity));
+    if (tr !== undefined) v = a;
   }
   // Round cumulative cuts so fractional holds carry over instead of drifting.
   if (st && a > 0 && (tr !== undefined || (kt && a > v + 0.002))) {

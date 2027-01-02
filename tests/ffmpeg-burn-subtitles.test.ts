@@ -108,6 +108,24 @@ test('stitch burns timed Chinese cues with a white fill and black outline, prese
     assert.ok(multi.bottom - multi.top > 1.5 * (single.bottom - single.top));
   });
 
+test('a muted sub-frame opener allows burning captions and a failed replacement preserves both files',
+  { skip: !canBurn }, async () => {
+    const outputPath = path.join(dir, 'subframe.mp4');
+    const opener = { path: clip, durationSec: 0.0001, muted: true };
+    const result = await stitchClips({
+      width, height, fps, outputPath, burnSubtitles: true,
+      clips: [opener, { path: clip }], subtitles: [{ startSec: 0.5, endSec: 1, text: 'Later' }],
+    });
+    assert.equal((await textPixels(outputPath, 0.25)).white, 0);
+    assert.ok((await textPixels(outputPath, 0.75)).white > 50);
+    const movie = await readFile(outputPath), captions = await readFile(result.srtPath!);
+    await assert.rejects(stitchClips({
+      width, height, fps, outputPath, clips: [opener, { path: voice }], subtitles: cues,
+    }), /no video stream/);
+    assert.deepEqual(await readFile(outputPath), movie);
+    assert.deepEqual(await readFile(result.srtPath!), captions);
+  });
+
 test('an incoming fade starts at the cut and leaves the final caption in the movie and sidecar',
   { skip: !canBurn }, async () => {
     const outputPath = path.join(dir, 'fade.mp4');
