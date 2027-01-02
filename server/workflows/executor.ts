@@ -32,7 +32,7 @@ import { captureEnding, filmSequence, noteEnding, priorState, productionSequence
 import type { TakeReviewer } from '../remake/take-observer.ts';
 import { reviewKeyframes, type FrameReview } from '../remake/keyframe-review.ts';
 import { ExecutionReceipt, ExecutionRevision, isGuarded, type ExecutionOptions } from './execution-guard.ts';
-import { clearFailedVideoReceipt, finishInterruptedBatch, finishRecoveredBatch } from './receipt-protection.ts';
+import { checkWorkflowReceipt, clearFailedVideoReceipt, finishInterruptedBatch, finishRecoveredBatch, reconcileReplacement } from './receipt-protection.ts';
 import { MediaNodeBusyError, MissingProviderCredentialsError, pendingVideoStopsQueue, VideoPendingError } from '../providers/errors.ts';
 import { videoConfirmation, deliveryOrder, editReplacement, isVideoEditOrder, outstandingVideoOrder, recoveringJobId, restoreOnlyVideoOrder, videoOrderInputKey, videoOrderInputsChanged } from './video-orders.ts';
 import { consumedMediaItems } from './consumed-media.ts';
@@ -1997,6 +1997,7 @@ export class WorkflowExecutor {
         const reserved = releaseVideo || options.videoReservations?.has(nodeId);
         if (order && this.store.mediaBatches && !reserved) throw new MediaNodeBusyError();
         if (reserved && (!order || order.batch?.replaces)) await finishInterruptedBatch(latest, receipt, canvas.id, nodeId);
+        if (guarded && !reserved && !order) await reconcileReplacement(this.store, latest, receipt, canvas.id, nodeId);
         if (outstanding && order?.id !== outstanding.id) {
           throw new NodeValidationError('Video order changed. Check Jobs again. / 视频订单已变化，请重新核对任务队列。');
         }
@@ -3520,14 +3521,7 @@ export class WorkflowExecutor {
         throw new NodeValidationError(`Node is outside the authorized scope: ${id}`);
       }
       if (guarded) {
-        const key = options.idempotencyKey?.trim();
-        const order = deliveryOrder(project, initialCanvas.id, id, this.store.mediaBatches);
-        // A replacement can be accepted before the original receipt is closed.
-        // Defer its check until the per-node lock protects receipt reconciliation.
-        if (order?.batch?.replaces && order.taskId) continue;
-        const last = this.store.mediaBatches && !order ? project.videoOrders?.findLast(o => o.canvasId === initialCanvas.id && o.nodeId === id) : undefined;
-        await new ExecutionReceipt(project.rootDir, initialCanvas.id, id, key ? `${key}:${id}` : undefined)
-          .check(imageStates.get(id)?.receiptJob ?? recoveringJobId(order) ?? (last?.batch ? last.jobId : undefined), Boolean(order?.batch));
+        await checkWorkflowReceipt(this.store, project, initialCanvas, id, options.idempotencyKey?.trim(), imageStates.get(id)?.receiptJob);
       }
     }
     const scheduled = isAdaptation && !guarded && project.adaptationMeta && this.providers.reviewVideo
