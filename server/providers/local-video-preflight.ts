@@ -121,8 +121,8 @@ function modelOptions(node: unknown, key: string) {
     // ComfyUI and FreeVideo dropdowns often include a blank placeholder.
     // That entry is not a checkpoint, and it should not hide the rest of the list.
     const listed = choices.filter(value => value.trim());
-    // An empty list still means the loader advertised no checkpoints.
-    if (listed.length || !choices.length) return { choices: listed };
+    // A list of only blank entries still means the loader advertised no checkpoints.
+    return { choices: listed };
   }
 }
 

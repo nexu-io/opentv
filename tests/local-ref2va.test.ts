@@ -147,6 +147,28 @@ for (const engine of ['comfyui', 'freevideo']) {
     assert.equal(node.inputs.model, builtIn);
   });
 
+  for (const choices of [[''], ['  ']]) {
+    const label = choices[0] === '' ? 'blank' : 'whitespace';
+    test(engine + ' stops before upload when the only shared-image dropdown is ' + label, async t => {
+      const { run, calls } = await fixture(t, engine, {
+        FreeVideoGenerate: generator({ ...shared, model: [choices] }),
+      });
+      await assert.rejects(run(builtIn), { code: 'local_video_engine_not_ready' });
+      assert.deepEqual(calls, ['/object_info']);
+    });
+  }
+
+  for (const reversed of [false, true]) {
+    const incompleteExcluded = { MiniMaxH3Generate: { output: ['VIDEO'], input: { required: { model: [['other']] } } } };
+    const promptNode = { FreeVideoGenerate: generator({ model: [['MiniMax-H3-Ref2VA']], prompt: ['STRING'] }) };
+    const nodes = reversed ? { ...promptNode, ...incompleteExcluded } : { ...incompleteExcluded, ...promptNode };
+    test(engine + ' rejects an incomplete excluded dropdown beside a prompt-only generator' + (reversed ? ' (reversed)' : ''), async t => {
+      const { run, calls } = await fixture(t, engine, nodes, [], 'FreeVideoGenerate');
+      await assert.rejects(run(builtIn), { code: 'local_video_invalid_request' });
+      assert.deepEqual(calls, ['/object_info']);
+    });
+  }
+
   for (const id of aliases) {
     test(engine + ' requires both sockets for a registered ' + id + ' model', async t => {
       const { run, calls } = await fixture(t, engine, {
