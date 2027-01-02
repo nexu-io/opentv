@@ -77,6 +77,34 @@ for (const engine of ['comfyui', 'freevideo']) {
     });
   }
 
+  const wrongModel = { FreeVideoGenerate: generator({ ...shared, model: [['MiniMax-H3-FL2VA']] }) };
+  const promptOnly = { FreeVideoMiniMaxH3: generator({ prompt: ['STRING'] }) };
+  for (const reversed of [false, true]) {
+    const nodes = reversed ? { ...promptOnly, ...wrongModel } : { ...wrongModel, ...promptOnly };
+    const order = reversed ? 'prompt-only first' : 'checkpoint first';
+    test(engine + ' rejects a prompt-only Ref2VA fallback with ' + order, async t => {
+      const { run, calls } = await fixture(t, engine, nodes, [], 'FreeVideoMiniMaxH3');
+      const code = reversed ? 'local_video_invalid_request' : 'local_video_engine_not_ready';
+      await assert.rejects(run(builtIn), { code });
+      assert.deepEqual(calls, ['/object_info']);
+    });
+
+    for (const slot of ['first_frame', 'reference_image']) {
+      test(engine + ' keeps a later Ref2VA ' + slot + ' fallback with ' + order, async t => {
+        const { run, calls, prompts } = await fixture(t, engine, {
+          ...nodes, MiniMaxH3Generate: generator({ [slot]: ['IMAGE'], model: ['STRING'] }),
+        });
+        await run(builtIn);
+        assert.deepEqual(calls, ['/object_info', 'dispatch', '/upload/image', '/prompt', '/history/job', '/view']);
+        const node = Object.values(prompts[0]).find(n => n.class_type === 'MiniMaxH3Generate');
+        assert.ok(node);
+        assert.equal(node.inputs.model, builtIn);
+        assert.deepEqual(node.inputs[slot], ['1', 0]);
+        assert.equal(Object.hasOwn(node.inputs, slot === 'first_frame' ? 'reference_image' : 'first_frame'), false);
+      });
+    }
+  }
+
   test(engine + ' stops before upload when the only shared-image dropdown excludes Ref2VA', async t => {
     const { run, calls } = await fixture(t, engine, {
       FreeVideoGenerate: generator({ reference_image: ['IMAGE'], model: [['other']] }),
