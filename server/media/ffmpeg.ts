@@ -161,8 +161,7 @@ export function buildSrtFromShots(
     if (shot.lines) {
       for (const line of shot.lines) {
         const startSec = cursor + Math.max(0, line.startSec);
-        const endSec = cursor + Math.min(dur, line.endSec);
-        if (Math.round(endSec * 1000) > Math.round(startSec * 1000)) cues.push({ startSec, endSec, text: line.text });
+        cues.push({ startSec, endSec: cursor + Math.min(dur, line.endSec), text: line.text });
       }
       cursor += dur;
       continue;
@@ -175,8 +174,8 @@ export function buildSrtFromShots(
     }
     cursor += dur;
   }
-  // Timed dialogue can be as short as 350 ms. Padding it can cross the next line or cut.
-  return serializeSrt(cues, 0);
+  // Timed dialogue can be as short as 350 ms and padding it can cross the next line or cut. Drop only cues that round to 0 ms.
+  return serializeSrt(cues.filter(c => Math.round(c.endSec * 1000) > Math.round(c.startSec * 1000)), 0);
 }
 
 const streamEnd = (d?: number, o?: number, fb = 0) => d && d > 0 ? d + (o ?? 0) : fb;
@@ -561,6 +560,7 @@ export async function stitchClips(options: StitchOptions): Promise<StitchResult>
         args.push('-af', af.join(','), '-map', '0:v:0', '-map', '0:a:0');
       } else { args.push('-map', '0:v:0', '-map', '1:a:0'); if (!fr) args.push('-shortest'); }
       await enc([...args, ...vArgs, '-pix_fmt', 'yuv420p', ...aacArgs, seg]);
+      if (!(await probeMedia(seg, options.signal)).hasVideo) throw new Error(`Clip ${i + 1} is too short to contain a video frame. No output files were changed.`);
       segs.push(seg);
     }
     options.onProgress?.(75);

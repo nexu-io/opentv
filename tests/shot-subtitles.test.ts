@@ -47,3 +47,21 @@ test('advances by the trimmed video span while retaining the still-image minimum
     '2\n00:00:00,250 --> 00:00:00,750\nStill\n\n' +
     '3\n00:00:00,750 --> 00:00:01,600\nNext\n');
 });
+
+test('drops captions that round to zero milliseconds without shifting later ones', async () => {
+  const video = path.resolve('source.mp4');
+  const probe = { durationSec: 2, width: 160, height: 90, hasAudio: false, hasVideo: true, sizeBytes: 1 };
+  const trimmed = { path: video, trimStartSec: 1, trimEndSec: 1.25 };
+  const tiny = { path: video, durationSec: 0.0001 };
+  const next = { path: 'next.png', durationSec: 1 };
+  const build = (clips: Parameters<typeof buildEditorSrt>[1], shots: Parameters<typeof buildEditorSrt>[0]) =>
+    buildEditorSrt(shots, clips, undefined, new Map([[video, probe]]), { fps: 24 });
+  const first = '1\n00:00:00,000 --> 00:00:00,250\nVideo\n';
+  const last = '2\n00:00:00,250 --> 00:00:01,100\nNext\n';
+
+  assert.equal(await build([trimmed, tiny, next], [{ dialogue: 'Video' }, { dialogue: 'Tiny' }, { dialogue: 'Next' }]), first + '\n' + last);
+  assert.equal(await build([trimmed, tiny, tiny, next], [{ dialogue: 'Video' }, { scene: 'Tiny' }, { scene: 'Tiny' }, { dialogue: 'Next' }]), first + '\n' + last);
+  assert.equal(await build([tiny, next], [{ dialogue: 'Tiny' }, { dialogue: 'Next' }]), '1\n00:00:00,000 --> 00:00:00,850\nNext\n');
+  assert.equal(await build([trimmed, tiny], [{ dialogue: 'Video' }, { dialogue: 'Tiny' }]), first);
+  assert.equal(await build([tiny, tiny], [{ dialogue: 'Tiny' }, { dialogue: 'Tiny' }]), '');
+});

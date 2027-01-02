@@ -259,6 +259,27 @@ test('cancellation and failed movie replacement restore the original pair and pe
   assert.equal(existsSync(srtPath), false);
 });
 
+test('a clip without a picture keeps the previous movie and subtitles', { skip: missingTools }, async () => {
+  const { outputPath, srtPath } = await replace('pictureless', { subtitles: cues });
+  assert.ok(srtPath);
+  const movie = await readFile(outputPath);
+  const srt = await readFile(srtPath);
+  const [red, green, blue] = ['red', 'green', 'blue'].map(color => path.join(dir, color + '.mp4'));
+  for (const [color, file] of Object.entries({ red, green, blue })) {
+    await exec(ffmpeg, ['-y', '-f', 'lavfi', '-i', `color=c=${color}:s=${width}x${height}:r=${fps}:d=1`, '-pix_fmt', 'yuv420p', file]);
+  }
+  // Without clip audio, a clip shorter than a frame leaves its segment without a video stream.
+  const tiny = { path: green, durationSec: 0.0001 };
+  const before = { path: red, durationSec: 0.5 };
+  const after = { path: blue, durationSec: 1 };
+  for (const [position, clips] of Object.entries({ 1: [tiny, before, after], 2: [before, tiny, after], 3: [before, after, tiny] })) {
+    await assert.rejects(replace('pictureless', { clips, keepClipAudio: false }),
+      new RegExp(`Clip ${position} is too short to contain a video frame`));
+    assert.deepEqual(await readFile(outputPath), movie);
+    assert.deepEqual(await readFile(srtPath), srt);
+  }
+});
+
 for (const failure of ['cancel', 'missing movie']) {
   test('rollback preserves a concurrent translation on ' + failure, { skip: missingTools }, async t => {
     const { outputPath, srtPath } = await replace(failure, { subtitles: cues });
