@@ -1,7 +1,7 @@
 // Uncompressed totals, including split chunks. See desktop/README.md for
 // measurements and how to review a deliberate baseline change.
 const limits = {
-  entryJs: 1_140_000, entryCss: 255_000, mainStartup: 210_000, mainJs: 510_000,
+  entryJs: 1_150_000, entryCss: 255_000, mainStartup: 220_000, mainJs: 510_000,
   serverEntry: 1_270_000, serverStartup: 3_680_000, serverChunks: 15_450_000,
   // Preserve the previous application budget plus one pinned resolver per target, including notices.
   // NSIS also includes the growth from Electron 43 to 45.

@@ -93,3 +93,27 @@ export const koSeedanceBanner = {
   toastGeneric: '영상 노드를 열었습니다. 프롬프트를 편집해 생성해 보세요.',
   toastFailed: '영상 노드를 열지 못했습니다. 다시 시도해 주세요.',
 };
+
+export const viSeedanceBanner = {
+  regionLabel: 'Biểu ngữ giới thiệu động Seedance 2.6',
+  eyebrow: 'MÔ HÌNH VIDEO ĐẦU BẢNG',
+  wordmarkBrand: 'Seedance',
+  wordmarkVersion: '2.6',
+  tagline: 'Chuẩn 4K gốc · Đưa thẳng vào bảng vẽ vô hạn',
+  spec: '720P · 1080P · 4K',
+  cta: 'Thử ngay',
+  ctaOpening: 'Đang mở bảng vẽ…',
+  previewCaption: 'Video mẫu Seedance 2.5',
+  pausePreview: 'Tạm dừng video xem trước ở nền',
+  playPreview: 'Phát video xem trước ở nền',
+  projectName: 'Seedance 2.6 · Rắn biển và xoáy sóng',
+  prompt:
+    'Cảnh quay điện ảnh góc rộng hoành tráng: một xoáy sóng biển khổng lồ cuộn trào dữ dội dưới bầu trời mây bão. Một con rắn biển khổng lồ vảy sẫm màu vút lên khỏi đỉnh sóng rồi tan vào cột nước xoáy và bọt tung toé, vảy vỡ thành màn sương gào thét trong khi những con thuyền nhỏ chao đảo ở tiền cảnh. Tỉ lệ điện ảnh 35mm chân thực và động lực học chất lỏng sống động. Không phụ đề, không hình mờ.',
+  nodeLabel: 'Nút video Seedance 2.6',
+  nodeLabelFallback: 'Nút video',
+  toastReady: 'Đã mở nút video Seedance 2.6 — chỉnh lời nhắc rồi tạo.',
+  toastFallback: (modelName: string) =>
+    `Đã mở nút video (tạm chọn ${modelName} cho tới khi 2.6 ra mắt). Chỉnh lời nhắc rồi tạo.`,
+  toastGeneric: 'Đã mở nút video — chỉnh lời nhắc rồi tạo.',
+  toastFailed: 'Không mở được nút video. Vui lòng thử lại.',
+};

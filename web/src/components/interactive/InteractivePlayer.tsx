@@ -15,6 +15,7 @@ import RiGitBranchLine from 'open-design-ui/icons/git-branch-line';
 import RiCloseLine from 'open-design-ui/icons/close-line';
 import RiShareForwardLine from 'open-design-ui/icons/share-forward-line';
 import { getInteractivePlayerCopy } from '@/i18n/interactive-player';
+import type { Locale } from '@/i18n/locale';
 import { getInteractiveShareCopy } from '@/i18n/interactive-share';
 import { createPlaySession, getSpoilerSafeTree, getStoryEdges, getVisibleChoices, restoreSave, serializeSave, stepPlaySession } from '@shared/interactive-engine';
 import type { InteractiveStoryDocument, PlayAction, PlaySessionState, StoryVariableMap } from '@shared/interactive-types';
@@ -36,7 +37,7 @@ export interface InteractivePlayerProps {
   onSessionChange?: (session: PlaySessionState) => void;
   onExit?: () => void;
   onShare?: () => void;
-  locale: 'zh-CN' | 'en-US';
+  locale: Locale;
 }
 
 export interface InteractivePlayerHandle {

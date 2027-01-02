@@ -616,14 +616,14 @@ export function InteractiveShareModal({
 const dialogRow: CSSProperties = { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 'var(--od-space-8)' };
 const dialogStack: CSSProperties = { display: 'grid', gap: 'var(--od-space-12)', alignContent: 'start' };
 
-export function ExportIssuesDialog({ report, zh, onFocus, onRetry, onClose }: {
+export function ExportIssuesDialog({ report, locale, onFocus, onRetry, onClose }: {
   report: ValidationReport;
-  zh: boolean;
+  locale: Locale;
   onFocus: (nodeId?: string) => void;
   onRetry: () => void;
   onClose: () => void;
 }) {
-  const { studio } = getInteractiveStudioCopy(zh);
+  const { studio } = getInteractiveStudioCopy(locale);
   const dialog = useRef<HTMLDialogElement>(null);
   const [allow, setAllow] = useState(false);
   const errors = report.issues.filter(issue => issue.severity === 'error');

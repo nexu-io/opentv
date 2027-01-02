@@ -30,4 +30,12 @@ export const extractFrameCopy = {
     upload: '업로드가 끝나면 추출할 수 있습니다.', seek: '화면이 로드될 때까지 기다려 주세요.',
     connected: '마지막 프레임을 첫 프레임으로 연결해 다음 샷을 만들었습니다.', switched: '동영상 모델을 변경했습니다',
   },
+  'vi-VN': {
+    menu: 'Trích khung hình vào bảng vẽ', current: 'Trích khung hình hiện tại', first: 'Trích khung hình đầu', last: 'Trích khung hình cuối',
+    last_continue_video: 'Tiếp tục video từ khung hình cuối', firstLabel: 'Khung hình đầu', lastLabel: 'Khung hình cuối', next: 'Cảnh tiếp theo',
+    view: 'Xem nút', busy: 'Đang trích khung hình…', saved: 'Đã thêm khung hình vào bảng vẽ', failed: 'Không trích được khung hình. Hãy kiểm tra video và FFmpeg.',
+    unavailable: 'Trích khung hình cần FFmpeg và FFprobe.', changed: 'Video gốc đã thay đổi. Khung hình đã lưu vào tư liệu.',
+    upload: 'Hãy chờ video tải lên xong.', seek: 'Hãy chờ khung hình tải xong.',
+    connected: 'Đã tạo cảnh tiếp theo với khung hình cuối làm khung hình đầu.', switched: 'Đã đổi model ảnh thành video',
+  },
 };

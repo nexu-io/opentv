@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { Locale } from '@/i18n/locale';
 import { Button } from 'open-design-ui/button';
 import { Divider } from 'open-design-ui/divider';
 import { IconButton } from 'open-design-ui/icon-button';
@@ -38,7 +39,7 @@ export interface StoryNodeInspectorProps {
   onPlayFromNode: (nodeId: string) => void;
   onDeleteNode: (nodeId: string) => void;
   onDuplicateNode: (nodeId: string) => void;
-  locale: 'zh-CN' | 'en-US';
+  locale: Locale;
 }
 
 export { StoryNumber, StoryText };

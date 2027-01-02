@@ -1,5 +1,6 @@
 import { BRAND, DISPLAY_NAMES } from '../../../shared/brand.ts';
-export type SettingsNavLocale = 'zh-CN' | 'en-US';
+import type { Locale } from './locale.ts';
+export type SettingsNavLocale = 'zh-CN' | 'en-US' | 'vi-VN';
 
 const localH3Keywords = 'local minimax h3 video freevideo comfyui sglang h3c gpu 本地视频 H3 本地 视频 免费 tela serve tela :8765';
 
@@ -98,7 +99,66 @@ export const settingsNav = {
       },
     },
   },
+  'vi-VN': {
+    searchPlaceholder: 'Tìm trong cài đặt...',
+    clearSearch: 'Xoá tìm kiếm',
+    noMatchingSettings: 'Không có cài đặt phù hợp',
+    noMatchingSettingsHint: 'Thử từ khoá khác hoặc xoá tìm kiếm để xem mọi mục.',
+    nav: {
+      navigationAria: 'Điều hướng cài đặt',
+      sectionsAria: 'Các mục cài đặt',
+      goBack: 'Quay lại',
+      groups: {
+        personal: 'Cá nhân',
+        modelsConnections: 'Mô hình & kết nối',
+        preferences: 'Tuỳ chọn',
+        resources: 'Tài nguyên',
+      },
+      items: {
+        account: 'Tài khoản',
+        usage: 'Đăng ký & mức sử dụng',
+        providers: 'Nhà cung cấp mô hình',
+        'local-h3': 'MiniMax H3 trên máy',
+        openskydive: 'OpenSkydive',
+        defaults: 'Agent & mô hình mặc định',
+        local: 'Agent trên máy',
+        mcp: 'MCP · Kết nối Agent',
+        general: 'Chung',
+        appearance: 'Giao diện',
+        privacy: 'Quyền riêng tư & dữ liệu',
+        help: 'Trợ giúp',
+        about: `Giới thiệu ${BRAND.displayName}`,
+      },
+      keywords: {
+        account: 'account login opendesign oauth profile tài khoản đăng nhập 账号 登录',
+        usage: 'subscription & usage billing plan credits cost đăng ký mức sử dụng thanh toán gói tín dụng chi phí 订阅与用量 订阅 用量 积分',
+        providers: 'model providers models atlascloud fal wavespeed openai byok api key nhà cung cấp mô hình khoá api 模型供应商 供应商 模型',
+        'local-h3': localH3Keywords,
+        openskydive: 'openskydive opendive voice vision dexter qwen vl mlx giọng nói điều khiển nhìn màn hình mô hình trên máy quyền 语音 操控 看屏 本地模型 权限',
+        defaults: 'default agent & models text image video audio agent mô hình mặc định văn bản hình ảnh video âm thanh 默认 Agent 与模型 默认 模型',
+        local: 'local agents opendesign go codex claude antigravity agy opencode hermes cursor gemini agent trên máy 本机 Agent 本地 本机',
+        mcp: 'mcp · connect agent server stdio http tools kết nối agent máy chủ công cụ MCP · 连接 Agent 插件 连接',
+        general: 'general language locale canvas shortcuts followups chung ngôn ngữ bảng vẽ vô hạn phím tắt 通用 语言 画布 快捷键',
+        appearance: 'appearance theme dark light system giao diện chủ đề tối sáng hệ thống 外观 主题 深色 浅色',
+        privacy: 'privacy & data telemetry diagnostics zip ffmpeg local folder quyền riêng tư dữ liệu đo lường chẩn đoán thư mục trên máy 隐私与数据 隐私 数据 诊断',
+        help: 'help docs feedback support community discord trợ giúp tài liệu phản hồi hỗ trợ cộng đồng 帮助 反馈',
+        about: `about ${DISPLAY_NAMES.join(' ').toLowerCase()} version open source license giới thiệu phiên bản mã nguồn mở giấy phép 关于 ${DISPLAY_NAMES.join(' ')} 关于 版本`,
+      },
+    },
+  },
 } as const;
+
+const settingsNavLocaleByLocale: Record<Locale, SettingsNavLocale> = {
+  'zh-CN': 'zh-CN',
+  'en-US': 'en-US',
+  'ja-JP': 'en-US',
+  'ko-KR': 'en-US',
+  'vi-VN': 'vi-VN',
+};
+
+export function settingsNavLocale(locale: Locale): SettingsNavLocale {
+  return settingsNavLocaleByLocale[locale];
+}
 
 // Windows uses a custom title bar without a visible native Help menu.
 export function settingsNavFor(locale: SettingsNavLocale, windowsUpdates: boolean) {
@@ -109,8 +169,8 @@ export function settingsNavFor(locale: SettingsNavLocale, windowsUpdates: boolea
     ...labels,
     nav: {
       ...nav,
-      items: { ...nav.items, about: locale === 'zh-CN' ? '关于与更新' : 'About & Updates' },
-      keywords: { ...nav.keywords, about: nav.keywords.about + ' check for updates 检查更新 升级' },
+      items: { ...nav.items, about: locale === 'zh-CN' ? '关于与更新' : locale === 'vi-VN' ? 'Giới thiệu & cập nhật' : 'About & Updates' },
+      keywords: { ...nav.keywords, about: nav.keywords.about + ' check for updates kiểm tra cập nhật nâng cấp 检查更新 升级' },
     },
   };
 }

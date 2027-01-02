@@ -35,4 +35,12 @@ export const communityChat = {
     join: '서버 가입',
     open: '#opentv 열기',
   },
+  'vi-VN': {
+    ...discord,
+    title: 'OpenTV trên Discord',
+    tooltip: 'Chia sẻ tác phẩm và đặt câu hỏi trong #opentv',
+    description: 'Tham gia máy chủ OpenDesign, rồi mở #opentv để trò chuyện với các nhà sáng tạo khác.',
+    join: 'Tham gia máy chủ',
+    open: 'Mở #opentv',
+  },
 } as const satisfies Record<Locale, object>;

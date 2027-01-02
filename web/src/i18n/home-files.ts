@@ -5,6 +5,7 @@ const prompts = {
   'en-US': (names: string[]) => `Please inspect and work with my attached file(s): ${names.join(', ')}.`,
   'ja-JP': (names: string[]) => `添付ファイル（${names.join('、')}）を確認してください。`,
   'ko-KR': (names: string[]) => `첨부 파일(${names.join(', ')})을 확인해 주세요.`,
+  'vi-VN': (names: string[]) => `Vui lòng xem và xử lý (các) file đính kèm của tôi: ${names.join(', ')}.`,
 };
 
 // Seed the director node only. The agent receives the original composer text.

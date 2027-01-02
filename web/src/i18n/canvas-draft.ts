@@ -37,3 +37,23 @@ export const zhCanvasDraft = {
   replace: '画布已有更新。恢复时会用草稿替换已保存的版本。可以撤销本次恢复。',
   unavailable: '本地恢复不可用，关闭前请确认画布已保存。',
 };
+
+export const viCanvasDraft = {
+  restoreGroupConflict: 'Khôi phục bản nháp này có thể ghi đè các thay đổi nhóm đã lưu hoặc đưa thành viên mới thêm ra khỏi nhóm. Vẫn khôi phục chứ? Huỷ sẽ giữ nguyên bảng vẽ đã lưu và bản nháp.',
+  groupConflict: 'Thay đổi nhóm của bạn xung đột với bảng vẽ đã lưu. Chọn OK để áp dụng chỉnh sửa của bạn, hoặc Huỷ để giữ toàn bộ bảng vẽ đã lưu. Sau khi Huỷ, dùng Hoàn tác để lấy lại phiên bản trên máy của bạn.',
+  checking: 'Bảng vẽ chỉ ở chế độ đọc trong lúc chúng tôi kiểm tra tài khoản và không gian làm việc nào sẽ lưu bản nháp.',
+  discardFailed: 'Không bỏ được bản nháp. Hãy đóng các cửa sổ khác đang dùng nó rồi thử lại.',
+  ambiguous: 'Lần lưu trước chưa được xác nhận và bảng vẽ trên đĩa đã thay đổi. Chọn OK để áp dụng chỉnh sửa của bạn, hoặc Huỷ để giữ phiên bản trên đĩa. Sau khi Huỷ, Hoàn tác sẽ đưa phiên bản trên máy của bạn trở lại.',
+  blocked: 'Hãy lưu các thay đổi hiện tại, rồi mở lại bảng vẽ để khôi phục bản nháp.',
+  confirmDiscard: 'Lưu bảng vẽ thất bại. Bỏ các thay đổi chưa lưu và rời đi chứ? Huỷ để ở lại và thử lại.',
+  title: 'Khôi phục các thay đổi chưa lưu?',
+  open: 'Xem lại bản nháp',
+  restore: 'Khôi phục bản nháp',
+  discard: 'Bỏ bản nháp',
+  later: 'Để sau',
+  home: 'Bảng vẽ này có một bản nháp trên máy.',
+  same: 'Khôi phục bản nháp sẽ lưu các thay đổi chưa lưu của bạn vào bảng vẽ này.',
+  conflict: 'Bảng vẽ này đã thay đổi kể từ khi bản nháp được tạo. Khôi phục sẽ áp dụng chỉnh sửa của bạn lên phiên bản đã lưu. Bạn có thể hoàn tác việc khôi phục.',
+  replace: 'Bảng vẽ này đã thay đổi. Khôi phục sẽ thay phiên bản đã lưu bằng bản nháp của bạn. Bạn có thể hoàn tác việc khôi phục.',
+  unavailable: 'Khôi phục trên máy không khả dụng. Hãy kiểm tra bảng vẽ đã được lưu trước khi đóng.',
+};

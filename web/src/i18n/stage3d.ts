@@ -41,3 +41,17 @@ export const enStageRecording = {
   cameraRecordingFailed: 'Failed to record 3D camera move',
   cameraTranscodeFailed: 'Saved the original recording. MP4 conversion failed, so AI restyling may not accept this video.',
 } as const;
+
+export const viStageActors = {
+  actor: 'Nhân vật',
+  figure: 'Hình nhân',
+  hint: 'Thêm hình nhân tỉ lệ 1,7 m để tham chiếu kích thước hoặc bố cục qua vai',
+  added: 'Đã thêm hình nhân tỉ lệ 1,7 m. Bạn có thể điều chỉnh hoặc gỡ bỏ trong Bàn đạo diễn 3D.',
+  limit: (count: number) => `Tối đa ${count} nhân vật dàn cảnh`,
+};
+
+export const viStageRecording = {
+  cameraRecorded: 'Đã ghi chuyển động máy quay 3D và tự nối nút Vẽ lại phong cách bằng AI V2V (HappyWan) — bấm Tạo để vẽ lại',
+  cameraRecordingFailed: 'Ghi chuyển động máy quay 3D thất bại',
+  cameraTranscodeFailed: 'Đã lưu bản ghi gốc. Chuyển đổi MP4 thất bại nên tính năng vẽ lại bằng AI có thể không nhận video này.',
+} as const;

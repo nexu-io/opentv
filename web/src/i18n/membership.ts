@@ -23,6 +23,18 @@ const copy = {
     updated: 'OpenDesign plan updated.',
     pending: 'Plan updates may take time. We’ll check again, or you can select Refresh balance.',
   },
+  'vi-VN': {
+    current: (plan: string) => `Hiện tại · ${plan}`,
+    local: 'Studio tại máy',
+    manage: 'Quản lý gói đăng ký',
+    upgrade: 'Nâng cấp lên Plus',
+    description: 'Đăng nhập không cần API key. Gói Plus trở lên gồm tạo ảnh, video và âm thanh trên đám mây cùng mức chạy hàng loạt song song cao hơn. Go chỉ gồm model văn bản và mã nguồn.',
+    perk: 'Plus mở khóa model ảnh, video và âm thanh trên đám mây',
+    estimate: (rate: number) => `Chỉ video, 12 cảnh × 5 giây = 60 giây với giá $${rate}/giây`,
+    tierFailure: 'Lần tạo trước thất bại do giới hạn gói. Không bị tính phí.',
+    updated: 'Đã cập nhật gói OpenDesign.',
+    pending: 'Gói có thể cập nhật chậm. Chúng tôi sẽ kiểm tra lại, hoặc bạn có thể chọn Làm mới số dư.',
+  },
 };
 
 export const membership = { ...copy, 'ja-JP': copy['en-US'], 'ko-KR': copy['en-US'] };

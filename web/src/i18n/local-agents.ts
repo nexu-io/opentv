@@ -23,7 +23,7 @@ export interface LocalAgentProbeCopy {
   toastRescanned: string;
 }
 
-const COPY: Record<'zh-CN' | 'en-US', LocalAgentProbeCopy> = {
+const COPY: Record<'zh-CN' | 'en-US' | 'vi-VN', LocalAgentProbeCopy> = {
   'zh-CN': {
     checking: '检测中…',
     cancelled: '已取消检测，可随时手动重试。',
@@ -92,8 +92,42 @@ const COPY: Record<'zh-CN' | 'en-US', LocalAgentProbeCopy> = {
     toastInspected: (label, count) => `Inspected ${label} (${count} models)`,
     toastRescanned: 'Local Agent installation list refreshed',
   },
+  'vi-VN': {
+    checking: 'Đang kiểm tra…',
+    cancelled: 'Đã huỷ kiểm tra Agent. Bạn có thể thử lại thủ công khi sẵn sàng.',
+    failed: 'Kiểm tra Agent thất bại',
+    cancel: 'Huỷ',
+    retryCheck: 'Kiểm tra lại',
+    recheck: 'Kiểm tra lại',
+    rescanInstalled: 'Quét lại bản đã cài',
+    rescanTooltip: 'Quét lại các Agent đã cài',
+    lastCheckFailed: 'Lần kiểm tra trước thất bại. Tự động thử lại đang tạm dừng.',
+    signInTitle: '2 · Đăng nhập',
+    registerHint: `Đăng ký bất kỳ Agent dòng lệnh nào đã cài trên máy này để điều khiển bảng vẽ vô hạn của ${BRAND.displayName} qua MCP.`,
+    signInHint: `Nếu cần, hãy đăng nhập bằng cửa sổ dòng lệnh hoặc ứng dụng của Agent. ${BRAND.displayName} không bao giờ sao chép thông tin đăng nhập của bạn.`,
+    statusLabel: {
+      ready: 'Sẵn sàng',
+      unchecked: 'Đã cài · Chưa kiểm tra',
+      auth_required: 'Cần đăng nhập',
+      failed: 'Kiểm tra thất bại',
+      not_installed: 'Chưa cài đặt',
+    },
+    authStatusLabel: {
+      ready: 'Đã đăng nhập',
+      unknown: 'Chưa rõ trạng thái đăng nhập',
+      unchecked: 'Chưa kiểm tra',
+      auth_required: 'Cần đăng nhập',
+      failed: 'Kiểm tra thất bại',
+      not_installed: 'Đăng nhập do Agent tự quản lý',
+    },
+    toastAuthRequired: (label) => `${label} cần đăng nhập. Hãy thử lại thủ công sau khi đăng nhập.`,
+    toastFailed: (label) => `Kiểm tra ${label} thất bại. Hãy thử lại thủ công.`,
+    toastNotInstalled: (label) => `${label} chưa được cài đặt`,
+    toastInspected: (label, count) => `Đã kiểm tra ${label} (${count} mô hình)`,
+    toastRescanned: 'Đã làm mới danh sách Agent đã cài trên máy',
+  },
 };
 
 export function getLocalAgentProbeCopy(locale: string): LocalAgentProbeCopy {
-  return locale === 'zh-CN' ? COPY['zh-CN'] : COPY['en-US'];
+  return locale === 'zh-CN' ? COPY['zh-CN'] : locale === 'vi-VN' ? COPY['vi-VN'] : COPY['en-US'];
 }

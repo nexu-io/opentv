@@ -1,4 +1,4 @@
-import { mcpAssetToolsZh } from '../../i18n/mcp-session';
+import { mcpAssetToolsFor, mcpAssetToolsZh } from '../../i18n/mcp-session';
 import { mcpConfigPreview } from '../../utils/mcpConfigPreview';
 import { BRAND, MAC_APP_NAME } from '@shared/brand';
 import { useScopedTimeout } from '../common/useScopedTimeout';
@@ -694,17 +694,16 @@ export function McpView() {
     const q = toolSearch.trim().toLowerCase();
     if (!q) return tools;
     return tools.filter((tool) => {
-      const zhMeta = TOOL_ZH_SUMMARY[tool.name];
+      const metas = [TOOL_ZH_SUMMARY[tool.name], mcpAssetToolsFor(locale)?.[tool.name]];
       return (
         tool.name.toLowerCase().includes(q) ||
         (tool.title?.toLowerCase().includes(q) ?? false) ||
         (tool.description?.toLowerCase().includes(q) ?? false) ||
-        (zhMeta?.summary.toLowerCase().includes(q) ?? false) ||
-        (zhMeta?.keywords.toLowerCase().includes(q) ?? false) ||
+        metas.some((meta) => meta?.summary.toLowerCase().includes(q) || meta?.keywords.toLowerCase().includes(q)) ||
         (tool.params?.some((p) => p.toLowerCase().includes(q)) ?? false)
       );
     });
-  }, [tools, toolSearch]);
+  }, [tools, toolSearch, locale]);
 
   const categoryCounts = useMemo(() => {
     const counts: Record<ToolFilterCategory, number> = {
@@ -1560,8 +1559,8 @@ export function McpView() {
             ) : (
               <div className="otv-grid-2">
                 {filteredTools.map((tool) => {
-                  const zhMeta = TOOL_ZH_SUMMARY[tool.name];
-                  const displayDesc = isZh ? zhMeta?.summary ?? tool.description : tool.description;
+                  const displayDesc = mcpAssetToolsFor(locale)?.[tool.name]?.summary
+                    ?? (isZh ? TOOL_ZH_SUMMARY[tool.name]?.summary ?? tool.description : tool.description);
                   const params = tool.params ?? [];
                   const showAllParams = Boolean(expandedParamTools[tool.name]);
                   const displayedParams = showAllParams ? params : params.slice(0, 6);

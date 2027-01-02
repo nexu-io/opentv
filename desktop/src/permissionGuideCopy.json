@@ -38,5 +38,25 @@
     "stScWait": "勾选录屏开关后，点「重启生效」即可",
     "stDefault": "拖进列表并打开开关后会自动识别并返回",
     "stStaleHint": "未识别？请选中列表旧项点左下角「−」删掉后再拖"
+  },
+  "vi-VN": {
+    "lang": "vi",
+    "title": "Kéo biểu tượng để cấp quyền",
+    "closeTitle": "Đóng",
+    "tabAx": "Trợ năng",
+    "tabSc": "Ghi màn hình",
+    "dragTitle": "Kéo trực tiếp vào danh sách Cài đặt hệ thống",
+    "arrow": "Kéo biểu tượng →",
+    "hintHtml": "Thả vào danh sách <strong>Cài đặt hệ thống</strong> và bật lên.",
+    "relaunch": "Khởi động lại",
+    "backToApp": "Quay lại ứng dụng",
+    "stBoth": "Đã cấp quyền ✓ · Đang quay lại...",
+    "stAxDone": "Đã cấp quyền Trợ năng ✓",
+    "stAxReturning": "Đã cấp quyền Trợ năng ✓ · Đang quay lại...",
+    "stScDone": "Đã cấp quyền Ghi màn hình ✓",
+    "stScReturning": "Đã cấp quyền Ghi màn hình ✓ · Đang quay lại...",
+    "stScWait": "Bật lên, rồi nhấn Khởi động lại để áp dụng",
+    "stDefault": "Thả vào danh sách và bật lên — tự động quay lại",
+    "stStaleHint": "Không phát hiện được? Chọn mục cũ, nhấn “−”, rồi kéo lại"
   }
 }

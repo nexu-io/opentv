@@ -3,42 +3,49 @@
     "zh-CN": "OPENTV_LOCAL_H3_WORKFLOW 中的输入槽比参考图多。请补充参考图或删除多余的输入槽，保留从 {{REF_IMAGE_1}} 开始的连续编号。",
     "en-US": "OPENTV_LOCAL_H3_WORKFLOW has more slots than reference images. Add reference images or remove extra slots, keeping consecutive numbers from {{REF_IMAGE_1}}.",
     "ja-JP": "OPENTV_LOCAL_H3_WORKFLOW の入力欄が参照画像の数を超えています。参照画像を追加するか、余分な入力欄を削除し、{{REF_IMAGE_1}} からの連番を維持してください。",
-    "ko-KR": "OPENTV_LOCAL_H3_WORKFLOW의 입력 슬롯이 참조 이미지보다 많습니다. 참조 이미지를 추가하거나 남는 슬롯을 삭제하고 {{REF_IMAGE_1}}부터 번호가 이어지도록 하세요."
+    "ko-KR": "OPENTV_LOCAL_H3_WORKFLOW의 입력 슬롯이 참조 이미지보다 많습니다. 참조 이미지를 추가하거나 남는 슬롯을 삭제하고 {{REF_IMAGE_1}}부터 번호가 이어지도록 하세요.",
+    "vi-VN": "OPENTV_LOCAL_H3_WORKFLOW có nhiều ô nhập hơn số ảnh tham chiếu. Thêm ảnh tham chiếu hoặc gỡ các ô thừa, giữ số thứ tự liên tục từ {{REF_IMAGE_1}}."
   },
   "video_ref_slot_limit": {
     "zh-CN": "请在 OPENTV_LOCAL_H3_WORKFLOW 中为每张参考图设置一个输入槽，从 {{REF_IMAGE_1}} 开始连续编号。",
     "en-US": "OPENTV_LOCAL_H3_WORKFLOW needs one slot per reference image, numbered from {{REF_IMAGE_1}} without gaps.",
     "ja-JP": "OPENTV_LOCAL_H3_WORKFLOW で参照画像ごとに入力欄を用意し、{{REF_IMAGE_1}} から順に連番を付けてください。",
-    "ko-KR": "OPENTV_LOCAL_H3_WORKFLOW에서 참조 이미지마다 입력 슬롯을 하나씩 만들고 {{REF_IMAGE_1}}부터 빠짐없이 번호를 매기세요."
+    "ko-KR": "OPENTV_LOCAL_H3_WORKFLOW에서 참조 이미지마다 입력 슬롯을 하나씩 만들고 {{REF_IMAGE_1}}부터 빠짐없이 번호를 매기세요.",
+    "vi-VN": "OPENTV_LOCAL_H3_WORKFLOW cần một ô nhập cho mỗi ảnh tham chiếu, đánh số từ {{REF_IMAGE_1}} không bỏ sót số nào."
   },
   "video_ref_local": {
     "zh-CN": "本地音视频会编码后发送给该渠道，每个最多 5 MB；也可以填写公网 HTTPS 链接。",
     "en-US": "Local clips are encoded and sent to this channel, up to 5 MB each. You can also use public HTTPS links.",
     "ja-JP": "ローカルの動画と音声はエンコード後にこのチャンネルに送信されます。1 ファイルあたり最大 5 MB です。公開 HTTPS リンクも使用できます。",
-    "ko-KR": "로컬 동영상과 오디오는 인코딩 후 이 채널로 전송됩니다. 파일당 최대 5 MB이며 공개 HTTPS 링크도 사용할 수 있습니다."
+    "ko-KR": "로컬 동영상과 오디오는 인코딩 후 이 채널로 전송됩니다. 파일당 최대 5 MB이며 공개 HTTPS 링크도 사용할 수 있습니다.",
+    "vi-VN": "Các đoạn cục bộ được mã hóa và gửi tới kênh này, tối đa 5 MB mỗi tệp. Bạn cũng có thể dùng liên kết HTTPS công khai."
   },
   "video_ref_https": {
     "zh-CN": "该渠道需要可访问的 HTTPS 素材链接，本地文件尚未上传。",
     "en-US": "This channel requires accessible HTTPS links. Local media has not been uploaded.",
     "ja-JP": "このチャンネルにはアクセス可能な HTTPS リンクが必要です。ローカルファイルはアップロードされていません。",
-    "ko-KR": "이 채널에는 접근 가능한 HTTPS 링크가 필요합니다. 로컬 파일은 업로드되지 않았습니다."
+    "ko-KR": "이 채널에는 접근 가능한 HTTPS 링크가 필요합니다. 로컬 파일은 업로드되지 않았습니다.",
+    "vi-VN": "Kênh này yêu cầu liên kết HTTPS truy cập được. Phương tiện cục bộ chưa được tải lên."
   },
   "FFMPEG_UNAVAILABLE": {
     "zh-CN": "视频工具不可用，请检查 FFmpeg 和 FFprobe。",
     "en-US": "Video tools unavailable. Check FFmpeg and FFprobe.",
     "ja-JP": "動画ツールを利用できません。FFmpeg と FFprobe を確認してください。",
-    "ko-KR": "동영상 도구를 사용할 수 없습니다. FFmpeg와 FFprobe를 확인하세요."
+    "ko-KR": "동영상 도구를 사용할 수 없습니다. FFmpeg와 FFprobe를 확인하세요.",
+    "vi-VN": "Công cụ video không khả dụng. Kiểm tra FFmpeg và FFprobe."
   },
   "UNSAFE_URL": {
     "zh-CN": "请使用公开的 HTTPS 素材链接。",
     "en-US": "Provide a public HTTPS media URL.",
     "ja-JP": "公開 HTTPS メディアリンクを使用してください。",
-    "ko-KR": "공개 HTTPS 미디어 링크를 사용하세요."
+    "ko-KR": "공개 HTTPS 미디어 링크를 사용하세요.",
+    "vi-VN": "Cung cấp URL phương tiện HTTPS công khai."
   },
   "DOWNLOAD_FAILED": {
     "zh-CN": "无法读取素材，请检查链接是否可公开播放。",
     "en-US": "Could not read the media. Check that it plays publicly.",
     "ja-JP": "メディアを読み込めません。リンクが公開再生できるか確認してください。",
-    "ko-KR": "미디어를 읽을 수 없습니다. 링크에서 공개 재생이 가능한지 확인하세요."
+    "ko-KR": "미디어를 읽을 수 없습니다. 링크에서 공개 재생이 가능한지 확인하세요.",
+    "vi-VN": "Không đọc được phương tiện. Kiểm tra xem phương tiện có phát công khai được không."
   }
 }

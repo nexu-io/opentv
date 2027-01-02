@@ -156,7 +156,7 @@ OpenDesign 账号请求仅对正式 API 和 Link 两个精确 HTTPS origin 发�
 | `nav_target` | `string` | 可选（点击跳转去向，优先取注册表默认值或动态路由目标）：`page` 枚举 \| `'modal'` \| `'drawer'` \| `'popover'` \| `'external'` \| `'none'` | `properties.nav_target` |
 | `work_id` | `string` | 项目级关联键（经 `toTrackingWorkId` 匿名化；工作区路由 `/projects/:id/...` 下所有浏览器事件自动注入，贯穿前后端与 `page_view`） | `properties.work_id` |
 | `chat_id` / `turn_id` | `string` | Agent 会话与轮次关联键（串联 `turn_finished`、`feedback_submitted` 与 Agent 触发的 `generation_finished` / `workflow_run_finished`） | `properties.chat_id` / `properties.turn_id` |
-| `locale` | `string` | `'zh-CN' \| 'en-US' \| 'ja-JP' \| 'ko-KR'`（含首次自动浏览。Lens 的 browser scope 合并到事件属性，Tracert v1 无旧文档所列的 `context.browser.locale`。体检读取 `properties_json` 的 `$.locale`，空字符串或 null 都算缺失） | `properties.locale` / `context.page.locale` |
+| `locale` | `string` | `'zh-CN' \| 'en-US' \| 'ja-JP' \| 'ko-KR' \| 'vi-VN'`（含首次自动浏览。Lens 的 browser scope 合并到事件属性，Tracert v1 无旧文档所列的 `context.browser.locale`。体检读取 `properties_json` 的 `$.locale`，空字符串或 null 都算缺失） | `properties.locale` / `context.page.locale` |
 | `environment` | `string` | `'prod' \| 'test'` | `context.environment` |
 | `app_version` | `string` | 来自 `OPENTV_APP_VERSION` 或 `package.json`（上限 128 字符） | `context.app_version` |
 | `sdk.name` | `string` | `'tracert-browser'` / `'tracert-node'` / `'tracert-mcp-stdio'` | `context.sdk.name` |

@@ -1,4 +1,6 @@
-import type { InteractiveStorySummary, InteractiveTemplateMeta } from '../../../shared/interactive-types.ts';
+import type { InteractiveStorySummary, InteractiveTemplateMeta, ValidationIssue } from '../../../shared/interactive-types.ts';
+import { englishIssues } from './interactive-player.ts';
+import { interactiveStudioVi } from './interactive-studio-vi.ts';
 import type { Locale } from './locale.ts';
 
 const messages = {
@@ -184,7 +186,7 @@ const messages = {
       ready: '检查通过，可导出',
       issues: (count: number) => `待修复 · ${count} 项`,
       severityNames: { error: '错误', warning: '警告', info: '提示' },
-      issueMessage: (message: string, _translation: string) => message,
+      issueMessage: (issue: ValidationIssue) => issue.message,
       fixTiming: '一键修复',
       sharedMedia: '共用画面',
       defaultStoryboard: '默认分镜图',
@@ -513,7 +515,7 @@ const messages = {
       ready: 'Ready to export',
       issues: (count: number) => `${count} issues to fix`,
       severityNames: { error: 'Errors', warning: 'Warnings', info: 'Info' },
-      issueMessage: (_message: string, translation: string) => translation,
+      issueMessage: (issue: ValidationIssue) => englishIssues[issue.code],
       fixTiming: 'Fix timing',
       sharedMedia: 'Shared media',
       defaultStoryboard: 'Default storyboard',
@@ -659,9 +661,10 @@ const messages = {
       convertEditable: 'Convert to Editable Node',
     },
   },
+  'vi-VN': interactiveStudioVi,
 };
 
 // ScriptImport and TemplateTopologyPreview also accept a boolean language flag.
 export function getInteractiveStudioCopy(locale: Locale | boolean) {
-  return messages[locale === true || locale === 'zh-CN' ? 'zh-CN' : 'en-US'];
+  return messages[locale === 'vi-VN' ? 'vi-VN' : locale === true || locale === 'zh-CN' ? 'zh-CN' : 'en-US'];
 }

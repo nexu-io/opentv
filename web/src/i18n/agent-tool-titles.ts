@@ -23,3 +23,16 @@ export const zhAgentToolTitles = {
   opentv_disconnect_nodes: '断开节点连线',
   opentv_batch_build_workflow: '替换现有工作流',
 };
+
+export const viAgentToolTitles = {
+  opentv_write_canvas_file: 'Ghi hoặc thay thế kịch bản trên bảng vẽ vô hạn',
+  opentv_build_3d_sculta: 'Chạy Sculta trên máy này (có thể tải phần mềm xuống)',
+  opentv_render_3d_views: 'Kết xuất các góc nhìn 3D (có thể tải và chạy Sculta)',
+  opentv_stage_update: 'Cập nhật sân khấu 3D (có thể tải và chạy Sculta)',
+  opentv_run_node: 'Chạy nút trên bảng vẽ',
+  opentv_run_workflow: 'Chạy quy trình trên bảng vẽ',
+  opentv_extract_entities: 'Trích xuất thực thể trong truyện',
+  opentv_delete_node: 'Xoá nút trên bảng vẽ',
+  opentv_disconnect_nodes: 'Ngắt kết nối giữa các nút',
+  opentv_batch_build_workflow: 'Thay thế quy trình hiện có',
+};

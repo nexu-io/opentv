@@ -7,23 +7,26 @@ import { scriptShots } from './script-shots.ts';
 import { mediaRetryCopy } from './media-retry.ts';
 import { scultaSetup } from './sculta-setup.ts';
 import referenceLinkCopy from '../../../shared/reference-link-copy.json' with { type: 'json' };
-import { transcriptionEn, transcriptionZh, transcriptionJa, transcriptionKo } from './file-transcription.ts';
+import { transcriptionEn, transcriptionZh, transcriptionJa, transcriptionKo, transcriptionVi } from './file-transcription.ts';
 import { jaStageActors, koStageActors } from './stage3d.ts';
 import { en as enBase } from './en.ts';
 import { zh as zhBase } from './zh.ts';
-import { enCanvasDraft, zhCanvasDraft } from './canvas-draft.ts';
+import { vi as viBase } from './vi.ts';
+import { enCanvasDraft, zhCanvasDraft, viCanvasDraft } from './canvas-draft.ts';
 import { openskydiveJa, voiceCompanionKo, voiceCompanionJa, openskydiveKo } from './openskydive.ts';
 import {
   enSeedanceBanner,
   jaSeedanceBanner,
   koSeedanceBanner,
   zhSeedanceBanner,
+  viSeedanceBanner,
 } from './seedance-banner.ts';
 import type { Locale } from './locale.ts';
 export type { Locale } from './locale.ts';
 
 const en = { extractFrame: extractFrameCopy['en-US'], creationFailure: creationFailure['en-US'], missingVideoNodes: 'Connected · Missing video nodes', videoNodeHelp: videoWarning['en-US'], projectList: projectListCopy['en-US'], mediaRetry: mediaRetryCopy['en-US'], fileSeparator: ', ', skillCatalog: { overwrite: 'Overwrite and update', warning: 'OpenTV will back up the current folder first. Updating replaces all files in the active folder and discards your local edits.', keep: 'Keep local version', backup: 'Backup saved to', local: 'Chat uses your installed copy, including local edits. The files below preview the catalog version.', community: 'Community', install: 'Install', offline: 'Included with OpenTV. You can review and install this skill offline.', preserved: 'An update is available. Your local changes have been preserved.', available: 'Update available' }, ...enBase, fileTranscription: transcriptionEn, canvasDraft: enCanvasDraft, seedanceBanner: enSeedanceBanner };
 const zh = { extractFrame: extractFrameCopy['zh-CN'], creationFailure: creationFailure['zh-CN'], missingVideoNodes: '已连接 · 缺少视频节点', videoNodeHelp: videoWarning['zh-CN'], projectList: projectListCopy['zh-CN'], mediaRetry: mediaRetryCopy['zh-CN'], fileSeparator: '、', skillCatalog: { overwrite: '覆盖并更新', warning: 'OpenTV 会先备份当前目录，再替换其中的全部文件。更新后，使用中的版本将丢失本地修改。', keep: '保留本机版本', backup: '备份已保存至', local: '对话使用本机安装的版本，包含你的修改。下方预览的是目录中的版本。', community: '社区投稿', install: '安装', offline: '内容随 OpenTV 提供，离线也可查看和安装。', preserved: '有新版本，已保留你的本地修改。', available: '有新版本' }, ...zhBase, fileTranscription: transcriptionZh, canvasDraft: zhCanvasDraft, seedanceBanner: zhSeedanceBanner };
+const vi = { extractFrame: extractFrameCopy['vi-VN'], creationFailure: creationFailure['vi-VN'], missingVideoNodes: 'Đã kết nối · Thiếu nút video', videoNodeHelp: videoWarning['vi-VN'], projectList: projectListCopy['vi-VN'], mediaRetry: mediaRetryCopy['vi-VN'], fileSeparator: ', ', skillCatalog: { overwrite: 'Ghi đè và cập nhật', warning: 'OpenTV sẽ sao lưu thư mục hiện tại trước. Cập nhật sẽ thay toàn bộ file trong thư mục đang dùng và bỏ các sửa đổi cục bộ của bạn.', keep: 'Giữ bản cục bộ', backup: 'Bản sao lưu đã lưu tại', local: 'Chat dùng bản đã cài của bạn, gồm cả sửa đổi cục bộ. Các file bên dưới là bản xem trước của phiên bản trong danh mục.', community: 'Cộng đồng', install: 'Cài đặt', offline: 'Đi kèm OpenTV. Bạn có thể xem và cài skill này ngoại tuyến.', preserved: 'Có bản cập nhật. Thay đổi cục bộ của bạn đã được giữ lại.', available: 'Có bản cập nhật' }, ...viBase, fileTranscription: transcriptionVi, canvasDraft: viCanvasDraft, seedanceBanner: viSeedanceBanner };
 export type TranslationDict = typeof zh;
 
 const jaNavigation = {
@@ -236,8 +239,8 @@ const ko = { ...en, agentNoLongerSelectable: '이 에이전트는 다시 선택�
   nativeAudioSilent: '이 모델은 무음 동영상만 생성합니다',
   ...koNavigation,
 } };
-const dictionaries = { 'zh-CN': zh, 'en-US': en, 'ja-JP': ja, 'ko-KR': ko };
+const dictionaries = { 'zh-CN': zh, 'en-US': en, 'ja-JP': ja, 'ko-KR': ko, 'vi-VN': vi };
 export function getTranslations(locale: Locale): TranslationDict {
   return dictionaries[locale] as unknown as TranslationDict;
 }
-export { zh, en };
+export { zh, en, vi };

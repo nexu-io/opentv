@@ -38,6 +38,15 @@ const text = {
     status: (version: string) => `새 버전 ${version} 준비 완료`,
     region: '앱 업데이트',
   },
+  'vi-VN': {
+    title: (version: string) => `${BRAND.displayName} ${version} đã sẵn sàng`,
+    body: 'Chọn Để sau để cập nhật khi thoát. Bảng vẽ của bạn được lưu trước, và bạn sẽ được nhắc chờ nếu đang có tác vụ tạo nội dung hoặc agent chạy.',
+    restart: 'Khởi động lại để cập nhật',
+    later: 'Để sau',
+    skipVersion: 'Bỏ qua phiên bản này',
+    status: (version: string) => `Phiên bản ${version} đã sẵn sàng cài đặt`,
+    region: 'Cập nhật ứng dụng',
+  },
 } satisfies Record<Locale, unknown>;
 
 export function updateReadyText(locale: string) {

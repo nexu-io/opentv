@@ -17,3 +17,12 @@ export const zhTelemetry = {
   locked: '当前环境已禁用遥测。',
   dnt: '浏览器隐私设置已暂停使用统计。',
 };
+
+export const viTelemetry = {
+  usage: 'Thống kê sử dụng',
+  usageHint: `Chia sẻ dữ liệu sử dụng tính năng và dữ liệu hiệu năng lấy mẫu để giúp cải thiện ${BRAND.displayName}.`,
+  basic: 'Chẩn đoán cơ bản',
+  basicHint: 'Gửi báo cáo sự cố và treo ứng dụng trên máy tính đã che thông tin nhạy cảm. Tắt cả hai công tắc để dừng toàn bộ dữ liệu đo lường.',
+  locked: 'Dữ liệu đo lường đã bị tắt trong môi trường này.',
+  dnt: 'Cài đặt quyền riêng tư của trình duyệt đã tạm dừng thống kê sử dụng.',
+};

@@ -1,4 +1,5 @@
 import { getInteractiveStudioCopy } from '@/i18n/interactive-studio';
+import type { Locale } from '@/i18n/locale';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Background, Handle, MarkerType, MiniMap, Panel, Position, ReactFlow, ReactFlowProvider,
@@ -34,7 +35,7 @@ export interface StoryGraphCanvasProps {
   onPlayFromNode?: (nodeId: string) => void;
   onProduceNode?: (nodeId: string) => void;
   generatingNodeId?: string | null;
-  locale: 'zh-CN' | 'en-US';
+  locale: Locale;
 }
 
 type Card = Node<{

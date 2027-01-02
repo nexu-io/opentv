@@ -18,5 +18,10 @@
     "title": "업데이트하려면 {app}를 응용 프로그램 폴더로 옮기세요",
     "detail": "{app}를 종료하고 쓰기 가능한 응용 프로그램 폴더로 드래그한 후 그곳에서 다시 열어 업데이트를 확인하세요.",
     "finishingUpdate": "업데이트를 완료하는 중…"
+  },
+  "vi-VN": {
+    "title": "Di chuyển {app} vào Ứng dụng để cập nhật",
+    "detail": "Thoát {app}, kéo vào thư mục Ứng dụng có quyền ghi, rồi mở lại từ đó và kiểm tra bản cập nhật.",
+    "finishingUpdate": "Đang hoàn tất cập nhật…"
   }
 }

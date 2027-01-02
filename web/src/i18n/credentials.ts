@@ -17,3 +17,13 @@ export const credentialsZh = {
   keyUnreadable: '无法读取此供应商已保存的 API Key。请重新填写并保存。',
   reenterKey: '需重填 Key',
 };
+
+export const credentialsVi = {
+  credentialStore: {
+    win32: 'Không đọc được thông tin đăng nhập đã lưu. Hãy đăng nhập lại Windows bằng cùng tài khoản người dùng rồi thử lại.',
+    darwin: 'Không đọc được thông tin đăng nhập đã lưu. Hãy mở khoá chuỗi khoá đăng nhập trong Keychain Access rồi thử lại.',
+    linux: 'Không đọc được thông tin đăng nhập đã lưu. Hãy mở khoá vòng khoá của hệ thống, hoặc bật GNOME Keyring hay KWallet rồi thử lại.',
+  },
+  keyUnreadable: 'Không đọc được khoá API đã lưu cho nhà cung cấp này. Hãy nhập lại khoá và lưu.',
+  reenterKey: 'Nhập lại khoá',
+};

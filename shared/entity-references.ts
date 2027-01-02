@@ -264,6 +264,7 @@ const ambiguityLocaleCopy: Record<NodeValidationLocale, typeof characterAmbiguit
   'en-US': characterAmbiguityCopy.en,
   'ja-JP': characterAmbiguityCopy.en,
   'ko-KR': characterAmbiguityCopy.en,
+  'vi-VN': characterAmbiguityCopy.vi,
 };
 
 function characterLabel(entity: StoryEntity) {

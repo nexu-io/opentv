@@ -1,4 +1,5 @@
 import { getInteractiveStudioCopy } from '@/i18n/interactive-studio';
+import type { Locale } from '@/i18n/locale';
 import { useState } from 'react';
 import { Badge } from 'open-design-ui/badge';
 import { Button } from 'open-design-ui/button';
@@ -17,7 +18,7 @@ import type { AssetItem } from '@shared/types';
 import { storyMediaUrl } from '@/api/interactive';
 import { SelectDropdown } from '@/components/common/SelectDropdown';
 import { modelOption, useProductionModels } from '@/components/remake/ProductionSettings';
-import { englishIssues, RemoveItem, StoryNumber, StoryText } from './StoryNodeInspector';
+import { RemoveItem, StoryNumber, StoryText } from './StoryNodeInspector';
 
 export interface StoryVariablesAndDiagnosticsProps {
   story: InteractiveStoryDocument;
@@ -30,7 +31,7 @@ export interface StoryVariablesAndDiagnosticsProps {
   onFixTiming: (nodeId: string) => Promise<void>;
   onRunFullSimulation: () => Promise<void>;
   onPlayPath?: (startNodeId: string, initialVars?: StoryVariableMap) => void;
-  locale: 'zh-CN' | 'en-US';
+  locale: Locale;
 }
 
 function Cast({ story, projectAssets, onChangeStory, onFocusNode, locale }: StoryVariablesAndDiagnosticsProps) {
@@ -210,7 +211,7 @@ function Diagnostics({ story, validation, onFocusNode, onFixTiming, locale }: St
           const node = issue.nodeId ? byId.get(issue.nodeId) : story.nodes[0];
           return <div className="otv-ig-note" key={issue.id} data-severity={severity}>
             <Button size="xs" variant="plain" className="otv-ig-item" disabled={!node} onClick={() => node && onFocusNode(node.id)}>
-              <strong>{node && `${node.code} · `}{copy.issueMessage(issue.message, englishIssues[issue.code])}</strong>
+              <strong>{node && `${node.code} · `}{copy.issueMessage(issue)}</strong>
               {copy.showFixHint && <span>{issue.fixHint}</span>}
             </Button>
             {issue.code === 'timing_out_of_bounds' && node && <Button variant="secondary" size="xs" loading={fixing === node.id}

@@ -58,5 +58,20 @@
       "초안을 유지하고 나가기",
       "초안을 영구 삭제하고 나가기"
     ]
+  },
+  "vi-VN": {
+    "unknownTasks": "Không kiểm tra được các tác vụ đang chạy. Thoát có thể làm gián đoạn chúng.",
+    "stopRestart": "Dừng và khởi động lại",
+    "leaveWarning": "Không xác minh được bản nháp khôi phục nào. Các thay đổi chưa lưu sẽ bị mất và không khôi phục được.",
+    "leaveButtons": [
+      "Ở lại",
+      "Rời đi mà không lưu"
+    ],
+    "draftWarning": "Có một bản nháp khôi phục. Bản nháp có thể không gồm các thay đổi mới nhất của bạn. Xóa bỏ là vĩnh viễn.",
+    "draftButtons": [
+      "Ở lại",
+      "Giữ bản nháp và rời đi",
+      "Xóa vĩnh viễn và rời đi"
+    ]
   }
 }

@@ -21,6 +21,11 @@ const messages = {
     cancelled: '동영상 생성이 취소되었습니다.',
     expired: '동영상 생성 작업이 만료되었습니다. 새 작업을 시작하세요.',
   },
+  'vi-VN': {
+    failed: 'tác vụ video thất bại. Hãy kiểm tra nhật ký máy chủ.',
+    cancelled: 'tác vụ video đã bị hủy.',
+    expired: 'tác vụ video đã hết hạn. Hãy bắt đầu tác vụ mới.',
+  },
 };
 
 // Canvas nodes can retain just the server message, without a structured error code.

@@ -17,3 +17,13 @@ export const zhEditorSave = {
   retry: '重试保存',
   resume: '继续编辑',
 };
+
+export const viEditorSave = {
+  saving: 'Đang lưu…',
+  saved: 'Đã lưu',
+  retryStatus: 'Lưu thất bại · Thử lại',
+  failed: 'Lưu thất bại',
+  description: 'Các chỉnh sửa mới nhất của bạn vẫn đang chờ lưu. Lưu lại thành công sẽ đóng trình biên tập.',
+  retry: 'Thử lưu lại',
+  resume: 'Tiếp tục biên tập',
+};

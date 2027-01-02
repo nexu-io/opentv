@@ -1,4 +1,5 @@
-import { languageNames, locales, systemLanguageLabel, type LanguagePreference } from '../../i18n/locale';
+import { locales, type LanguagePreference } from '../../i18n/locale';
+import { languageNames, systemLanguageLabel } from '../../i18n/language-names';
 import { useAppStore } from '../../store/useAppStore';
 import { useI18n } from '../../store/useI18n';
 import { SelectDropdown } from './SelectDropdown';

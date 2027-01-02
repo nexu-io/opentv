@@ -7,6 +7,10 @@ const workflow = /^\d+ 个节点失败，跳过 \d+ 个依赖节点。请重试 
 const providerDetail = /^(?:OpenDesign|WaveSpeed|AtlasCloud|fal\.ai|OpenAI|Gemini|Anthropic|Compatible)\b[:：\s]/i;
 const errorDetail = /^[\w.-]+[:：]|\b(?:HTTP\s*\d{3}|error|failed|failure|rejected|denied|timeout|payment required)\b|insufficient[_\s]|失败[:：]|错误[:：]/i;
 
+function copyFor(copy: Record<string, string>, locale: Locale): string {
+  return copy[locale] ?? copy['en-US'];
+}
+
 export function comfyOperationMessage(message: string, locale: Locale) {
   const prefix = workflow.exec(message);
   if (!prefix) return directOperation(message, locale);
@@ -38,9 +42,9 @@ export function localMediaMessage(message: string | undefined, locale: Locale) {
     if (Object.values(copy).includes(message)) return copy[locale];
   }
   for (const copy of [...Object.values(errors), ...Object.values(videoErrors)]) {
-    if (Object.values(copy).includes(message)) return copy[locale];
+    if (Object.values(copy).includes(message)) return copyFor(copy, locale);
     for (const hint of Object.values(copy)) {
-      if (message.endsWith(' · ' + hint)) return message.slice(0, -hint.length) + copy[locale];
+      if (message.endsWith(' · ' + hint)) return message.slice(0, -hint.length) + copyFor(copy, locale);
     }
   }
 }

@@ -51,4 +51,13 @@ export const storageText = {
     hint: '로컬 프로젝트 폴더만 집계합니다. 링크와 식별되지 않은 파일은 삭제하지 않습니다.',
     warning: '이 작업은 취소할 수 없습니다.', modelWarning: '로컬 MiniMax H3 및 OpenSkydive 모델 파일을 삭제합니다. 다시 사용하려면 다시 다운로드해야 합니다. 연결된 폴더와 사용자 지정 폴더는 유지됩니다.',
   },
+  'vi-VN': {
+    ...updateCacheText['vi-VN'],
+    title: 'Lưu trữ và bộ nhớ đệm', projects: 'Dự án và phương tiện', models: 'Trọng số MiniMax H3 và OpenSkydive cục bộ', templates: 'Gói mẫu',
+    vision: 'Bộ nhớ đệm nhận diện khuôn mặt', logs: 'Nhật ký ứng dụng và H3', crashes: 'Bản kết xuất sự cố',
+    refresh: 'Làm mới', open: 'Mở thư mục', cancel: 'Hủy', clean: 'Xóa', remove: 'Xóa trọng số', scanning: 'Đang tính dung lượng lưu trữ…',
+    partial: 'Một số tệp được bảo vệ hoặc không đọc được', failure: 'Thao tác chưa hoàn tất. Dừng các tác vụ mô hình cục bộ, làm mới rồi thử lại.',
+    hint: 'Dự án chỉ gồm thư mục dự án cục bộ. Việc dọn dẹp bỏ qua liên kết và tệp không nhận diện được.',
+    warning: 'Thao tác này không thể hoàn tác.', modelWarning: 'Thao tác này xóa các tệp mô hình MiniMax H3 và OpenSkydive cục bộ. Tải lại để dùng tiếp. Các thư mục mô hình đã liên kết và tùy chỉnh được giữ nguyên.',
+  },
 };

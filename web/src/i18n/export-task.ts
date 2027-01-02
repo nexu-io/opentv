@@ -47,3 +47,28 @@ export const zhExportTask = {
   emptyCanvas: '画布中还没有可导出的图片或视频',
   unavailable: '导出结果已失效，请重新导出。',
 };
+
+export const viExportTask = {
+  preparing: 'Đang chuẩn bị xuất…',
+  queued: 'Đang chờ xử lý',
+  packing: 'Đang đóng gói',
+  encoding: 'Đang xử lý các đoạn phim',
+  combining: 'Đang ghép video và âm thanh',
+  captions: 'Đang xử lý phụ đề',
+  finalizing: 'Đang ghi video',
+  background: 'Tiếp tục ở nền',
+  cancel: 'Huỷ tác vụ',
+  retry: 'Thử lại với cài đặt gốc',
+  bundle: 'Tải gói dự án',
+  video: 'Tải video',
+  locate: 'Định vị nút',
+  unfinished: 'Các nút chưa hoàn thành',
+  finishOrConnect: 'Hãy hoàn thành các nút được liệt kê hoặc kết nối một video hay hình ảnh dùng được.',
+  skipUnfinished: 'Xuất trên máy này sẽ bỏ qua các nút chưa hoàn thành sau đây.',
+  connect: 'Hãy kết nối một video hoặc hình ảnh vào trình biên tập này.',
+  timeline: 'Hãy thêm video hoặc hình ảnh vào dòng thời gian.',
+  incomplete: 'Hãy hoàn thành hoặc ngắt kết nối các cảnh được liệt kê trước khi ghép.',
+  noVisuals: 'Không có đoạn video hay hình ảnh nào dùng được cho lần xuất này.',
+  emptyCanvas: 'Bảng vẽ này chưa có hình ảnh hay video nào để xuất',
+  unavailable: 'Kết quả xuất đã hết hạn. Hãy bắt đầu lần xuất mới.',
+};

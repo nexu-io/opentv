@@ -1,5 +1,5 @@
 export type UiThemeMode = 'light' | 'dark' | 'system';
-export type UiLocale = 'zh-CN' | 'en-US' | 'ja-JP' | 'ko-KR' | 'system';
+export type UiLocale = 'zh-CN' | 'en-US' | 'ja-JP' | 'ko-KR' | 'vi-VN' | 'system';
 export type UiCanvasInputMode = 'auto' | 'trackpad' | 'mouse';
 export type UiCanvasScrollbarMode = 'auto' | 'always' | 'hidden';
 
@@ -44,7 +44,7 @@ export function parseUiLocale(raw: unknown): UiLocale | undefined {
   if (typeof raw !== 'string') return undefined;
   const trimmed = raw.trim();
   if (trimmed === 'system') return 'system';
-  if (trimmed === 'zh-CN' || trimmed === 'en-US' || trimmed === 'ja-JP' || trimmed === 'ko-KR') {
+  if (trimmed === 'zh-CN' || trimmed === 'en-US' || trimmed === 'ja-JP' || trimmed === 'ko-KR' || trimmed === 'vi-VN') {
     return trimmed;
   }
   const base = trimmed.toLowerCase().split(/[-_]/)[0];
@@ -52,6 +52,7 @@ export function parseUiLocale(raw: unknown): UiLocale | undefined {
   if (base === 'en') return 'en-US';
   if (base === 'ja') return 'ja-JP';
   if (base === 'ko') return 'ko-KR';
+  if (base === 'vi') return 'vi-VN';
   return undefined;
 }
 

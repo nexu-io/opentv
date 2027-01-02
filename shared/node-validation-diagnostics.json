@@ -1,0 +1,65 @@
+{
+  "zh-CN": {
+    "kind": {
+      "image": "图片",
+      "video": "视频",
+      "audio": "音频"
+    },
+    "audioFile": "音频",
+    "singleEmpty": "输入{kind}「{label}」为空文件（0 字节），无法用于当前节点，请替换为有效{kind}后重试。",
+    "singleMissing": "输入{kind}「{label}」文件不存在或已被移走，请重新上传或替换为有效{kind}后重试。",
+    "singleMissingImage": "输入图片「{label}」原图文件不存在或已被移走，请重新上传或替换为有效图片后重试。",
+    "singleWrongKind": "输入{kind}「{label}」不是有效的{kind}文件（无法解码对应媒体流），请替换为有效{kind}后重试。",
+    "singleCorrupt": "输入{kind}「{label}」已损坏或无法解码，无法用于当前节点，请替换为有效{kind}后重试。",
+    "part": "{kind}「{label}」（{reason}）",
+    "partEmpty": "空文件 0 字节",
+    "partMissing": "文件不存在",
+    "partWrongKind": "非有效{kind}",
+    "partCorrupt": "已损坏或无法解码",
+    "invalidList": "以下输入素材无效，请先替换后再运行：{parts}。",
+    "partSeparator": "、",
+    "nodeMessage": "节点「{label}」：{message}"
+  },
+  "en-US": {
+    "kind": {
+      "image": "image",
+      "video": "video",
+      "audio": "audio"
+    },
+    "audioFile": "audio file",
+    "singleEmpty": "Input {kind} \"{label}\" is empty (0 bytes). Replace it with a valid {file} before running.",
+    "singleMissing": "Input {kind} \"{label}\" is missing on disk. Re-upload or replace it with a valid {file} before running.",
+    "singleMissingImage": "Input {kind} \"{label}\" is missing on disk. Re-upload or replace it with a valid {file} before running.",
+    "singleWrongKind": "Input {kind} \"{label}\" is not a valid {file}. Replace it with a valid {file} before running.",
+    "singleCorrupt": "Input {kind} \"{label}\" is corrupted or undecodable. Replace it with a valid {file} before running.",
+    "part": "{kind} \"{label}\" ({reason})",
+    "partEmpty": "empty 0 bytes",
+    "partMissing": "missing",
+    "partWrongKind": "not a valid {kind}",
+    "partCorrupt": "corrupted/undecodable",
+    "invalidList": "Invalid input media — replace before running: {parts}.",
+    "partSeparator": ", ",
+    "nodeMessage": "Node \"{label}\": {message}"
+  },
+  "vi-VN": {
+    "kind": {
+      "image": "hình ảnh",
+      "video": "video",
+      "audio": "âm thanh"
+    },
+    "audioFile": "tệp âm thanh",
+    "singleEmpty": "{kind} đầu vào \"{label}\" trống (0 byte). Thay bằng một {file} hợp lệ trước khi chạy.",
+    "singleMissing": "{kind} đầu vào \"{label}\" bị thiếu trên đĩa. Tải lên lại hoặc thay bằng một {file} hợp lệ trước khi chạy.",
+    "singleMissingImage": "{kind} đầu vào \"{label}\" bị thiếu trên đĩa. Tải lên lại hoặc thay bằng một {file} hợp lệ trước khi chạy.",
+    "singleWrongKind": "{kind} đầu vào \"{label}\" không phải một {file} hợp lệ. Thay bằng một {file} hợp lệ trước khi chạy.",
+    "singleCorrupt": "{kind} đầu vào \"{label}\" bị hỏng hoặc không giải mã được. Thay bằng một {file} hợp lệ trước khi chạy.",
+    "part": "{kind} \"{label}\" ({reason})",
+    "partEmpty": "trống 0 byte",
+    "partMissing": "bị thiếu",
+    "partWrongKind": "không phải {kind} hợp lệ",
+    "partCorrupt": "bị hỏng/không giải mã được",
+    "invalidList": "Phương tiện đầu vào không hợp lệ — thay thế trước khi chạy: {parts}.",
+    "partSeparator": ", ",
+    "nodeMessage": "Nút \"{label}\": {message}"
+  }
+}

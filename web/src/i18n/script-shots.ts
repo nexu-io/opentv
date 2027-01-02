@@ -27,4 +27,11 @@ export const scriptShots = {
     timingError: '한 줄에 “화자: 대사” 형식으로 입력하거나 샷 길이를 늘려 주세요.',
     conflict: '샷이 변경되었거나 삭제되었습니다. 창을 닫기 전에 수정 내용을 복사하세요.',
   },
+  'vi-VN': {
+    chat: 'Tạo văn bản', director: 'Đạo diễn', run: 'Chạy', append: 'Thêm cảnh', entities: 'Thực thể',
+    manual: 'Cảnh thủ công', add: 'Thêm cảnh thủ công', edit: 'Sửa cảnh', title: 'Tiêu đề cảnh', scene: 'Bối cảnh',
+    camera: 'Khung hình / chuyển động máy quay', duration: 'Thời lượng (giây)', dialogue: 'Lời thoại', story: 'Câu chuyện gốc',
+    timingError: 'Mỗi dòng dùng định dạng “Người nói: lời thoại” hoặc tăng thời lượng để vừa lời thoại.',
+    conflict: 'Cảnh này đã thay đổi hoặc bị xóa. Hãy sao chép phần chỉnh sửa trước khi đóng hộp thoại này.',
+  },
 };

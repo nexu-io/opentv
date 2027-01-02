@@ -46,5 +46,17 @@
     "nodes": {"text": "텍스트 노드", "script": "스토리보드", "image": "이미지 노드", "video": "동영상 노드", "audio": "오디오 노드", "editor": "동영상 편집기", "stage3d": "3D 촬영장"},
     "stage": {"wide": "와이드", "shoulder": "오버 숄더", "low": "로우 앵글", "high": "하이 앵글", "lead": "주인공 A", "actor": "인물 B"},
     "adapt": {"lead": "주인공", "location": "장면", "main": "주요 무대", "cast": "캐릭터 설정", "screenplay": "각색 대본", "title": "각색", "canvas": "각색 워크플로", "plan": "원작 분석 및 각색 기획", "character": "캐릭터 설정", "scene": "장면 설정", "frame": "첫 프레임", "shot": "샷 {}", "script": "각색 스토리보드 ({}개 샷)", "cut": "최종 영상"}
+  },
+  "vi-VN": {
+    "canvas": "Bảng vẽ vô hạn",
+    "director": "Đạo diễn AI",
+    "copy": "Bản sao",
+    "project": "Dự án chưa đặt tên",
+    "imported": "Dự án đã nhập",
+    "template": "Bảng vẽ mẫu",
+    "session": "Phiên mới",
+    "nodes": {"text": "Nút văn bản", "script": "Cảnh quay kịch bản", "image": "Nút hình ảnh", "video": "Nút video", "audio": "Âm thanh & TTS", "editor": "Trình dựng video", "stage3d": "Sân khấu đạo diễn 3D"},
+    "stage": {"wide": "Toàn cảnh", "shoulder": "Qua vai", "low": "Góc thấp", "high": "Góc cao", "lead": "Nhân vật chính A", "actor": "Diễn viên B"},
+    "adapt": {"lead": "Nhân vật chính", "location": "Bối cảnh", "main": "Bối cảnh chính", "cast": "Thiết kế nhân vật", "screenplay": "Kịch bản chuyển thể", "title": "Chuyển thể", "canvas": "Quy trình chuyển thể", "plan": "Kế hoạch phân tích và chuyển thể", "character": "Chân dung nhân vật", "scene": "Thiết kế bối cảnh", "frame": "Khung đầu", "shot": "Cảnh {}", "script": "Kịch bản chuyển thể ({} cảnh)", "cut": "Bản dựng cuối"}
   }
 }

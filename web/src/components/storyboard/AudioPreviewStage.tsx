@@ -8,6 +8,7 @@ import { IconButton } from 'open-design-ui/icon-button';
 import { Slider } from 'open-design-ui/slider';
 import type { NodeStatus } from '@shared/types';
 import { getQueueCopy } from '@/i18n/video-orders';
+import { useAppStore } from '@/store/useAppStore';
 import { useMediaScrubber } from '@/components/common/useMediaScrubber';
 import { formatAudioClock } from './storyboardItems';
 
@@ -57,7 +58,8 @@ export const AudioPreviewStage: React.FC<AudioPreviewStageProps> = ({
   const progressRatio = effectiveDuration > 0 ? Math.min(1, Math.max(0, currentTime / effectiveDuration)) : 0;
   const isQueued = status === 'queued';
   const isActive = status === 'running';
-  const qCopy = getQueueCopy(isZh);
+  const locale = useAppStore((s) => s.locale);
+  const qCopy = getQueueCopy(locale);
 
   const togglePlay = () => {
     const el = audioRef.current;

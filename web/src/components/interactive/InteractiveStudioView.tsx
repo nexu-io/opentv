@@ -74,7 +74,7 @@ export function InteractiveStudioView(props: InteractiveStudioViewProps) {
 function Studio({ projectId, canvasId, initialStoryId }: InteractiveStudioViewProps) {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  const { studio, locale, isZh: zh } = getInteractiveStudioCopy(useAppStore(state => state.locale));
+  const { studio, locale } = getInteractiveStudioCopy(useAppStore(state => state.locale));
   const shareCopy = getInteractiveShareCopy(locale);
   const activeCanvasId = useAppStore(state => state.activeCanvasId);
   const standalone = useAppStore(state => state.standalone);
@@ -483,7 +483,7 @@ function Studio({ projectId, canvasId, initialStoryId }: InteractiveStudioViewPr
     setViewMode(view);
     void navigate(buildWorkspacePath(projectId, view, canvas));
   });
-  const script = <ScriptImport zh={zh} busy={busy} onImport={(scriptText, title) => create({ mode: 'script', scriptText, title })} />;
+  const script = <ScriptImport locale={locale} busy={busy} onImport={(scriptText, title) => create({ mode: 'script', scriptText, title })} />;
   const importCanvas = (
     <Button disabled={busy} size="sm" variant="secondary" data-testid="studio-import-canvas" icon={<RiFilmLine />}
       onClick={() => create({ mode: 'canvas' })}>{studio.importCanvas}</Button>
@@ -769,7 +769,7 @@ function Studio({ projectId, canvasId, initialStoryId }: InteractiveStudioViewPr
             } } : {})}
           />
         )}
-        {blocked && <ExportIssuesDialog report={blocked.report} zh={zh} onFocus={focusIssue}
+        {blocked && <ExportIssuesDialog report={blocked.report} locale={locale} onFocus={focusIssue}
           onClose={() => setBlocked(undefined)} onRetry={() => exportFilm(blocked.format, true)} />}
         {standalone && showShare && (
           <InteractiveShareModal

@@ -61,3 +61,19 @@ export const transcriptionKo = {
   failed: '결과를 받지 못했습니다. 다시 보내기 전에 사용량을 확인하세요.',
   copyFailed: '복사할 수 없습니다. 텍스트를 선택하여 직접 복사하세요.',
 };
+
+export const transcriptionVi = {
+  title: 'Chuyển tệp âm thanh thành văn bản', choose: 'Chọn tệp âm thanh', change: 'Đổi tệp',
+  formats: 'WAV, MP3, M4A, FLAC, OGG hoặc WebM chỉ có âm thanh · Tối đa 25 MB',
+  invalid: 'Hãy chọn tệp âm thanh không rỗng, đúng định dạng được hỗ trợ và không quá 25 MB.',
+  channel: 'Kênh', model: 'Mô hình chuyển thành văn bản', selectChannel: 'Chọn một kênh', selectModel: 'Chọn một mô hình',
+  setup: 'Hãy bật một kênh tương thích OpenAI có khoá API trong Cài đặt.',
+  empty: 'Không tìm thấy mô hình chuyển thành văn bản nào. Với tên bí danh qua cổng trung gian, hãy đặt giao thức âm thanh của nó thành Speech to text trong Cài đặt.',
+  unavailable: 'Không tải được các mô hình chuyển thành văn bản. Kiểm tra cài đặt kênh.',
+  retry: 'Thử lại',
+  review: (channel: string, host: string, model: string) => `Gửi 1 tệp âm thanh tới ${channel} (${host}) bằng ${model}. Kênh có thể tính phí chuyển thành văn bản.`,
+  send: 'Xác nhận và chuyển thành văn bản', sending: 'Đang chuyển thành văn bản…', result: 'Bản chép lời', insert: 'Chèn vào bản nháp',
+  notSent: 'Chưa gửi gì cả. Kiểm tra tệp âm thanh rồi chọn lại kênh và mô hình.',
+  failed: 'Chưa nhận được bản chép lời. Hãy kiểm tra mức sử dụng với kênh trước khi gửi lại.',
+  copyFailed: 'Không sao chép được. Hãy chọn và sao chép bản chép lời thủ công.',
+};

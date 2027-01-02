@@ -22,5 +22,11 @@
     "clearUpdates": "업데이트 캐시 지우기",
     "updateFailure": "업데이트 캐시를 지울 수 없습니다. 확인이 끝나거나 다운로드한 업데이트를 설치한 후 다시 시도하세요.",
     "openUpdateFailure": "업데이트 캐시 폴더를 열 수 없습니다. 새로 고침 후 다시 시도하세요."
+  },
+  "vi-VN": {
+    "updates": "Bộ nhớ đệm bản cập nhật",
+    "clearUpdates": "Xóa bộ nhớ đệm bản cập nhật",
+    "updateFailure": "Không xóa được bộ nhớ đệm bản cập nhật. Đợi quá trình kiểm tra kết thúc hoặc cài bản cập nhật đang chờ rồi thử lại.",
+    "openUpdateFailure": "Không mở được thư mục bộ nhớ đệm bản cập nhật. Làm mới rồi thử lại."
   }
 }

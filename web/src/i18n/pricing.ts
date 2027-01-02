@@ -1,6 +1,6 @@
 import type { Locale } from './locale';
 
-export const pricingLabels = { 'zh-CN': '定价', 'en-US': 'Pricing', 'ja-JP': '料金', 'ko-KR': '요금' };
+export const pricingLabels = { 'zh-CN': '定价', 'en-US': 'Pricing', 'ja-JP': '料金', 'ko-KR': '요금', 'vi-VN': 'Bảng giá' };
 
 const copy = {
   'zh-CN': {
@@ -179,29 +179,74 @@ const copy = {
     video: '동영상', picture: '이미지', model: '모델', request: '요청별', tokens: '입출력 사용량에 따라 과금',
     guest: '미리보기 · 로그인이 필요합니다', demo: '미리보기 · Stripe 결제 {amount} · 주문이 생성되지 않았습니다.',
   },
+  'vi-VN': {
+    usage: 'Mức sử dụng', title: 'Nạp tiền', workspace: 'Không gian làm việc cá nhân', preview: 'Xem trước',
+    pay: 'Nạp tiền', openRecharge: 'Mở cửa sổ nạp tiền', balance: 'Ví API', balanceHint: 'Dùng cho mức sử dụng model trả theo lượng dùng.', signIn: 'Đăng nhập để xem số dư.',
+    refresh: 'Làm mới số dư',
+    stale: 'Không làm mới được số dư. Hãy thử lại.',
+    forbidden: 'Không nạp được tiền tại đây. Hãy liên hệ chủ không gian làm việc.',
+    expired: 'Phiên đăng nhập đã hết hạn.',
+    loginAgain: 'Đăng nhập lại',
+    loginFailed: 'Không mở được đăng nhập. Hãy thử lại.',
+    workspaceChanged: 'Không gian làm việc đã thay đổi. Hãy xác nhận trong Cài đặt → Tài khoản.',
+    accountChanged: 'Tài khoản đăng nhập đã thay đổi. Hãy kiểm tra lại rồi thử lại.',
+    workspaceRetry: 'Không gian làm việc đã thay đổi. Hãy kiểm tra không gian làm việc rồi thử lại.',
+    offerChanged: 'Ưu đãi tặng thêm đã thay đổi. Ưu đãi đã được làm mới — vui lòng xác nhận rồi thử lại.',
+    rechargeCredited: 'Đã cộng tiền nạp. Số dư của bạn đã được cập nhật.',
+    rechargeCreditedRefreshPending: 'Đã cộng tiền nạp. Hãy làm mới hoặc đăng nhập lại để xem số dư mới.',
+    rechargeDelayed: 'Thanh toán đang được xác nhận và có thể mất một lúc mới hiện. Hãy làm mới sau ít phút để kiểm tra số dư.',
+    resumePrompt: 'Đã đăng nhập — sẵn sàng tiếp tục nạp {amount}.',
+    resumeAction: 'Tiếp tục thanh toán {amount}',
+    popupBlocked: 'Hãy cho phép cửa sổ bật lên rồi thử lại.',
+    rateLimited: 'Quá nhiều lần thử. Hãy thử lại sau ít phút.',
+    network: 'Hãy kiểm tra kết nối rồi thử lại.',
+    unavailable: 'Nạp tiền tạm thời không khả dụng. Hãy thử lại sau.',
+    failed: 'Không mở được trang nạp tiền. Hãy thử lại.',
+    selectionInvalid: 'Hãy chọn lại số tiền nạp.',
+    opening: 'Đang mở nạp tiền…',
+    openingLogin: 'Đang mở đăng nhập…',
+    dismiss: 'Đóng',
+    checkoutInfo: 'Hãy kiểm tra không gian làm việc, số tiền và ưu đãi trước khi thanh toán. Nhập lại số tiền nếu cần.',
+    directCheckoutInfo: 'Mở thẳng Stripe Checkout. Quay lại đây sau khi thanh toán để làm mới số dư.',
+    topUpAmount: 'Nạp {amount}',
+    scope: 'Ví API của bạn chi trả mức sử dụng trả theo lượng dùng trong không gian làm việc này, gồm Bảng vẽ và MCP.',
+    expiry: 'Tiền đã nạp không bao giờ hết hạn. Tiền tặng có hạn 30 ngày.',
+    firstInfo: 'Tặng thêm {percent}% cho lần nạp đầu, kể cả số tiền tùy chỉnh.', repeatInfo: 'Mỗi lần nạp tiếp theo nhận mức tặng ưu đãi cao nhất đủ điều kiện.',
+    repeatTier: 'Tặng {percent}% khi nạp từ {amount}',
+    first: 'tặng nạp lần đầu', repeat: 'tặng nạp tiếp theo', receive: 'Nhận được', before: 'Trước tiền tặng',
+    cap: 'Giới hạn nạp lần đầu', above: 'Vượt giới hạn nạp lần đầu', custom: 'Số tiền tùy chỉnh', min: 'Tối thiểu {minimum}', invalid: 'Nhập số đô la nguyên, tối thiểu {minimum}.',
+    bonusLogin: 'Đăng nhập để kiểm tra tiền tặng', firstCustom: 'Số tiền tùy chỉnh vẫn được tặng nạp lần đầu.', repeatCustom: 'Tặng nạp tiếp theo', threshold: 'Tặng nạp tiếp theo áp dụng từ {threshold}.',
+    approx: 'Tối đa', clip: 'clip', image: 'ảnh', clips: 'clip', images: 'ảnh',
+    higherUsage: 'Cần dung lượng lớn hơn?', contactUs: 'Liên hệ chúng tôi',
+    sales: 'Với khoản nạp từ {threshold} trở lên, chúng tôi khuyên bạn liên hệ bộ phận bán hàng.', contact: 'Liên hệ bán hàng', rates: 'Giá model', categories: 'Danh mục model',
+    all: 'Mọi model', audio: 'Âm thanh', input: 'Đầu vào', output: 'Đầu ra', million: '1 triệu token', price: 'Giá tham khảo (USD)', sec: 'giây', chars: '1 nghìn ký tự', minute: 'phút', generation: 'lần tạo', vid: '1 triệu token video',
+    video: 'Video', picture: 'Ảnh', model: 'Model', request: 'Thay đổi', tokens: 'Đầu vào & đầu ra',
+    guest: 'Xem trước · Đăng nhập để tiếp tục', demo: 'Xem trước · Stripe Checkout {amount} · Chưa tạo đơn',
+  },
 };
 export function pricingText(locale: Locale): typeof copy['en-US'] {
   return copy[locale];
 }
 
-export { pricingUnavailable, workspaceUnavailable } from './pricingErrors';
+export { pricingUnavailable } from './pricing-unavailable';
+export { workspaceUnavailable } from './pricingErrors';
 
 const specs: Record<string, string[]> = {
-  'text reasoning': ['文本推理','テキスト推論','텍스트 추론'],
-  'generation or edit': ['生成或编辑','生成または編集','생성 또는 편집'],
-  'reference video': ['有参考视频','参照動画あり','참조 영상 있음'],
-  'no video input': ['无视频输入','動画入力なし','영상 입력 없음'],
-  'native audio': ['含原生音频','音声付き','오디오 포함'],
-  '5s minimum': ['5 秒起','最短5秒','최소 5초'],
-  medium: ['中画质','中画質','중간 화질'], generate: ['文生图','テキストから生成','텍스트로 생성'],
-  standard: ['标准','標準','표준'],
+  'text reasoning': ['文本推理','テキスト推論','텍스트 추론','suy luận văn bản'],
+  'generation or edit': ['生成或编辑','生成または編集','생성 또는 편집','tạo hoặc chỉnh sửa'],
+  'reference video': ['有参考视频','参照動画あり','참조 영상 있음','có video tham chiếu'],
+  'no video input': ['无视频输入','動画入力なし','영상 입력 없음','không có đầu vào video'],
+  'native audio': ['含原生音频','音声付き','오디오 포함','âm thanh gốc'],
+  '5s minimum': ['5 秒起','最短5秒','최소 5초','tối thiểu 5 giây'],
+  medium: ['中画质','中画質','중간 화질','chất lượng trung bình'], generate: ['文生图','テキストから生成','텍스트로 생성','tạo từ văn bản'],
+  standard: ['标准','標準','표준','tiêu chuẩn'],
 };
 
 export function localizedSpec(label: string, locale: Locale) {
   if (locale === 'en-US') return label;
-  const index = { 'zh-CN': 0, 'ja-JP': 1, 'ko-KR': 2 }[locale];
+  const index = { 'zh-CN': 0, 'ja-JP': 1, 'ko-KR': 2, 'vi-VN': 3 }[locale];
   return label.split(' · ').map(part => specs[part.toLowerCase()]?.[index] ??
-    part.replace(/^(\d+)s$/, locale === 'ko-KR' ? '$1초' : '$1秒')).join(' · ');
+    part.replace(/^(\d+)s$/, locale === 'ko-KR' ? '$1초' : locale === 'vi-VN' ? '$1 giây' : '$1秒')).join(' · ');
 }
 
 export function estimateUnit(locale: Locale, unit: string, clips: string, images: string) {

@@ -92,6 +92,46 @@ const queueTranslations = {
       'agent-message': 'Agent Turn',
     },
   },
+  'vi-VN': {
+    queued: 'Đang xếp hàng',
+    queuedEllipsis: 'Đang xếp hàng…',
+    queuedWaiting: 'Đang xếp hàng',
+    running: 'Đang chạy',
+    generating: 'Đang tạo…',
+    generatingShort: 'Đang tạo…',
+    done: 'Xong',
+    cancelled: 'Đã hủy',
+    failed: 'Thất bại',
+    cancelQueue: 'Xóa khỏi hàng đợi',
+    cancelQueueShort: 'Hủy xếp hàng',
+    cancelQueueNoCharge: 'Xóa khỏi hàng đợi (không tính phí)',
+    cancelGeneration: 'Hủy tạo',
+    cancelShort: 'Hủy',
+    stopAll: 'Dừng tất cả',
+    workflowRunning: 'Đang chạy',
+    runningCount: (n: number) => `${n} đang chạy`,
+    queuedCount: (n: number) => `${n} đang xếp hàng`,
+    videoQueued: 'Clip video đang xếp hàng…',
+    imageQueued: 'Ảnh đang xếp hàng…',
+    audioQueued: 'Âm thanh đang xếp hàng…',
+    jobKind: {
+      workflow: 'Chạy quy trình',
+      node: 'Chạy nút',
+      stitch: 'Ghép video',
+      director: 'Ghi hình 3D',
+      'extract-entities': 'Trích xuất thực thể',
+      export: 'Xuất',
+      import: 'Nhập',
+      'template-project': 'Thiết lập mẫu',
+      'template-canvas': 'Thiết lập mẫu',
+      'asset-copy': 'Sao chép tư liệu',
+      'asset-upload': 'Tải tư liệu lên',
+      'sculta-build': 'Dựng 3D',
+      'sculta-render': 'Kết xuất 3D',
+      'agent-compact': 'Thu gọn ngữ cảnh',
+      'agent-message': 'Lượt agent',
+    },
+  },
 };
 
 export const queueCopy: Record<Locale, typeof queueTranslations['zh-CN']> = {
@@ -100,8 +140,8 @@ export const queueCopy: Record<Locale, typeof queueTranslations['zh-CN']> = {
   'ko-KR': queueTranslations['en-US'],
 };
 
-export function getQueueCopy(isZh: boolean) {
-  return queueCopy[isZh ? 'zh-CN' : 'en-US'];
+export function getQueueCopy(locale: Locale | boolean) {
+  return queueCopy[locale === true ? 'zh-CN' : locale === false ? 'en-US' : locale];
 }
 
 const translations = {
@@ -180,6 +220,44 @@ const translations = {
     confirmNewOnceWarning: (id: string) => `The original order (${id}) is still pending. You may be charged if it completes. If you place a new order now, you may be charged twice.`,
     recoverOriginal: ' You can retrieve the result of the original order later. It will be saved as a separate version.',
     superseded: 'New order placed. The result of the original order will be saved as a separate version when retrieved.',
+  },
+  'vi-VN': {
+    original: 'Không gian làm việc gốc',
+    timedOut: 'Chờ tại máy đã hết thời gian. Tác vụ đám mây có thể vẫn đang xử lý và vẫn có thể phát sinh phí.',
+    confirmNew: (id: string, saved: boolean) => `Tác vụ đám mây ${id} ${saved ? 'đã được lấy về' : 'không thành công'}. Đơn mới có thể phát sinh thêm phí. Đặt đơn mới?`,
+    pending: 'Đã tiếp nhận. Vẫn có thể phát sinh phí.',
+    ready: 'Đã tạo. Video chưa lưu.',
+    query: 'Kiểm tra và lấy về',
+    recover: 'Lấy lại video gốc',
+    cancelRisk: 'Hủy chỉ dừng chờ tại máy. Vẫn có thể phát sinh phí.',
+    stopped: 'Đã dừng tại máy. Vẫn có thể phát sinh phí.',
+    stoppedDuringSubmit: (workspace: string) => `Đã dừng tại máy. Chưa nhận ID tác vụ. ${workspace} vẫn có thể bị tính phí.`,
+    stoppedToast: (workspace: string) => `Đã dừng tại máy. ${workspace} vẫn có thể bị tính phí. Hãy kiểm tra Tác vụ để cập nhật.`,
+    queuedCancelledToast: 'Đã xóa khỏi hàng đợi (không tính phí)',
+    workflowCancelledQueuedToast: 'Đã hủy tác vụ đang xếp hàng (không tính phí)',
+    workflowCancelledNoChargeToast: 'Đã hủy quy trình (không tính phí)',
+    workflowCancelledMixedToast: (queued: number, dispatched: number) =>
+      `Đã hủy ${queued} tác vụ đang xếp hàng (không tính phí); ${dispatched} cảnh đã gửi vẫn có thể phát sinh phí. Hãy kiểm tra Tác vụ để cập nhật.`,
+    workflowCancelledDispatchedToast: (dispatched: number) =>
+      `Đã dừng tại máy. ${dispatched} cảnh đã gửi vẫn có thể phát sinh phí. Hãy kiểm tra Tác vụ để cập nhật.`,
+    regenerate: 'Đơn hiện có sẽ được kiểm tra để lấy video gốc. Đơn mới có thể phát sinh thêm phí. Tiếp tục?',
+    processing: 'Vẫn đang xử lý. Hãy kiểm tra lại sau.',
+    reconciling: 'Kết quả gửi đang chờ xác nhận. Đừng đặt thêm đơn. Hãy kiểm tra và lấy về sau.',
+    failed: 'Tác vụ nền tảng không thành công.',
+    recovered: 'Đã lấy lại video gốc.',
+    recoveryError: 'Lấy lại thất bại',
+    switchedEdit: (id: string) => `Đơn gốc (${id}) vẫn đang chờ. Video hiện tại chưa được gửi. Đặt đơn mới có thể bị tính phí hai lần.`,
+    newEdit: 'Đặt đơn với video hiện tại',
+    switchedPending: (id: string) => id ? `Đơn gốc (${id}) vẫn đang chờ. Cài đặt hiện tại chưa được gửi. Đặt đơn mới có thể bị tính phí hai lần.`
+      : 'Chưa nhận ID tác vụ. Hãy kiểm tra đơn trong không gian làm việc gốc trước. Bạn có thể bị tính phí hai lần nếu đặt đơn mới.',
+    orderChanged: 'Đơn video đã thay đổi. Chưa đặt đơn mới. Hãy kiểm tra rồi thử lại.',
+    checkOriginal: 'Kiểm tra đơn gốc',
+    confirmNewOnce: 'Đặt đơn mới',
+    reorderTitle: 'Đặt đơn mới?',
+    reorderCancel: 'Hủy',
+    confirmNewOnceWarning: (id: string) => `Đơn gốc (${id}) vẫn đang chờ. Bạn có thể bị tính phí nếu đơn hoàn thành. Nếu đặt đơn mới bây giờ, bạn có thể bị tính phí hai lần.`,
+    recoverOriginal: ' Bạn có thể lấy kết quả của đơn gốc sau. Kết quả sẽ lưu thành một phiên bản riêng.',
+    superseded: 'Đã đặt đơn mới. Kết quả của đơn gốc sẽ lưu thành một phiên bản riêng khi lấy về.',
   },
 };
 

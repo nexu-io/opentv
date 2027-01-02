@@ -19,6 +19,11 @@ const updateStatusText = {
     disk: '저장 공간과 폴더 권한을 확인하세요.', signature: '서명 확인에 실패했습니다. 업데이트를 다시 확인하세요.',
     checksum: '업데이트 파일이 손상되었습니다. 다시 다운로드하세요.', other: '업데이트에 실패했습니다. 다시 시도하거나 진단 정보를 내보내세요.',
   },
+  'vi-VN': {
+    download: 'Đang tải bản cập nhật', network: 'Hãy kiểm tra cài đặt mạng hoặc proxy rồi thử lại.',
+    disk: 'Hãy kiểm tra dung lượng trống và quyền thư mục.', signature: 'Xác minh chữ ký thất bại. Hãy kiểm tra cập nhật lại.',
+    checksum: 'File cập nhật bị hỏng. Hãy tải lại.', other: 'Cập nhật thất bại. Hãy thử lại hoặc xuất thông tin chẩn đoán.',
+  },
 };
 
 export function updateStatusFor(locale: string) {

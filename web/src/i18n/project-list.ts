@@ -33,4 +33,12 @@ export const projectListCopy = {
     permission_denied: '읽기 권한 없음', linked_registry_corrupt: '연결된 폴더 목록 손상',
     linked_missing: '연결된 폴더 또는 프로젝트 파일을 찾을 수 없음', read_error: '프로젝트 데이터를 읽을 수 없음',
   },
+  'vi-VN': {
+    failed: 'Không tải được danh sách dự án.', partial: 'Mục không đọc được ({count})',
+    hint: 'File dự án của bạn có thể vẫn còn trên đĩa.', retry: 'Thử lại', folder: 'Mở thư mục dự án',
+    unavailable: 'Không mở được thư mục dự án.',
+    corrupt_metadata: 'Siêu dữ liệu dự án bị hỏng', invalid_schema: 'Định dạng dự án không hợp lệ hoặc không được hỗ trợ',
+    permission_denied: 'Không có quyền truy cập', linked_registry_corrupt: 'Danh sách thư mục liên kết bị hỏng',
+    linked_missing: 'Thư mục liên kết hoặc file dự án không khả dụng', read_error: 'Không đọc được dữ liệu dự án',
+  },
 } satisfies Record<Locale, Record<ProjectListIssue['code'] | 'failed' | 'partial' | 'hint' | 'retry' | 'folder' | 'unavailable', string>>;

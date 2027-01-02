@@ -1,10 +1,10 @@
-export const locales = ['zh-CN', 'en-US', 'ja-JP', 'ko-KR'] as const;
+export const locales = ['zh-CN', 'en-US', 'ja-JP', 'ko-KR', 'vi-VN'] as const;
 export type Locale = typeof locales[number];
 export type LanguagePreference = Locale | 'system';
 
 export function matchLanguage(tag?: string | null): Locale | undefined {
   const base = tag?.trim().toLowerCase().split(/[-_]/)[0];
-  return locales.find(locale => locale.split('-')[0] === base);
+  return locales.find(locale => locale.split('-')[0].toLowerCase() === base);
 }
 
 export function systemLocale(): Locale {
@@ -15,17 +15,3 @@ export function systemLocale(): Locale {
   }
   return 'en-US';
 }
-
-export const languageNames: Record<Locale, string> = {
-  'zh-CN': '简体中文',
-  'en-US': 'English',
-  'ja-JP': '日本語',
-  'ko-KR': '한국어',
-};
-
-export const systemLanguageLabel: Record<Locale, string> = {
-  'zh-CN': '跟随系统',
-  'en-US': 'System',
-  'ja-JP': 'システム設定',
-  'ko-KR': '시스템 설정',
-};

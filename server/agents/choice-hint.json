@@ -43,5 +43,16 @@
     "neonDetail": "강렬한 네온 야경으로 표현한 당나라 사이버펑크",
     "ink": "수묵화",
     "inkDetail": "청록 산수화와 유려한 카메라 움직임"
+  },
+  "vi-VN": {
+    "title": "Xác nhận hướng phim ngắn của bạn",
+    "subtitle": "Điều chỉnh từng bước hoặc bắt đầu với cài đặt được đề xuất",
+    "start": "Dùng đề xuất",
+    "confirm": "Xác nhận và bắt đầu",
+    "style": "Phong cách hình ảnh",
+    "neon": "Kỳ ảo cổ trang neon",
+    "neonDetail": "Đêm neon tương phản cao cho diện mạo cyberpunk thời Đường",
+    "ink": "Tranh thủy mặc",
+    "inkDetail": "Phong cảnh xanh lục và chuyển động máy quay trôi chảy"
   }
 }

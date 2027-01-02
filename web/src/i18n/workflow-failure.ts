@@ -6,6 +6,7 @@ const summary: Record<Locale, (failed: string, skipped: string) => string> = {
     `${failed} ${failed === '1' ? 'node' : 'nodes'} failed. ${skipped} dependent ${skipped === '1' ? 'node' : 'nodes'} skipped. Retry `,
   'ja-JP': (failed, skipped) => `${failed} 個のノードが失敗し、依存する ${skipped} 個のノードをスキップしました。再試行してください：`,
   'ko-KR': (failed, skipped) => `노드 ${failed}개가 실패하여 종속 노드 ${skipped}개를 건너뛰었습니다. 다시 시도하세요: `,
+  'vi-VN': (failed, skipped) => `${failed} nút thất bại. Đã bỏ qua ${skipped} nút phụ thuộc. Thử lại `,
 };
 
 // Persisted workflow failures have a server-generated prefix followed by a user-defined node label.
@@ -47,6 +48,14 @@ export const failureGuide = {
     other: '기타 오류 · 노드에서 세부 정보 확인', locate: '노드로 이동', close: '닫기',
     timeout: '생성 시간 초과', upstream: '상위 노드가 완료되지 않아 건너뛰었습니다. 실패한 상위 노드를 먼저 다시 시도하세요.',
     batch: (n: number) => n === 1 ? '다시 실행하면 1개가 생성되고 비용이 다시 청구됩니다.' : `다시 실행하면 ${n}개 모두 다시 생성되고 전체 비용이 다시 청구됩니다. 이미 성공한 항목도 차감되지 않습니다.`,
+  },
+  'vi-VN': {
+    network: 'Lỗi mạng hoặc hết thời gian chờ · Kiểm tra kết nối', policy: 'Nội dung bị chặn · Thay ảnh hoặc sửa prompt',
+    balance: 'Số dư không đủ · Nạp thêm', input: 'Thiếu đầu vào · Thêm tư liệu hoặc prompt',
+    order: 'Có thể đã tính phí · Kiểm tra đơn gốc trước', skipped: 'Đã bỏ qua · Sửa nút phía trước bị lỗi trước',
+    other: 'Lỗi khác · Kiểm tra chi tiết trên nút', locate: 'Định vị nút', close: 'Đóng',
+    timeout: 'Tạo nội dung hết thời gian chờ', upstream: 'Đã bỏ qua vì nút phía trước chưa hoàn thành. Hãy thử lại nút phía trước bị lỗi trước.',
+    batch: (n: number) => n === 1 ? 'Chạy lại sẽ tạo 1 mục và tính phí lại.' : `Chạy lại sẽ tạo lại và tính phí toàn bộ ${n} mục. Mục đã thành công không được trừ lại.`,
   },
 };
 

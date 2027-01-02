@@ -18,5 +18,15 @@
     "detailSuffix": ")",
     "candidateWithVoice": "{name} (voice: {voice})",
     "candidateNoVoice": "{name} (no voice)"
+  },
+  "vi": {
+    "base": "Khóa nhất quán nhân vật đang khớp nhiều nhân vật. Hãy chọn nhân vật cho cảnh này hoặc gỡ tham chiếu gây trùng trước khi chạy.",
+    "detailPrefix": " (",
+    "match": "ID \"{id}\" khớp: {names}",
+    "namesSeparator": ", ",
+    "detailSeparator": "; ",
+    "detailSuffix": ")",
+    "candidateWithVoice": "{name} (giọng: {voice})",
+    "candidateNoVoice": "{name} (không có giọng)"
   }
 }

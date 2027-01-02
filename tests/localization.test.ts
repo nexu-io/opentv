@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { nativeStrings } from '../desktop/src/i18n.ts';
 import { storageText } from '../shared/storage.ts';
-import { languageNames, systemLanguageLabel, locales, systemLocale } from '../web/src/i18n/locale.ts';
+import { locales, systemLocale } from '../web/src/i18n/locale.ts';
+import { languageNames, systemLanguageLabel } from '../web/src/i18n/language-names.ts';
 import { createTestViteModuleLoader } from './helpers/vite-loader.ts';
 
 function messageKeys(dictionary: object, prefix = ''): string[] {
@@ -38,6 +39,24 @@ test('the renderer falls back to English for unsupported device languages', t =>
   t.mock.getter(navigator, 'languages', () => ['fr-FR']);
   t.mock.getter(navigator, 'language', () => 'fr-FR');
   assert.equal(systemLocale(), 'en-US');
+});
+
+test('language detection matches the full primary subtag', t => {
+  t.mock.getter(navigator, 'languages', () => ['kok-IN', 'en-US']);
+  t.mock.getter(navigator, 'language', () => 'kok-IN');
+  assert.equal(systemLocale(), 'en-US');
+  t.mock.getter(navigator, 'languages', () => ['vi-VN']);
+  t.mock.getter(navigator, 'language', () => 'vi-VN');
+  assert.equal(systemLocale(), 'vi-VN');
+  t.mock.getter(navigator, 'languages', () => ['ko-KR']);
+  t.mock.getter(navigator, 'language', () => 'ko-KR');
+  assert.equal(systemLocale(), 'ko-KR');
+  t.mock.getter(navigator, 'languages', () => ['zh_CN']);
+  t.mock.getter(navigator, 'language', () => 'zh_CN');
+  assert.equal(systemLocale(), 'zh-CN');
+  t.mock.getter(navigator, 'languages', () => ['vi_VN']);
+  t.mock.getter(navigator, 'language', () => 'vi_VN');
+  assert.equal(systemLocale(), 'vi-VN');
 });
 
 test('all web locales resolve every translation key and retain localized navigation', async t => {

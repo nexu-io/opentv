@@ -34,4 +34,12 @@ export const scultaSetup = {
     version: '모델링 도구 버전이 호환되지 않습니다. 데스크톱 앱을 다시 설치한 후 다시 시도하세요.',
     runtime: '모델링 도구를 시작할 수 없습니다. 보안 소프트웨어를 확인하고 데스크톱 앱을 복구한 후 다시 시도하세요.',
   },
+  'vi-VN': {
+    storage: 'Không ghi được vào dự án. Hãy kiểm tra quyền thư mục và dung lượng đĩa trống rồi thử lại.',
+    ready: 'Đã sẵn sàng dựng mô hình ngoại tuyến',
+    files: 'Một số file dựng mô hình bị thiếu hoặc hỏng. Hãy sửa bản cài ứng dụng desktop rồi thử lại.',
+    blocked: 'Hãy kiểm tra quyền file và phần mềm bảo mật xem công cụ dựng mô hình có bị chặn không, rồi thử lại.',
+    version: 'Phiên bản công cụ dựng mô hình không tương thích. Hãy cài lại ứng dụng desktop rồi thử lại.',
+    runtime: 'Không khởi động được công cụ dựng mô hình. Hãy kiểm tra phần mềm bảo mật, sửa bản cài ứng dụng desktop rồi thử lại.',
+  },
 } satisfies Record<Locale, Record<NonNullable<ScultaStatus['issue']> | 'ready', string>>;

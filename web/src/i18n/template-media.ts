@@ -39,6 +39,16 @@ const messages = {
     large: '템플릿 미디어 파일은 각각 256MB 이하여야 합니다.',
     download: '템플릿 미디어를 다운로드하거나 저장하지 못했습니다. 링크, 네트워크 연결, 디스크 공간을 확인한 후 다시 시도하세요.',
   },
+  'vi-VN': {
+    source: 'Không tìm thấy tư liệu gốc.',
+    upload: 'File tải lên trống hoặc vượt giới hạn 50 MB.',
+    builtIn: 'Không thể xóa mẫu có sẵn.', name: 'Cần nhập tên mẫu.',
+    archive: 'File nén này chứa nhiều hơn một thư mục dự án. Hãy nhập từng dự án một.',
+    missing: 'Không tìm thấy mẫu. Hãy làm mới rồi thử lại.',
+    corrupt: 'Tư liệu mẫu bị hỏng hoặc sai định dạng. Hãy thay tư liệu khác.',
+    large: 'Tư liệu mẫu quá lớn, mỗi file không được vượt 256 MB.',
+    download: 'Tải hoặc lưu đệm tư liệu mẫu thất bại. Hãy kiểm tra liên kết, mạng và dung lượng đĩa rồi thử lại.',
+  },
 };
 
 const zhFallbacks: Array<[RegExp, string]> = [

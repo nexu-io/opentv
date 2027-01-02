@@ -2168,7 +2168,7 @@ exec sleep 30`);
       assert.ok(firstPageView);
       assert.ok(firstPageView.properties?.locale);
       assert.ok(Object.hasOwn(firstPageView.properties, 'locale'));
-      assert.match(firstPageView.properties.locale as string, /^(zh-CN|en-US|ja-JP|ko-KR)$/);
+      assert.match(firstPageView.properties.locale as string, /^(zh-CN|en-US|ja-JP|ko-KR|vi-VN)$/);
       assert.equal(firstPageView.context?.page?.locale, firstPageView.properties.locale);
       assert.equal(firstPageView.context?.custom?.tracert_session_id, firstPageView.identity?.session_id);
       assert.equal(firstPageView.context?.custom?.install_id, undefined);

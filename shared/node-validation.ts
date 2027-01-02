@@ -12,6 +12,7 @@ import { consistencyCharacterAmbiguityIssue, entitiesForId, hasConsistencyPrompt
 import characterAmbiguityCopy from './character-ambiguity-copy.json' with { type: 'json' };
 import { canvasFrameIssue } from './video-frames.ts';
 import { BRAND } from './brand.ts';
+import { mediaDiagnosticCopy, validationFallbackKey, validationMessagesVi } from './node-validation-copy.ts';
 import { canvasPortMode, getNodeOutputPorts } from './canvas-ports.ts';
 import { hasAnySelectedPreset } from './node-presets.ts';
 import { editCopy, editFailure } from './compatible-edit.ts';
@@ -48,7 +49,7 @@ export type NormalizedAudioMode =
   | 'text-to-sfx'
   | 'text-to-music';
 
-export type NodeValidationLocale = 'zh-CN' | 'en-US' | 'ja-JP' | 'ko-KR';
+export type NodeValidationLocale = 'zh-CN' | 'en-US' | 'ja-JP' | 'ko-KR' | 'vi-VN';
 
 export type NodeValidationReasonCode =
   | 'text_missing_input'
@@ -259,8 +260,14 @@ const VALIDATION_MESSAGES: Record<
   consistency_character_ambiguous: {
     zh: characterAmbiguityCopy.zh.base,
     en: characterAmbiguityCopy.en.base,
+    'vi-VN': characterAmbiguityCopy.vi.base,
   },
 };
+
+for (const [code, message] of Object.entries(validationMessagesVi)) {
+  const entry = VALIDATION_MESSAGES[code as keyof typeof VALIDATION_MESSAGES];
+  if (entry) entry['vi-VN'] = message;
+}
 
 export function formatMediaInputDiagnostics(
   diagnostics: readonly MediaInputDiagnostic[],
@@ -274,17 +281,7 @@ export function formatMediaInputDiagnostics(
     const { zh, en } = VALIDATION_MESSAGES[code];
     return { code, message: zh + ' ' + en };
   }
-  const kindLabelZh: Record<MediaInputKind, string> = {
-    image: '图片',
-    video: '视频',
-    audio: '音频',
-  };
-  const kindLabelEn: Record<MediaInputKind, string> = {
-    image: 'image',
-    video: 'video',
-    audio: 'audio',
-  };
-
+  const copy = mediaDiagnosticCopy[locale];
   const hasCorrupt = diagnostics.some(
     (d) => d.reason === 'corrupt' || d.reason === 'wrong_kind' || d.reason === 'unreadable',
   );
@@ -305,97 +302,16 @@ export function formatMediaInputDiagnostics(
   if (diagnostics.length === 0) {
     return { code, message: validationMessage(code, locale) };
   }
-
   if (diagnostics.length === 1) {
     const diag = diagnostics[0];
     const label = diag.name?.trim() || mediaBaseName(diag.relativePath) || diag.relativePath;
-    if (locale !== 'zh-CN') {
-      const kindEn = kindLabelEn[diag.kind];
-      const fileWord = diag.kind === 'audio' ? 'audio file' : kindEn;
-      switch (diag.reason) {
-        case 'empty':
-          return {
-            code,
-            message: `Input ${kindEn} "${label}" is empty (0 bytes). Replace it with a valid ${fileWord} before running.`,
-          };
-        case 'missing':
-          return {
-            code,
-            message: `Input ${kindEn} "${label}" is missing on disk. Re-upload or replace it with a valid ${fileWord} before running.`,
-          };
-        case 'wrong_kind':
-          return {
-            code,
-            message: `Input ${kindEn} "${label}" is not a valid ${fileWord}. Replace it with a valid ${fileWord} before running.`,
-          };
-        case 'corrupt':
-        case 'unreadable':
-          return {
-            code,
-            message: `Input ${kindEn} "${label}" is corrupted or undecodable. Replace it with a valid ${fileWord} before running.`,
-          };
-      }
-    }
-    const kindZh = kindLabelZh[diag.kind];
-    switch (diag.reason) {
-      case 'empty':
-        return {
-          code,
-          message: `输入${kindZh}「${label}」为空文件（0 字节），无法用于当前节点，请替换为有效${kindZh}后重试。`,
-        };
-      case 'missing':
-        return {
-          code,
-          message:
-            diag.kind === 'image'
-              ? `输入图片「${label}」原图文件不存在或已被移走，请重新上传或替换为有效图片后重试。`
-              : `输入${kindZh}「${label}」文件不存在或已被移走，请重新上传或替换为有效${kindZh}后重试。`,
-        };
-      case 'wrong_kind':
-        return {
-          code,
-          message: `输入${kindZh}「${label}」不是有效的${kindZh}文件（无法解码对应媒体流），请替换为有效${kindZh}后重试。`,
-        };
-      case 'corrupt':
-      case 'unreadable':
-        return {
-          code,
-          message: `输入${kindZh}「${label}」已损坏或无法解码，无法用于当前节点，请替换为有效${kindZh}后重试。`,
-        };
-    }
+    return { code, message: copy.single(diag, label) };
   }
-
   const parts = diagnostics.map((diag) => {
     const label = diag.name?.trim() || mediaBaseName(diag.relativePath) || diag.relativePath;
-    if (locale !== 'zh-CN') {
-      const reasonText =
-        diag.reason === 'empty'
-          ? 'empty 0 bytes'
-          : diag.reason === 'missing'
-            ? 'missing'
-            : diag.reason === 'wrong_kind'
-              ? `not a valid ${kindLabelEn[diag.kind]}`
-              : 'corrupted/undecodable';
-      return `${kindLabelEn[diag.kind]} "${label}" (${reasonText})`;
-    }
-    const reasonText =
-      diag.reason === 'empty'
-        ? '空文件 0 字节'
-        : diag.reason === 'missing'
-          ? '文件不存在'
-          : diag.reason === 'wrong_kind'
-            ? `非有效${kindLabelZh[diag.kind]}`
-            : '已损坏或无法解码';
-    return `${kindLabelZh[diag.kind]}「${label}」（${reasonText}）`;
+    return copy.part(diag, label);
   });
-
-  return {
-    code,
-    message:
-      locale !== 'zh-CN'
-        ? `Invalid input media — replace before running: ${parts.join(', ')}.`
-        : `以下输入素材无效，请先替换后再运行：${parts.join('、')}。`,
-  };
+  return { code, message: copy.invalidList(parts) };
 }
 
 const hasReferenceCopy = (code: string): code is keyof typeof referenceLinkCopy => Object.hasOwn(referenceLinkCopy, code);
@@ -403,7 +319,7 @@ export function validationMessage(code: NodeValidationReasonCode, locale: NodeVa
   if (code === 'video_ref_single_image') return singleImage[locale];
   if (hasReferenceCopy(code)) return referenceLinkCopy[code][locale];
   const entry = VALIDATION_MESSAGES[code];
-  return entry[locale] ?? (locale !== 'zh-CN' ? entry.en : entry.zh);
+  return entry[locale] ?? entry[validationFallbackKey[locale]];
 }
 
 export function imageReferenceModelError(
@@ -1327,10 +1243,7 @@ export function formatWorkflowValidationIssue(
   const label = node.data.label?.trim() || node.id;
   return {
     ...issue,
-    message:
-      locale !== 'zh-CN'
-        ? `Node "${label}": ${issue.message}`
-        : `节点「${label}」：${issue.message}`,
+    message: mediaDiagnosticCopy[locale].nodeMessage(label, issue.message),
   };
 }
 

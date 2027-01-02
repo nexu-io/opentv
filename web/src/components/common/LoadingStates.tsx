@@ -128,14 +128,12 @@ export interface NodeGenerationOverlayProps {
   nodeId: string;
   nodeType: NodeType;
   status: NodeStatus;
-  isZh: boolean;
 }
 
 export const NodeGenerationOverlay: React.FC<NodeGenerationOverlayProps> = ({
   nodeId,
   nodeType,
   status,
-  isZh,
 }) => {
   const activeProjectId = useAppStore((s) => s.activeProjectId);
   const activeCanvasId = useAppStore((s) => s.activeCanvasId);
@@ -198,7 +196,7 @@ export const NodeGenerationOverlay: React.FC<NodeGenerationOverlayProps> = ({
   }, [startMs, isQueued]);
 
   const locale = useAppStore(s => s.locale);
-  const qCopy = getQueueCopy(isZh);
+  const qCopy = getQueueCopy(locale);
   const stageMessage = isQueued
     ? formatQueuedReason(job, locale)
     : job?.message ? formatProgress(job.message, locale) : qCopy.generating;

@@ -44,4 +44,27 @@ const zh = {
   days: (n: number) => n + ' 天', off: (n: number) => (100 - n) / 10 + ' 折', concurrent: (n: number) => '并发 ' + n,
   promo: (percent: number, days: number) => '享 ' + days + ' 天' + (percent === 50 ? '五折' : ' ' + (100 - percent) / 10 + ' 折') + '，适用全部参数',
 };
-export const tvMembership = { 'zh-CN': zh, 'en-US': en, 'ja-JP': en, 'ko-KR': en };
+const vi = {
+  text: 'Văn bản', image: 'Ảnh', video: 'Video', audio: 'Âm thanh',
+  plans: 'Gói thành viên', wallet: 'Trả theo mức dùng', yearly: 'Hằng năm', monthly: 'Hằng tháng', period: 'Chu kỳ thanh toán',
+  month: '/tháng', due: 'Năm đầu', renew: 'Gia hạn với giá', perYear: '/năm', credit: 'Hạn mức media hằng tháng',
+  status: { active: 'Đang hoạt động', expired: 'Đã hết hạn', canceled: 'Đã hủy', past_due: 'Quá hạn thanh toán', trialing: 'Dùng thử' },
+  current: 'Gói hiện tại', choose: 'Đăng ký',
+  ends: 'Đăng ký đóng sau', until: 'đến', remaining: 'Số dư thành viên', available: 'Quyền lợi đang hoạt động',
+  fast: 'Hàng đợi nhanh', standard: 'Hàng đợi tiêu chuẩn', unlimited: 'Không giới hạn',
+  unavailable: 'Chi tiết gói tạm thời không khả dụng.', refresh: 'Làm mới', new: 'Mới',
+  access: 'Kiểm tra gói trên Cloud', price: 'Giá API / giây', member: 'Giá thành viên / giây', cost: 'Phí dự kiến', costEach: 'Dự kiến mỗi tác vụ',
+  withReference: 'Tham chiếu video', prices: 'Giá tạo nội dung theo model', perImage: '/ảnh', specs: 'Hiện mọi thông số', promoRate: 'Giá ra mắt',
+  capacity: 'Sản lượng hằng tháng', budget: 'Hạn mức media hằng tháng · Giá thường', imgs: ' ảnh',
+  videoClips: (s: number) => 'Video · ' + s + ' giây mỗi clip',
+  clips: (n: number) => n.toLocaleString() + ' video',
+  perkCount: (n: number) => n + ' Không giới hạn', more: (n: number) => 'Hiện thêm ' + n + ' model',
+  less: 'Thu gọn', useAll: 'Dùng hết hạn mức media hằng tháng',
+  firstYear: 'năm đầu, thanh toán hằng năm', firstMonth: 'tháng đầu', from: 'Từ', bannerSecond: '/giây', second: '/giây',
+  noVideo: 'Không có đầu vào video', saveUpTo: (n: number) => 'Tiết kiệm tới ' + n + '%',
+  save: (n: number) => 'Tiết kiệm ' + n + '% so với giá niêm yết',
+  effective: 'Chi phí thực tế / giây', note: 'Tính theo việc dùng hết hạn mức media hằng tháng trong thời gian ưu đãi. Không gồm lượt tạo không giới hạn.',
+  days: (n: number) => n + ' ngày', off: (n: number) => 'giảm ' + n + '%', concurrent: (n: number) => n + ' tác vụ cùng lúc',
+  promo: (percent: number, days: number) => 'giảm ' + percent + '% trong ' + days + ' ngày cho mọi cài đặt',
+};
+export const tvMembership = { 'zh-CN': zh, 'en-US': en, 'ja-JP': en, 'ko-KR': en, 'vi-VN': vi };

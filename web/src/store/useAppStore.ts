@@ -112,7 +112,7 @@ import type { LinkBilling } from '@shared/link-billing';
 import { pricingPageAreas, type OpenPricingPage } from '../tracking/pricing';
 import { api, ApiError, JobCancelledError, observeJobs, type AgentTurnInput, type HealthResponse, type McpConfigResponse } from '../api/client';
 import { matchLanguage, systemLocale, type LanguagePreference, type Locale } from '../i18n/locale';
-import { pricingUnavailable, workspaceUnavailable } from '../i18n/pricingErrors';
+import { workspaceUnavailable } from '../i18n/pricingErrors';
 import { buildSettingsPath, buildWorkspacePath, homeTabToPath, type HomeTab, type ViewMode } from '../router/paths';
 import { navigateApp } from '../router/navigation';
 import { parseOpenTvHookId, parseTrackingUuid, type OpenTvHookId } from '@shared/tracking-config';
@@ -4549,7 +4549,7 @@ function createAppStore(
       void source.billing.openUpgrade({ mode, hookId: hookId ?? 'opentv_pricing' }).then((result) => {
         if (source !== capabilities) return;
         if (!result.ok) reportCapabilityError(result.error);
-        else if (!result.data.opened) get().pushToast(pricingUnavailable[get().locale], 'error');
+        else if (!result.data.opened) void import('../i18n/pricing-unavailable').then(({ pricingUnavailable }) => get().pushToast(pricingUnavailable[get().locale], 'error'));
       });
     } else if (kind === 'export') {
       if (!canOpenExport(get())) return;

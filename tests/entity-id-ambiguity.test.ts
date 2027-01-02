@@ -539,6 +539,8 @@ test('duplicate characters differing only in voice are distinguished in picker, 
       assert.match(issueEn!.message, /Sam \(voice: Puck\), Sam \(voice: Zephyr\)/);
       const issueZh = validateCanvasNodeInputs(diskCanvas, node, { entities: diskProject.entities, locale: 'zh-CN' });
       assert.match(issueZh!.message, /Sam（音色：Puck）、Sam（音色：Zephyr）/);
+      const issueVi = validateCanvasNodeInputs(diskCanvas, node, { entities: diskProject.entities, locale: 'vi-VN' });
+      assert.match(issueVi!.message, /Sam \(giọng: Puck\), Sam \(giọng: Zephyr\)/);
 
       const runtime = runtimeFor(root, new ProjectStore(root));
       const mention = await runtime.resolveMentions(ids[0], ids[1], '@entity:c1');
@@ -557,6 +559,7 @@ test('duplicate characters differing only in voice are distinguished in picker, 
       for (const [locale, expectedA, expectedB] of [
         ['en-US', 'Sam (voice: Puck)', 'Sam (voice: Zephyr)'],
         ['zh-CN', 'Sam（音色：Puck）', 'Sam（音色：Zephyr）'],
+        ['vi-VN', 'Sam (giọng: Puck)', 'Sam (giọng: Zephyr)'],
       ] as const) {
         useAppStore.setState({
           locale, activeProjectId: ids[0], activeCanvasId: ids[1],
@@ -579,6 +582,12 @@ test('duplicate characters differing only in voice are distinguished in picker, 
       }));
       assert.ok(noVoiceHtml.includes('>Sam (no voice)<'), noVoiceHtml);
       assert.ok(noVoiceHtml.includes('>Sam (voice: Puck)<'), noVoiceHtml);
+      useAppStore.setState({ locale: 'vi-VN' });
+      const noVoiceViHtml = renderToStaticMarkup(React.createElement(CharacterLockAmbiguity, {
+        canvas: diskCanvas, node, entities: noVoiceCast,
+      }));
+      assert.ok(noVoiceViHtml.includes('>Sam (không có giọng)<'), noVoiceViHtml);
+      assert.ok(noVoiceViHtml.includes('>Sam (giọng: Puck)<'), noVoiceViHtml);
     });
   }
 });

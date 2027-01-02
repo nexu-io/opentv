@@ -1,7 +1,18 @@
 import { compatibleFailureCopy, compatibleFailureMessage } from './compatible-failure.ts';
 import type { ModelAdvice } from './model-alternatives.ts';
-import modelAdviceCopy from './model-advice.json' with { type: 'json' };
-export { modelAdviceCopy };
+import modelAdviceCopyJson from './model-advice.json' with { type: 'json' };
+
+export const modelAdviceCopy = {
+  ...modelAdviceCopyJson,
+  'vi-VN': {
+    editing_unsupported: 'Nhà cung cấp này không hỗ trợ chỉnh sửa ảnh tham chiếu.',
+    separator: ' ',
+    suggestion: 'Thử {model} từ {name}.',
+    account: 'Khi bạn chạy, tài sản sẽ được gửi tới {name}. Không gian làm việc OpenDesign của bạn sẽ bị tính phí.',
+    provider: 'Khi bạn chạy, tài sản sẽ được gửi tới {name}, nơi xử lý việc tính phí.',
+    select: 'Đổi mô hình',
+  },
+};
 
 export function formatModelAdvice(copy: typeof modelAdviceCopy['en-US'], { failure, alternatives }: ModelAdvice, providerId: string, reason: string) {
   const target = alternatives?.[0];

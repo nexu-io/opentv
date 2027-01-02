@@ -5,11 +5,12 @@ import english from './turn-summary.en-US.json' with { type: 'json' };
 import japanese from './turn-summary.ja-JP.json' with { type: 'json' };
 import korean from './turn-summary.ko-KR.json' with { type: 'json' };
 import chinese from './turn-summary.zh-CN.json' with { type: 'json' };
+import vietnamese from './turn-summary.vi-VN.json' with { type: 'json' };
 
 export type TurnLocale = Exclude<UiLocale, 'system'>;
 
-const translations = { 'zh-CN': chinese, 'en-US': english, 'ja-JP': japanese, 'ko-KR': korean };
-const names = { 'zh-CN': 'Chinese', 'ja-JP': 'Japanese', 'ko-KR': 'Korean', 'en-US': 'English' };
+const translations = { 'zh-CN': chinese, 'en-US': english, 'ja-JP': japanese, 'ko-KR': korean, 'vi-VN': vietnamese };
+const names = { 'zh-CN': 'Chinese', 'ja-JP': 'Japanese', 'ko-KR': 'Korean', 'en-US': 'English', 'vi-VN': 'Vietnamese' };
 
 export function concreteLocale(value: unknown) {
   const locale = parseUiLocale(value);
@@ -21,7 +22,8 @@ export function attachmentOnly({ content, attachments }: Pick<AgentMessage, 'con
   if (!attachments?.length) return false;
   const files = attachments.map(file => file.name);
   return !content.trim() || legacy.attachmentPrompts.some(({ text, separator }) =>
-    content === text.replace('{files}', () => files.join(separator)));
+    content === text.replace('{files}', () => files.join(separator))) ||
+    content === vietnamese.files.replace('{files}', () => files.join(vietnamese.separator));
 }
 
 export function turnLanguage(locale: TurnLocale) {

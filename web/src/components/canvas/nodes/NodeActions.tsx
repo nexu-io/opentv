@@ -25,7 +25,8 @@ interface NodeActionsProps {
 
 export function NodeActions({ id, busy, queued = false, hovered, runDisabledReason, onPreview, onExpand, video }: NodeActionsProps) {
   const zh = useAppStore(s => s.locale === 'zh-CN');
-  const qCopy = getQueueCopy(zh);
+  const locale = useAppStore(s => s.locale);
+  const qCopy = getQueueCopy(locale);
   const expandLabel = useI18n().imageExpand.action;
   const run = useAppStore(s => s.runNode);
   const branch = useAppStore(s => s.branchNode);

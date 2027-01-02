@@ -491,7 +491,6 @@ export const NodeFrame: React.FC<NodeFrameProps> = ({
             nodeId={id}
             nodeType={nodeType}
             status={data.status}
-            isZh={isZh}
           />
         )}
 

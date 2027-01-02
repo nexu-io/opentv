@@ -21,4 +21,9 @@ export const creationFailure = {
     analysis: '각색 아이디어를 생성하지 못했습니다. 잠시 후 다시 시도해 주세요.',
     details: '오류 세부 정보',
   },
+  'vi-VN': {
+    template: 'Không mở được mẫu này. Hãy thử lại hoặc chọn mẫu khác.',
+    analysis: 'Không tạo được ý tưởng chuyển thể. Vui lòng thử lại sau.',
+    details: 'Chi tiết lỗi',
+  },
 } satisfies Record<Locale, Record<'template' | 'analysis' | 'details', string>>;

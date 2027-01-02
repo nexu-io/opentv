@@ -1,4 +1,5 @@
 import { BRAND } from '../../../shared/brand.ts';
+import type { Locale } from './locale.ts';
 
 export const mcpZh = {
   mcpEndpoint: 'HTTP Streamable MCP 地址',
@@ -42,3 +43,43 @@ export const mcpAssetToolsZh = {
     keywords: '媒体 验收 检测 信息 分辨率 时长 ffprobe',
   },
 };
+
+export const mcpVi = {
+  mcpEndpoint: 'Địa chỉ MCP HTTP Streamable',
+  copyFailed: 'Hãy cho phép truy cập bộ nhớ tạm rồi sao chép lại.',
+  privateConfig: 'Cấu hình này chứa mã phiên. Chỉ dán vào ứng dụng khách đáng tin cậy.',
+  syncRetry: 'Đồng bộ thất bại. Kiểm tra cấu hình máy chủ rồi thử lại.',
+  repair: 'Sửa chữa',
+  verifyFailed: 'Đã cập nhật cấu hình, nhưng kiểm tra kết nối thất bại',
+  staleSession: 'Quyền hoặc địa chỉ phiên HTTP đã hết hiệu lực. Chọn Sửa chữa để kết nối lại với ứng dụng này.',
+  httpSession: `Cấu hình HTTP đã sao chép sẽ hết hiệu lực khi ${BRAND.displayName} khởi động lại. Hãy sao chép lại, hoặc dùng Stdio được quản lý để tự kết nối lại.`,
+  httpAvailability: `Hãy giữ ${BRAND.displayName} đang mở khi dùng HTTP.`,
+};
+
+export const mcpAssetToolsVi = {
+  opentv_list_assets: {
+    summary: 'Liệt kê hình ảnh, video, âm thanh, kịch bản và tài nguyên 3D đã tạo hoặc đã nhập trong dự án.',
+    keywords: 'tài nguyên tư liệu danh sách phương tiện tệp',
+  },
+  opentv_extract_video_frame: {
+    summary: 'Trích khung đầu, khung cuối hoặc khung tại thời điểm chỉ định từ video trên máy, lưu thành PNG và mặc định tạo nút hình ảnh.',
+    keywords: 'video trích khung khung đầu khung cuối khung hiện tại hình ảnh PNG',
+  },
+  opentv_import_asset: {
+    summary: 'Nhập trong một bước tệp hình ảnh, video, âm thanh, phụ đề hoặc kịch bản trên máy và đăng ký thành tư liệu của dự án.',
+    keywords: 'nhập máy tệp tư liệu hình ảnh video âm thanh phụ đề',
+  },
+  opentv_inspect_media: {
+    summary: 'Dùng FFprobe kiểm tra thời lượng, độ phân giải, tốc độ khung hình, rãnh âm thanh và chất lượng mã hoá của tệp phương tiện.',
+    keywords: 'phương tiện kiểm tra thông tin độ phân giải thời lượng ffprobe',
+  },
+};
+
+const mcpAssetToolsByLocale: Partial<Record<Locale, Record<string, { summary: string; keywords: string }>>> = {
+  'zh-CN': mcpAssetToolsZh,
+  'vi-VN': mcpAssetToolsVi,
+};
+
+export function mcpAssetToolsFor(locale: Locale) {
+  return mcpAssetToolsByLocale[locale];
+}

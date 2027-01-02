@@ -1,56 +1,67 @@
 {
   "firstLastModeRequired": {
     "zh-CN": "请切换到首尾帧模式，并为当前模型提供首帧和尾帧图片。",
-    "en-US": "Select first-last-frame mode and provide both images for this model."
+    "en-US": "Select first-last-frame mode and provide both images for this model.",
+    "vi-VN": "Chọn chế độ khung đầu–khung cuối và cung cấp cả hai hình ảnh cho mô hình này."
   },
   "videoSubmissionRefused": {
     "zh-CN": "视频请求已被拒绝，未重新下单。",
     "en-US": "The video request was rejected. No new order was placed.",
     "ja-JP": "動画のリクエストが拒否されました。新たな注文は行われていません。",
-    "ko-KR": "동영상 요청이 거부되었습니다. 새 주문은 접수되지 않았습니다."
+    "ko-KR": "동영상 요청이 거부되었습니다. 새 주문은 접수되지 않았습니다.",
+    "vi-VN": "Yêu cầu video đã bị từ chối. Chưa có đơn mới nào được đặt."
   },
   "videoDownloadFailed": {
     "zh-CN": "视频已生成但下载失败，可恢复或重试",
-    "en-US": "The video was generated, but downloading failed. Recover or retry."
+    "en-US": "The video was generated, but downloading failed. Recover or retry.",
+    "vi-VN": "Video đã được tạo nhưng tải xuống thất bại. Khôi phục hoặc thử lại."
   },
   "videoDownloadAdaptRecovery": {
     "zh-CN": "视频已成片但下载失败，可取回原视频",
-    "en-US": "The video was generated but downloading failed. Open the task queue to retrieve the original video."
+    "en-US": "The video was generated but downloading failed. Open the task queue to retrieve the original video.",
+    "vi-VN": "Video đã được tạo nhưng tải xuống thất bại. Mở hàng đợi tác vụ để lấy lại video gốc."
   },
   "videoDownloadAuthExpired": {
     "zh-CN": "OpenDesign 登录已过期，当前画布与提示词已保留",
-    "en-US": "OpenDesign session expired (canvas and prompt preserved)"
+    "en-US": "OpenDesign session expired (canvas and prompt preserved)",
+    "vi-VN": "Phiên OpenDesign đã hết hạn (bảng vẽ và câu lệnh vẫn được giữ nguyên)"
   },
   "video_ref_unsupported": {
     "zh-CN": "当前模型暂未支持这种音视频参考组合。可切换模型，或移除不支持的参考素材。",
-    "en-US": "This model does not support this combination of references. Change models or remove unsupported media."
+    "en-US": "This model does not support this combination of references. Change models or remove unsupported media.",
+    "vi-VN": "Mô hình này không hỗ trợ tổ hợp tham chiếu này. Đổi mô hình hoặc gỡ phương tiện không được hỗ trợ."
   },
   "video_ref_invalid": {
     "zh-CN": "请检查参考素材的类型、大小和时长。每类音视频总长最多 15 秒，Runway 本地文件编码后每个最多 5 MB。",
-    "en-US": "Check reference types, sizes and durations. Video and audio each allow 15 seconds total. Each local Runway file must fit in 5 MB after encoding."
+    "en-US": "Check reference types, sizes and durations. Video and audio each allow 15 seconds total. Each local Runway file must fit in 5 MB after encoding.",
+    "vi-VN": "Kiểm tra loại, kích thước và thời lượng tham chiếu. Video và âm thanh mỗi loại tối đa 15 giây tổng cộng. Mỗi tệp Runway cục bộ phải vừa trong 5 MB sau khi mã hóa."
   },
   "video_ref_role": {
     "zh-CN": "请切回全能参考，或先移除不符合当前模式的参考素材。",
-    "en-US": "Return to Reference mode or remove references that do not match this mode."
+    "en-US": "Return to Reference mode or remove references that do not match this mode.",
+    "vi-VN": "Quay lại chế độ Tham chiếu hoặc gỡ các tham chiếu không khớp với chế độ này."
   },
   "upscale": {
     "video_upscale_url": {
       "zh": "请在高清放大参数中填写一条可公开访问的 HTTPS 视频链接，并移除其他素材。",
       "en": "Enter one public HTTPS video URL in Upscale settings and remove other media.",
       "ja-JP": "高画質化の設定に、公開されている動画の HTTPS URL を 1 件入力し、他の素材を削除してください。",
-      "ko-KR": "업스케일링 설정에 공개적으로 접근 가능한 HTTPS 동영상 링크 하나를 입력하고 다른 미디어를 삭제하세요."
+      "ko-KR": "업스케일링 설정에 공개적으로 접근 가능한 HTTPS 동영상 링크 하나를 입력하고 다른 미디어를 삭제하세요.",
+      "vi-VN": "Nhập một URL video HTTPS công khai trong cài đặt Nâng cấp độ phân giải và gỡ các phương tiện khác."
     },
     "video_upscale_single": {
       "zh": "请只保留一段源视频，移除其他视频、图片和音频。",
       "en": "Keep one source video and remove other videos, images and audio.",
       "ja-JP": "元の動画を 1 本だけ残し、他の動画、画像、音声を削除してください。",
-      "ko-KR": "원본 동영상 한 개만 남기고 다른 동영상, 이미지, 오디오를 삭제하세요."
+      "ko-KR": "원본 동영상 한 개만 남기고 다른 동영상, 이미지, 오디오를 삭제하세요.",
+      "vi-VN": "Giữ một video nguồn và gỡ các video, hình ảnh và âm thanh khác."
     },
     "video_upscale_unsupported": {
       "zh": "当前渠道暂不支持视频高清放大，请选择支持视频高清放大的模型。",
       "en": "This channel does not support video upscaling. Choose a video upscaler.",
       "ja-JP": "このチャンネルは動画の高画質化に対応していません。動画の高画質化に対応したモデルを選択してください。",
-      "ko-KR": "현재 채널은 동영상 업스케일링을 지원하지 않습니다. 동영상 업스케일링을 지원하는 모델을 선택하세요."
+      "ko-KR": "현재 채널은 동영상 업스케일링을 지원하지 않습니다. 동영상 업스케일링을 지원하는 모델을 선택하세요.",
+      "vi-VN": "Kênh này không hỗ trợ nâng cấp độ phân giải video. Chọn một công cụ nâng cấp video."
     }
   }
 }
