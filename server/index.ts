@@ -6,7 +6,7 @@ import { BRAND } from '../shared/brand.ts';
 import { withTraceSampling } from './providers/amr-request.ts';
 import { runServer } from './run-server.ts';
 import { sessionProfile } from './mcp/session.ts';
-import { createVerificationFailureTracker, parseOptionalLoopbackMcpEndpoint, validateLoopbackMcpEndpoint, verifyHttpMcpEndpoint } from './mcp/endpoint.ts';
+import { createVerificationFailureTracker, parseOptionalLoopbackMcpEndpoint, readInstalledMcpHost, validateLoopbackMcpEndpoint, verifyHttpMcpEndpoint } from './mcp/endpoint.ts';
 import { apiSession, listenerOrigin, matchesToken, mcpSession, sessionToken } from './local-auth.ts';
 import { GenerationTrace } from './generation-tracking.ts';
 import { waitForProxyOrAbort } from '../shared/desktop-startup.ts';
@@ -3279,16 +3279,14 @@ export async function createServer(
         installSkills: body.installSkills ?? true, dryRun: body.dryRun ?? false,
         force: body.force ?? false, launcherOnly: body.launcherOnly ?? false,
       });
-      const verification = body.verify !== false && !result.dryRun
-        ? result.transport === 'http'
-          ? await verifyHttpMcpEndpoint(result.endpoint, session())
-          : await probeStdio(result.transportConfig as any)
+      const shouldVerify = body.verify !== false && !result.dryRun;
+      const installed = shouldVerify && body.launcherOnly ? await readInstalledMcpHost(result.host) : undefined;
+      const verification = shouldVerify
+        ? result.transport === 'http' ? await verifyHttpMcpEndpoint(result.endpoint, session()) : await probeStdio(result.transportConfig as any)
         : null;
       if (!result.dryRun) {
-        verificationFailures.record({ ...result, launcherOnly: Boolean(body.launcherOnly) }, verification);
-        if (!body.launcherOnly && verification?.ok !== false) {
-          failedMcpHosts = failedMcpHosts.filter(host => host !== result.host);
-        }
+        verificationFailures.record({ ...result, launcherOnly: Boolean(body.launcherOnly), ...(shouldVerify && body.launcherOnly ? { installed } : {}) }, verification);
+        if (!body.launcherOnly && verification?.ok !== false) failedMcpHosts = failedMcpHosts.filter(host => host !== result.host);
       }
       return { setup: result, verification };
     };

@@ -1,6 +1,9 @@
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 import { checkHttpMcpEndpoint, type McpCheckResult } from './doctor.ts';
 import type { InspectMcpHostsResult } from './client-settings.ts';
-import { McpSetupError } from './hosts.ts';
+import { McpSetupError, normalizeMcpHost, OPENTV_INSTALLER_OWNER } from './hosts.ts';
+import { resolveOpenTvHome } from './runtime-path.ts';
 import type { McpSession } from './session.ts';
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
@@ -111,6 +114,39 @@ export async function verifyHttpMcpEndpoint(
   return checkHttpMcpEndpoint(target, { session });
 }
 
+export interface InstalledMcpHostRecord {
+  transport: 'stdio' | 'http';
+  endpoint?: string;
+  configFile?: string;
+  updatedAt?: string;
+}
+
+export async function readInstalledMcpHost(
+  host: string,
+  home = resolveOpenTvHome(),
+): Promise<InstalledMcpHostRecord | null> {
+  const normalized = normalizeMcpHost(host);
+  try {
+    const raw = await readFile(path.join(path.resolve(home), 'install-state.json'), 'utf8');
+    const state = JSON.parse(raw) as { managedBy?: unknown; hosts?: Record<string, InstalledMcpHostRecord> };
+    if (state.managedBy !== OPENTV_INSTALLER_OWNER || !state.hosts || typeof state.hosts !== 'object' || Array.isArray(state.hosts)) {
+      return null;
+    }
+    if (!Object.hasOwn(state.hosts, normalized)) return null;
+    const saved = state.hosts[normalized];
+    if (!saved || (saved.transport !== 'stdio' && saved.transport !== 'http')) return null;
+    return {
+      transport: saved.transport,
+      endpoint: saved.endpoint,
+      configFile: saved.configFile,
+      updatedAt: saved.updatedAt,
+    };
+  } catch {
+    // fail-open: missing or unreadable install state has no saved record to match.
+    return null;
+  }
+}
+
 interface StoredVerificationFailure {
   transport: 'stdio' | 'http';
   endpoint: string;
@@ -131,15 +167,51 @@ export function createVerificationFailureTracker() {
     current.updatedAt === failure.updatedAt &&
     (failure.transport !== 'http' || !current.endpoint || current.endpoint === failure.endpoint);
 
+  const matchesSaved = (
+    setup: { transport: 'stdio' | 'http'; endpoint: string; updatedAt?: string },
+    installed: { transport: 'stdio' | 'http'; endpoint?: string; configFile?: string; updatedAt?: string },
+  ) => {
+    if (setup.transport !== installed.transport || setup.updatedAt !== installed.updatedAt) return false;
+    if (setup.transport !== 'http') return true;
+    const setupEndpoint = normalizeMcpEndpoint(setup.endpoint);
+    const installedEndpoint = normalizeMcpEndpoint(installed.endpoint);
+    return Boolean(setupEndpoint && installedEndpoint && setupEndpoint === installedEndpoint);
+  };
+
   return {
     record(
-      setup: { host: string; transport: 'stdio' | 'http'; endpoint: string; configFile?: string; updatedAt?: string; launcherOnly?: boolean },
+      setup: {
+        host: string;
+        transport: 'stdio' | 'http';
+        endpoint: string;
+        configFile?: string;
+        updatedAt?: string;
+        launcherOnly?: boolean;
+        installed?: InstalledMcpHostRecord | null;
+      },
       verification: McpCheckResult | null,
     ) {
       const existing = failures.get(setup.host);
       if (setup.launcherOnly) {
+        if (!verification) return;
+        const installed = setup.installed;
+        if (installed) {
+          if (!matchesSaved(setup, installed)) return;
+          if (verification.ok) {
+            failures.delete(setup.host);
+            return;
+          }
+          failures.set(setup.host, {
+            transport: installed.transport,
+            endpoint: normalizeMcpEndpoint(installed.endpoint) ?? setup.endpoint,
+            configFile: installed.configFile,
+            updatedAt: installed.updatedAt,
+            reason: verification.error || `Verification failed for ${verification.target || setup.endpoint}.`,
+          });
+          return;
+        }
         // Launcher preparation preserves the installation but omits its config path.
-        if (verification?.ok && existing && matches(existing, {
+        if (installed !== null && verification.ok && existing && matches(existing, {
           ...setup, configFile: setup.configFile ?? existing.configFile,
         })) {
           failures.delete(setup.host);

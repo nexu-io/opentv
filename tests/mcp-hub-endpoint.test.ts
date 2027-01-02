@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { lookup, parseConfig } from '../server/agent-models/engine/patch.ts';
+import { createVerificationFailureTracker } from '../server/mcp/endpoint.ts';
 import { bootstrapDetectedMcpHosts, setupMcpHost } from '../server/mcp/hosts.ts';
 import { rawProcessEnv } from '../server/providers/store.ts';
 import { cleanupServerHome, createServer } from './fixtures/server.ts';
@@ -750,4 +751,149 @@ test('createHubFixture isolates MCP Hub endpoints from outer CODEX_HOME while le
   const innerDoc = parseConfig('toml', await readFile(fixture.codexConfig, 'utf8'));
   assert.equal(lookup(innerDoc, ['model']), 'keep-codex-model');
   assert.equal(lookup(innerDoc, ['mcp_servers', 'opentv', 'url']), `${bound.url}/mcp`);
+});
+
+test('launcher-only verification failures stay visible for saved destinations and first-time handoffs', async t => {
+  const fixture = await createHubFixture(t);
+  const customA = await startCustomMcpServer();
+  const customB = await startCustomMcpServer();
+  const firstTime = await startCustomMcpServer();
+  const dead = await startCustomMcpServer();
+  const portA = customA.port;
+  const endpointA = customA.endpoint;
+  const portFirst = firstTime.port;
+  const endpointFirst = firstTime.endpoint;
+  const deadEndpoint = dead.endpoint;
+  await dead.close();
+  fixture.trackClose(() => customB.close());
+
+  const studio = await createServer({
+    configPath: fixture.configPath, projectsDir: fixture.projectsDir,
+    runtimeStatePath: fixture.runtimeStatePath, enableWatcher: false, writeRuntimeState: false,
+  });
+  const bound = await studio.listen(0, '127.0.0.1');
+  fixture.trackClose(() => studio.close());
+
+  // Automatic HTTP host (no chosenEndpoint, so clientEndpoints omits it) stays connected on unrelated dead launcher check.
+  assert.equal((await postSetup(bound.url, { host: 'cursor', transport: 'http', installSkills: false, verify: true })).status, 200);
+  assert.equal((await postSetup(bound.url, { host: 'cursor', transport: 'http', endpoint: deadEndpoint, launcherOnly: true, installSkills: false, verify: true })).payload.verification?.ok, false);
+  const cfgAutoOk = await getMcpConfig(bound.url);
+  assert.equal(cfgAutoOk.hostStatuses.cursor.status, 'connected');
+  assert.ok(!cfgAutoOk.failedHosts.includes('cursor'));
+
+  // Save working chosen HTTP destinations for Cursor and WorkBuddy.
+  assert.equal((await postSetup(bound.url, { host: 'cursor', transport: 'http', endpoint: endpointA, installSkills: false, verify: true })).status, 200);
+  assert.equal((await postSetup(bound.url, { host: 'workbuddy', transport: 'http', endpoint: endpointA, installSkills: false, verify: true })).status, 200);
+
+  // Stop customA and run launcher-only verification against the saved destination.
+  await customA.close();
+  const cursorFail = await postSetup(bound.url, { host: 'cursor', transport: 'http', launcherOnly: true, installSkills: false, verify: true });
+  assert.equal(cursorFail.payload.verification?.ok, false);
+  const workbuddyFail = await postSetup(bound.url, { host: 'workbuddy', transport: 'http', endpoint: endpointA, launcherOnly: true, installSkills: false, verify: true });
+  assert.equal(workbuddyFail.payload.verification?.ok, false);
+
+  const cfgFailed = await getMcpConfig(bound.url);
+  assert.equal(cfgFailed.hostStatuses.cursor.status, 'outdated');
+  assert.ok(String(cfgFailed.hostStatuses.cursor.reason ?? '').includes(endpointA));
+  assert.ok(cfgFailed.failedHosts.includes('cursor'));
+  assert.equal(cfgFailed.hostStatuses.workbuddy.status, 'outdated');
+  assert.ok(String(cfgFailed.hostStatuses.workbuddy.reason ?? '').includes(endpointA));
+  assert.ok(cfgFailed.failedHosts.includes('workbuddy'));
+
+  // Unrelated launcher-only preparations keep existing failures intact.
+  assert.equal((await postSetup(bound.url, { host: 'cursor', transport: 'stdio', launcherOnly: true, installSkills: false, verify: false })).status, 200);
+  assert.equal((await postSetup(bound.url, { host: 'cursor', transport: 'http', endpoint: customB.endpoint, launcherOnly: true, installSkills: false, verify: true })).status, 200);
+  assert.equal((await postSetup(bound.url, { host: 'workbuddy', transport: 'stdio', launcherOnly: true, installSkills: false, verify: false })).status, 200);
+  assert.equal((await postSetup(bound.url, { host: 'workbuddy', transport: 'http', endpoint: customB.endpoint, launcherOnly: true, installSkills: false, verify: true })).status, 200);
+  const cfgAfterUnrelated = await getMcpConfig(bound.url);
+  assert.equal(cfgAfterUnrelated.hostStatuses.cursor.status, 'outdated');
+  assert.ok(cfgAfterUnrelated.failedHosts.includes('cursor'));
+  assert.equal(cfgAfterUnrelated.hostStatuses.workbuddy.status, 'outdated');
+  assert.ok(cfgAfterUnrelated.failedHosts.includes('workbuddy'));
+
+  // Restarting the saved destination and verifying it via launcherOnly clears both warnings.
+  const restartedA = await startCustomMcpServer(portA);
+  fixture.trackClose(() => restartedA.close());
+  assert.equal((await postSetup(bound.url, { host: 'cursor', transport: 'http', endpoint: `${endpointA}?`, launcherOnly: true, installSkills: false, verify: true })).payload.verification?.ok, true);
+  assert.equal((await postSetup(bound.url, { host: 'workbuddy', transport: 'http', launcherOnly: true, installSkills: false, verify: true })).payload.verification?.ok, true);
+  const cfgCleared = await getMcpConfig(bound.url);
+  assert.equal(cfgCleared.hostStatuses.cursor.status, 'connected');
+  assert.ok(!cfgCleared.failedHosts.includes('cursor'));
+  assert.equal(cfgCleared.hostStatuses.workbuddy.status, 'handoff_ready');
+  assert.ok(!cfgCleared.failedHosts.includes('workbuddy'));
+
+  // An unrelated failing launcher-only check must not mark working Cursor or WorkBuddy outdated.
+  assert.equal((await postSetup(bound.url, { host: 'cursor', transport: 'http', endpoint: deadEndpoint, launcherOnly: true, installSkills: false, verify: true })).payload.verification?.ok, false);
+  assert.equal((await postSetup(bound.url, { host: 'workbuddy', transport: 'http', endpoint: deadEndpoint, launcherOnly: true, installSkills: false, verify: true })).payload.verification?.ok, false);
+  const cfgStillOk = await getMcpConfig(bound.url);
+  assert.equal(cfgStillOk.hostStatuses.cursor.status, 'connected');
+  assert.ok(!cfgStillOk.failedHosts.includes('cursor'));
+  assert.equal(cfgStillOk.hostStatuses.workbuddy.status, 'handoff_ready');
+  assert.ok(!cfgStillOk.failedHosts.includes('workbuddy'));
+
+  // First-time generic handoff with failed verification persists and shows outdated until verified ok.
+  await firstTime.close();
+  const handoffFail = await postSetup(bound.url, { host: 'workbuddy-new', transport: 'http', endpoint: endpointFirst, launcherOnly: true, installSkills: false, verify: true });
+  assert.equal(handoffFail.payload.verification?.ok, false);
+  const cfgHandoffFail = await getMcpConfig(bound.url);
+  assert.equal(cfgHandoffFail.hostStatuses['workbuddy-new'].status, 'outdated');
+  assert.ok(String(cfgHandoffFail.hostStatuses['workbuddy-new'].reason ?? '').includes(endpointFirst));
+  assert.ok(cfgHandoffFail.failedHosts.includes('workbuddy-new'));
+  assert.equal((await postSetup(bound.url, { host: 'workbuddy-new', transport: 'stdio', launcherOnly: true, installSkills: false, verify: false })).status, 200);
+  assert.equal((await postSetup(bound.url, { host: 'workbuddy-new', transport: 'http', endpoint: customB.endpoint, launcherOnly: true, installSkills: false, verify: true })).status, 200);
+  assert.equal((await getMcpConfig(bound.url)).hostStatuses['workbuddy-new'].status, 'outdated');
+
+  const restartedFirst = await startCustomMcpServer(portFirst);
+  fixture.trackClose(() => restartedFirst.close());
+  assert.equal((await postSetup(bound.url, { host: 'workbuddy-new', transport: 'http', endpoint: endpointFirst, launcherOnly: true, installSkills: false, verify: true })).payload.verification?.ok, true);
+  const cfgHandoffOk = await getMcpConfig(bound.url);
+  assert.equal(cfgHandoffOk.hostStatuses['workbuddy-new'].status, 'handoff_ready');
+  assert.ok(!cfgHandoffOk.failedHosts.includes('workbuddy-new'));
+
+  // Unverified stdio first-time handoff remains handoff_ready and outside failedHosts.
+  assert.equal((await postSetup(bound.url, { host: 'workbuddy-stdio', transport: 'stdio', launcherOnly: true, installSkills: false, verify: false })).status, 200);
+  const cfgStdio = await getMcpConfig(bound.url);
+  assert.equal(cfgStdio.hostStatuses['workbuddy-stdio'].status, 'handoff_ready');
+  assert.ok(!cfgStdio.failedHosts.includes('workbuddy-stdio'));
+});
+
+test('verification tracker ignores launcher-only checks for unsaved or mismatched records', () => {
+  const tracker = createVerificationFailureTracker();
+  const endpoint = 'http://127.0.0.1:43123/mcp';
+  const failedCheck = { ok: false, transport: 'http' as const, target: endpoint, latencyMs: 1, error: 'unreachable' };
+  const okCheck = { ok: true, transport: 'http' as const, target: endpoint, latencyMs: 1 };
+  const makeReport = (status: 'connected' | 'handoff_ready', transport: 'stdio' | 'http', updatedAt?: string, configFile?: string) => ({
+    translocated: false, launcherPath: '/tmp/run-mcp.mjs', launcherExists: true, launcherUpToDate: true,
+    availableSkills: [], appVersion: '0.1.3', autoConnectedHosts: [], dismissedHosts: [],
+    hosts: {
+      cursor: { host: 'cursor', status, transport, configFile, configExists: true, installedSkills: [], availableSkills: [], skillsUpToDate: true, launcherUpToDate: true, updatedAt },
+    },
+    clientEndpoints: (transport === 'http' ? { cursor: endpoint } : {}) as Record<string, string>,
+  });
+
+  // Unsaved host (installed: null) records nothing even if an entry exists on disk.
+  tracker.record({ host: 'cursor', transport: 'http', endpoint, launcherOnly: true, installed: null }, failedCheck);
+  assert.deepEqual(tracker.apply(makeReport('connected', 'http', undefined, '/tmp/mcp.json')), []);
+
+  // Mismatched transport records nothing.
+  tracker.record({
+    host: 'cursor', transport: 'stdio', endpoint, updatedAt: 't1', launcherOnly: true,
+    installed: { transport: 'http', endpoint, configFile: '/tmp/mcp.json', updatedAt: 't1' },
+  }, { ok: false, transport: 'stdio', target: '/tmp/run-mcp.mjs', latencyMs: 1, error: 'spawn failed' });
+  assert.deepEqual(tracker.apply(makeReport('connected', 'http', 't1', '/tmp/mcp.json')), []);
+
+  // Matching record with delimiter normalization records failure and clears on ok.
+  tracker.record({
+    host: 'cursor', transport: 'http', endpoint: `${endpoint}?`, updatedAt: 't1', launcherOnly: true,
+    installed: { transport: 'http', endpoint, configFile: '/tmp/mcp.json', updatedAt: 't1' },
+  }, failedCheck);
+  const report = makeReport('connected', 'http', 't1', '/tmp/mcp.json');
+  assert.deepEqual(tracker.apply(report), ['cursor']);
+  assert.equal(report.hosts.cursor.status, 'outdated');
+
+  // Legacy caller omitting installed still clears a matching failure on ok.
+  tracker.record({ host: 'cursor', transport: 'http', endpoint, updatedAt: 't1', launcherOnly: true }, okCheck);
+  const clearedReport = makeReport('connected', 'http', 't1', '/tmp/mcp.json');
+  assert.deepEqual(tracker.apply(clearedReport), []);
+  assert.equal(clearedReport.hosts.cursor.status, 'connected');
 });
