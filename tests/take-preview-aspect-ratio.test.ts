@@ -223,6 +223,127 @@ test('probeImageBufferDimensions and probeImageFileDimensions parse PNG, JPEG (i
   const largeJpegPath = path.join(dir, 'large-meta.jpg');
   await writeFile(largeJpegPath, makeJpegHeader(1584, 2816, { paddingBytes: 80_000 }));
   assert.deepEqual(await probeImageFileDimensions(largeJpegPath), { width: 1584, height: 2816 });
+
+  const makeTiffOrientation = (orientation: number): Buffer => {
+    const tiff = Buffer.alloc(26);
+    tiff.write('II', 0, 'ascii');
+    tiff.writeUInt16LE(42, 2);
+    tiff.writeUInt32LE(8, 4);
+    tiff.writeUInt16LE(1, 8);
+    tiff.writeUInt16LE(0x0112, 10);
+    tiff.writeUInt16LE(3, 12);
+    tiff.writeUInt32LE(1, 14);
+    tiff.writeUInt16LE(orientation, 18);
+    return tiff;
+  };
+  const makePngChunk = (type: string, data: Buffer): Buffer => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length, 0);
+    return Buffer.concat([len, Buffer.from(type, 'ascii'), data, Buffer.alloc(4)]);
+  };
+  const pngSig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(2816, 0);
+  ihdr.writeUInt32BE(1584, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+
+  // Large PNG with trailing eXIf chunk past 64 KiB swaps dimensions for orientation 6.
+  const trailingExifPngPath = path.join(dir, 'trailing-exif.png');
+  await writeFile(
+    trailingExifPngPath,
+    Buffer.concat([
+      pngSig,
+      makePngChunk('IHDR', ihdr),
+      makePngChunk('IDAT', Buffer.alloc(80_000)),
+      makePngChunk('eXIf', makeTiffOrientation(6)),
+      makePngChunk('IEND', Buffer.alloc(0)),
+    ]),
+  );
+  assert.deepEqual(await probeImageFileDimensions(trailingExifPngPath), { width: 1584, height: 2816 });
+
+  // PNG with eXIf inside the first 64 KiB is not double-swapped.
+  const earlyExifPngPath = path.join(dir, 'early-exif.png');
+  await writeFile(
+    earlyExifPngPath,
+    Buffer.concat([
+      pngSig,
+      makePngChunk('IHDR', ihdr),
+      makePngChunk('eXIf', makeTiffOrientation(6)),
+      makePngChunk('IDAT', Buffer.alloc(80_000)),
+      makePngChunk('IEND', Buffer.alloc(0)),
+    ]),
+  );
+  assert.deepEqual(await probeImageFileDimensions(earlyExifPngPath), { width: 1584, height: 2816 });
+
+  // Large PNG without eXIf keeps coded dimensions.
+  const plainLargePngPath = path.join(dir, 'plain-large.png');
+  await writeFile(
+    plainLargePngPath,
+    Buffer.concat([
+      pngSig,
+      makePngChunk('IHDR', ihdr),
+      makePngChunk('IDAT', Buffer.alloc(80_000)),
+      makePngChunk('IEND', Buffer.alloc(0)),
+    ]),
+  );
+  assert.deepEqual(await probeImageFileDimensions(plainLargePngPath), { width: 2816, height: 1584 });
+
+  // PNG whose eXIf chunk straddles the 65536-byte initial read boundary still swaps dimensions.
+  const straddlingExifPngPath = path.join(dir, 'straddling-exif.png');
+  const idatSize = 65536 - 8 - (12 + 13) - 12 - 12; // Places eXIf payload across byte 65536
+  await writeFile(
+    straddlingExifPngPath,
+    Buffer.concat([
+      pngSig,
+      makePngChunk('IHDR', ihdr),
+      makePngChunk('IDAT', Buffer.alloc(idatSize)),
+      makePngChunk('eXIf', makeTiffOrientation(8)),
+      makePngChunk('IEND', Buffer.alloc(0)),
+    ]),
+  );
+  assert.deepEqual(await probeImageFileDimensions(straddlingExifPngPath), { width: 1584, height: 2816 });
+
+  // PNG whose eXIf payload ends within 64 KiB while its 4-byte CRC crosses byte 65536 still swaps dimensions.
+  for (const exifOffset of [65499, 65500, 65501, 65502]) {
+    const crcBoundaryPngPath = path.join(dir, `crc-boundary-${exifOffset}.png`);
+    const crcIdatSize = exifOffset - 8 - (12 + 13) - 12;
+    await writeFile(
+      crcBoundaryPngPath,
+      Buffer.concat([
+        pngSig,
+        makePngChunk('IHDR', ihdr),
+        makePngChunk('IDAT', Buffer.alloc(crcIdatSize)),
+        makePngChunk('eXIf', makeTiffOrientation(6)),
+        makePngChunk('IEND', Buffer.alloc(0)),
+      ]),
+    );
+    assert.deepEqual(await probeImageFileDimensions(crcBoundaryPngPath), { width: 1584, height: 2816 });
+  }
+
+  // Large WebP VP8X with EXIF flag and trailing EXIF chunk past 64 KiB swaps dimensions (handles odd RIFF padding).
+  const makeRiffChunk = (type: string, data: Buffer): Buffer => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32LE(data.length, 0);
+    return Buffer.concat([Buffer.from(type, 'ascii'), len, data, data.length % 2 ? Buffer.alloc(1) : Buffer.alloc(0)]);
+  };
+  const vp8x = Buffer.alloc(10);
+  vp8x[0] = 8; // EXIF flag
+  vp8x.writeUIntLE(2816 - 1, 4, 3);
+  vp8x.writeUIntLE(1584 - 1, 7, 3);
+  const webpBody = Buffer.concat([
+    Buffer.from('WEBP', 'ascii'),
+    makeRiffChunk('VP8X', vp8x),
+    makeRiffChunk('VP8 ', Buffer.alloc(80_001)),
+    makeRiffChunk('EXIF', makeTiffOrientation(8)),
+  ]);
+  const riffHdr = Buffer.alloc(8);
+  riffHdr.write('RIFF', 0, 'ascii');
+  riffHdr.writeUInt32LE(webpBody.length, 4);
+  const trailingExifWebpPath = path.join(dir, 'trailing-exif.webp');
+  await writeFile(trailingExifWebpPath, Buffer.concat([riffHdr, webpBody]));
+  assert.deepEqual(await probeImageFileDimensions(trailingExifWebpPath), { width: 1584, height: 2816 });
+
   assert.equal(await probeImageFileDimensions(path.join(dir, 'missing.jpg')), undefined);
 });
 
