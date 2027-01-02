@@ -16,14 +16,14 @@
     "test": "node --import ./build/css-loader.mjs --test product.test.mjs"
   },
   "peerDependencies": {
-    "@opendesignai/contracts": "0.1.0-alpha.4",
+    "@opendesignai/contracts": "0.1.0-alpha.6",
     "@opendesignai/shell-sdk": "0.1.0-alpha.4",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "react-router": "^8.5.0"
   },
   "devDependencies": {
-    "@opendesignai/contracts": "0.1.0-alpha.4",
+    "@opendesignai/contracts": "0.1.0-alpha.6",
     "@opendesignai/dev-runtime": "0.1.0-alpha.2",
     "@opendesignai/shell-sdk": "0.1.0-alpha.4",
     "@types/node": "22.19.1",
